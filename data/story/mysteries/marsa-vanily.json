@@ -1,0 +1,92 @@
+{
+  "id": "marsa-vanily",
+  "title": "The Murder of Marsa Vanily",
+  "location": "twisted-tea-kettle",
+  "status": "open",
+  "summary": "Marsa Vanily, a minor noble and crystal merchant, was found dead at dawn in the Twisted Tea Kettle. No wound. Faint blue frost on her lips.",
+  "clues": [
+    {
+      "id": "frost",
+      "name": "Frost on the lips",
+      "description": "No blood. Faint blue frost — crystalline cold, like crystal veins leaking into flesh.",
+      "location": "twisted-tea-kettle",
+      "tags": ["frost", "death", "evidence"]
+    },
+    {
+      "id": "ledger-page",
+      "name": "Missing ledger page",
+      "description": "One page torn/removed from Marsa's slim ledger — it held who trusted her and what the crystal trade was hiding.",
+      "location": "twisted-tea-kettle",
+      "tags": ["ledger", "evidence", "crystal-trade"]
+    },
+    {
+      "id": "courier",
+      "name": "Shadow Clan courier",
+      "description": "Shadow Clan courier seen near the Kettle the night before. Half-hidden sigil. Calm that seems rehearsed.",
+      "location": "twisted-tea-kettle",
+      "tags": ["courier", "shadow-clan", "suspect"]
+    },
+    {
+      "id": "sky-wardens",
+      "name": "Sky Wardens want silence",
+      "description": "The Sky Wardens prefer the case vague. They know something.",
+      "location": "aethrehaven",
+      "tags": ["sky-wardens", "factions", "cover-up"]
+    },
+    {
+      "id": "mirror",
+      "name": "Mirror above the shelf",
+      "description": "Dockers keep their eyes on the mirror above the shelf, not the room. The mirror feels like it is looking back.",
+      "location": "twisted-tea-kettle",
+      "tags": ["mirror", "odd", "evidence"]
+    }
+  ],
+  "npcs": [
+    {
+      "id": "innkeeper",
+      "name": "Innkeeper",
+      "role": "shopkeeper",
+      "location": "twisted-tea-kettle",
+      "description": "Polishes a glass that is already clean. Shoulder-still, over-calm.",
+      "disposition": "uncertain"
+    },
+    {
+      "id": "dock-worker",
+      "name": "Dock Worker",
+      "role": "laborer",
+      "location": "docks",
+      "description": "Two dockers keep their eyes on the mirror above the shelf.",
+      "disposition": "uncertain"
+    },
+    {
+      "id": "shadow-clan-courier",
+      "name": "Shadow Clan courier",
+      "role": "courier",
+      "location": "twisted-tea-kettle",
+      "description": "Half-hidden sigil. Cup slowly turned in fingers. Calm that seems rehearsed.",
+      "disposition": "suspicious"
+    }
+  ],
+  "secrets": [
+    {
+      "id": "frost-method",
+      "description": "Marsa was killed by crystalline frost, not violence.",
+      "revealToPlayer": false
+    },
+    {
+      "id": "sky-wardens-complicit",
+      "description": "The Sky Wardens are complicit or covering; they are not neutral bystanders.",
+      "revealToPlayer": false
+    },
+    {
+      "id": "courier-suspect",
+      "description": "The courier is the clearest suspect, but not necessarily the only one.",
+      "revealToPlayer": true
+    },
+    {
+      "id": "ledger-name",
+      "description": "The missing ledger page contains the name of the person who arranged the frost — do not invent a different answer.",
+      "revealToPlayer": false
+    }
+  ]
+}

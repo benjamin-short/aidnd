@@ -62,3 +62,39 @@ export async function generateResponse(
   next.push({ role: "assistant", content: reply });
   return { reply, messages: next };
 }
+
+/**
+ * Stream a DM reply chunk by chunk. Calls onChunk(text) for each delta,
+ * then resolves with the full reply. Throws if the stream fails.
+ */
+export async function streamReply(
+  messages: ChatMessage[],
+  userText: string,
+  onChunk: (text: string) => void,
+  model = config.omlx.model,
+): Promise<{ reply: string; messages: ChatMessage[] }> {
+  const openai = getClient();
+  const next = [...messages, { role: "user" as const, content: userText }];
+
+  const stream = await openai.chat.completions.create({
+    model,
+    messages: next as ChatCompletionMessageParam[],
+    stream: true,
+  });
+
+  let reply = "";
+  for await (const chunk of stream) {
+    const delta = chunk.choices?.[0]?.delta?.content;
+    if (typeof delta === "string" && delta.length > 0) {
+      reply += delta;
+      onChunk(delta);
+    }
+  }
+
+  if (reply.length === 0) {
+    throw new Error("oMLX returned an empty stream.");
+  }
+
+  next.push({ role: "assistant", content: reply });
+  return { reply, messages: next };
+}

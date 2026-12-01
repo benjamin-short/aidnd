@@ -56,6 +56,8 @@ export type CombatState = {
   active: boolean;
   monster: MonsterState;
   round: number;
+  initiative?: { player: number; monster: number; playerWins: boolean } | null;
+  defending?: boolean;
 } | null;
 
 export type User = {
@@ -81,6 +83,7 @@ export type SessionPayload = {
   model?: string;
   resumed?: boolean;
   flags?: string[];
+  knownClues?: string[];
   combat?: CombatState;
   error?: string;
 };
@@ -221,6 +224,68 @@ export function sendMessage(sessionId: string, content: string) {
   });
 }
 
+/**
+ * Stream a DM reply. Calls onChunk(text) for each delta; resolves with the full payload.
+ * Supports cancellation via an AbortSignal.
+ */
+export async function sendMessageStream(
+  sessionId: string,
+  content: string,
+  onChunk: (text: string) => void,
+  signal?: AbortSignal,
+): Promise<SessionPayload> {
+  const authToken = getToken();
+  const res = await fetch(`/api/session/${sessionId}/message/stream`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+    },
+    body: JSON.stringify({ content }),
+    signal,
+  });
+  if (!res.ok || !res.body) {
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(data.error ?? `Request failed (${res.status})`);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let errorMessage: string | null = null;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    // SSE events are separated by a blank line
+    const events = buffer.split("\n\n");
+    buffer = events.pop() ?? "";
+    for (const event of events) {
+      for (const line of event.split("\n")) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("data: ")) continue;
+        const raw = trimmed.slice(6);
+        try {
+          const parsed = JSON.parse(raw) as { type: string; text?: string; error?: string };
+          if (parsed.type === "chunk" && typeof parsed.text === "string") {
+            onChunk(parsed.text);
+          } else if (parsed.type === "error") {
+            errorMessage = parsed.error ?? "Stream error";
+          }
+        } catch {
+          // ignore malformed event
+        }
+      }
+    }
+  }
+
+  if (errorMessage) throw new Error(errorMessage);
+
+  // Fetch the final session payload (the stream only carries deltas)
+  return loadSession(sessionId);
+}
+
 export type ActionKind = "attack" | "check" | "damage" | "heal";
 
 export function performAction(
@@ -243,6 +308,10 @@ export function startCombat(sessionId: string, monster = "goblin") {
 
 export function combatTurn(sessionId: string) {
   return request<SessionPayload>(`/api/session/${sessionId}/combat/turn`, { method: "POST" });
+}
+
+export function defendCombat(sessionId: string) {
+  return request<SessionPayload>(`/api/session/${sessionId}/combat/defend`, { method: "POST" });
 }
 
 export function endCombat(sessionId: string) {
@@ -360,4 +429,45 @@ export function inviteToLobby(id: string, username: string) {
 
 export function endLobby(id: string) {
   return request<SessionPayload>(`/api/session/${id}/end`, { method: "POST" });
+}
+
+export type MysteryClue = {
+  id: string;
+  name: string;
+  description: string;
+  location: string;
+  tags: string[];
+};
+
+export type MysteryNpc = {
+  id: string;
+  name: string;
+  role: string;
+  location: string;
+  description: string;
+  disposition: string;
+};
+
+export type Mystery = {
+  id: string;
+  title: string;
+  location: string;
+  status: string;
+  summary: string;
+  clues: MysteryClue[];
+  npcs: MysteryNpc[];
+  secrets: { id: string; description: string; revealToPlayer: boolean }[];
+};
+
+export function getMystery(id: string, sessionId?: string) {
+  return request<{ mystery: Mystery; knownClues: string[]; playerView: string }>(
+    `/api/mysteries/${id}${sessionId ? `?session=${encodeURIComponent(sessionId)}` : ""}`,
+  );
+}
+
+export function discoverClue(sessionId: string, clueId: string) {
+  return request<SessionPayload>(`/api/session/${sessionId}/discover`, {
+    method: "POST",
+    body: JSON.stringify({ clueId }),
+  });
 }

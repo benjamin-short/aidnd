@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type Character,
   type CharacterCreateInput,
@@ -19,11 +19,12 @@ import {
   startSession,
   loadSession,
   listSessions,
-  sendMessage,
+  sendMessageStream,
   performAction,
   startCombat,
   combatTurn,
   endCombat,
+  defendCombat,
   deleteSession,
   heartbeat,
   beginLobby,
@@ -52,6 +53,7 @@ export function App() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [combat, setCombat] = useState<SessionPayload["combat"]>(null);
+  const [knownClues, setKnownClues] = useState<string[]>([]);
   const [dmName, setDmName] = useState("Duke");
   const [, setDifficulty] = useState("neutral");
   const [screen, setScreen] = useState<Screen>("lobby");
@@ -59,6 +61,8 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [showAuth, setShowAuth] = useState(false);
   const [showMap, setShowMap] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const [streaming, setStreaming] = useState(false);
 
   async function refreshSessions() {
     try {
@@ -112,6 +116,7 @@ export function App() {
     setCharacter(me ?? payload.character);
     setMessages(payload.messages);
     setCombat(payload.combat ?? null);
+    setKnownClues(payload.knownClues ?? payload.flags?.filter((f) => f.startsWith("clue:")).map((f) => f.slice(5)) ?? []);
     setDmName(payload.dmName ?? "Duke");
     setDifficulty(payload.difficulty ?? "neutral");
     setScreen("game");
@@ -285,17 +290,51 @@ export function App() {
     }
   }
 
+  function cancelInFlight() {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+  }
+
   async function onSend(content: string) {
     if (!sessionId) return;
     setError(null);
     setBusy(true);
-    setMessages((prev) => [...prev, { role: "user", content }]);
+    setStreaming(true);
+    setMessages((prev) => [...prev, { role: "user", content }, { role: "assistant", content: "" }]);
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
-      const payload = await sendMessage(sessionId, content);
+      await sendMessageStream(sessionId, content, (text) => {
+        setMessages((prev) => {
+          const next = [...prev];
+          const last = next[next.length - 1];
+          if (last && last.role === "assistant") {
+            next[next.length - 1] = { ...last, content: last.content + text };
+          }
+          return next;
+        });
+      }, controller.signal);
+      // Reload final session to get full state (chips, HP, clues)
+      const payload = await loadSession(sessionId);
       applySession(payload);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setError("Cancelled.");
+      } else {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+      // Reload to sync whatever state the server kept
+      try {
+        const payload = await loadSession(sessionId);
+        applySession(payload);
+      } catch {
+        // ignore
+      }
     } finally {
+      abortRef.current = null;
+      setStreaming(false);
       setBusy(false);
     }
   }
@@ -334,6 +373,26 @@ export function App() {
     setBusy(true);
     try {
       const payload = await combatTurn(sessionId);
+      applySession(payload);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function onDiscover(payload: unknown) {
+    // CasePanel applied discoverClue; apply the returned session directly
+    const p = payload as SessionPayload | null;
+    if (p && p.id) applySession(p);
+  }
+
+  async function onCombatDefend() {
+    if (!sessionId) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const payload = await defendCombat(sessionId);
       applySession(payload);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
@@ -458,10 +517,16 @@ export function App() {
           dmName={dmName}
           error={error}
           currentUserId={user?.id ?? null}
+          sessionId={sessionId}
+          streaming={streaming}
+          onCancel={cancelInFlight}
+          knownClues={knownClues}
+          onDiscover={onDiscover}
           onSend={onSend}
           onAction={onAction}
           onCombatStart={onCombatStart}
           onCombatTurn={onCombatTurn}
+          onCombatDefend={onCombatDefend}
           onCombatEnd={onCombatEnd}
           onExit={onExitToLobby}
         />

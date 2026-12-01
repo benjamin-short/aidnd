@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { CasePanel } from "./CasePanel";
 import type { Character, CombatState, UiMessage } from "../clientApi";
 
 import { CharacterPanel } from "./CharacterPanel";
@@ -12,10 +13,16 @@ export function GameScreen({
   dmName,
   error,
   currentUserId,
+  sessionId,
+  streaming,
+  onCancel,
+  knownClues,
+  onDiscover,
   onSend,
   onAction,
   onCombatStart,
   onCombatTurn,
+  onCombatDefend,
   onCombatEnd,
   onExit,
 }: {
@@ -26,14 +33,21 @@ export function GameScreen({
   dmName: string;
   error: string | null;
   currentUserId?: string | null;
+  sessionId?: string | null;
+  streaming?: boolean;
+  onCancel?: () => void;
+  knownClues?: string[];
+  onDiscover?: (payload: unknown) => void;
   onSend: (content: string) => void;
   onAction: (kind: "attack" | "check" | "damage" | "heal", opts?: { skill?: string; dc?: number; amount?: number }) => void;
   onCombatStart: () => void;
   onCombatTurn: () => void;
+  onCombatDefend: () => void;
   onCombatEnd: () => void;
   onExit: () => void;
 }) {
   const [input, setInput] = useState("");
+  const [showCase, setShowCase] = useState(false);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -75,11 +89,23 @@ export function GameScreen({
               <button type="button" className="action attack" onClick={onCombatTurn} disabled={busy}>
                 Fight round
               </button>
+              <button type="button" className="action check" onClick={onCombatDefend} disabled={busy}>
+                Defend
+              </button>
               <button type="button" className="action ghost" onClick={onCombatEnd} disabled={busy}>
                 End combat
               </button>
-              <span className="combat-hint">Round {combat?.round}</span>
+              <span className="combat-hint">
+                Round {combat?.round}
+                {combat?.initiative ? ` · init ${combat.initiative.player} vs ${combat.initiative.monster}` : ""}
+                {combat?.defending ? " · defending" : ""}
+              </span>
             </>
+          )}
+          {sessionId && (
+            <button type="button" className="action ghost" onClick={() => setShowCase((v) => !v)} disabled={busy}>
+              {showCase ? "Hide case" : "Case file"}
+            </button>
           )}
           <button type="button" className="action ghost" onClick={onExit} disabled={busy}>
             Lobby
@@ -94,10 +120,27 @@ export function GameScreen({
             disabled={busy}
             autoComplete="off"
           />
-          <button type="submit" className="primary" disabled={busy || !input.trim()}>
-            Send
-          </button>
+          {streaming ? (
+            <button type="button" className="action damage" onClick={onCancel}>
+              Cancel
+            </button>
+          ) : (
+            <button type="submit" className="primary" disabled={busy || !input.trim()}>
+              Send
+            </button>
+          )}
         </form>
+        {showCase && sessionId && (
+          <CasePanel
+            sessionId={sessionId}
+            knownClues={knownClues ?? []}
+            busy={busy}
+            onDiscovered={(payload) => {
+              onDiscover?.(payload);
+            }}
+            onClose={() => setShowCase(false)}
+          />
+        )}
         {error && <p className="error">{error}</p>}
       </section>
     </main>

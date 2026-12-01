@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { getOrCreateHero, saveCharacter, type Character } from "./character.js";
 import { loadRosterCharacter, updateRosterCharacter } from "./characterStore.js";
-import { createMessageHistory, generateResponse } from "./dm.js";
+import { createMessageHistory, generateResponse, streamReply } from "./dm.js";
 import { formatLoreContext, retrieveLore } from "./lore.js";
+import { loadMystery, formatMysteryContext } from "./mystery.js";
 import {
   applyHpDelta,
   characterAbilitySummary,
@@ -30,6 +31,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { config } from "./config.js";
 import { getUserById } from "./auth.js";
+
 
 export type UiMessage = {
   role: "user" | "assistant";
@@ -96,6 +98,13 @@ function setCharacter(session: GameSession, userId: string | null | undefined, c
   if (session.ownerId === userId || !userId) {
     session.character = character;
   }
+}
+
+async function mysteryContext(session: GameSession): Promise<string> {
+  const mystery = await loadMystery("marsa-vanily");
+  if (!mystery) return "";
+  const known = session.flags.filter((f) => f.startsWith("clue:")).map((f) => f.slice(5));
+  return formatMysteryContext(mystery, known);
 }
 
 function characterBlock(character: Character): string {
@@ -205,9 +214,10 @@ export async function beginSession(sessionId: string): Promise<GameSession> {
 
   const lore = await retrieveLore("story premise opening scene Marsa Vanily", 4);
   const loreBlock = formatLoreContext(lore);
+  const mysteryBlock = await mysteryContext(session);
   const openingPrompt = loreBlock
-    ? `${characterBlock(characterFor(session, session.ownerId))}\n\nBegin the adventure with this premise and lore:\n${loreBlock}`
-    : `${characterBlock(characterFor(session, session.ownerId))}\n\nBegin the adventure by describing the starting scene. Use the world of Odea and the Twisted Tea Kettle.`;
+    ? `${characterBlock(characterFor(session, session.ownerId))}\n\nBegin the adventure with this premise and lore:\n${loreBlock}\n\n${mysteryBlock}`
+    : `${characterBlock(characterFor(session, session.ownerId))}\n\nBegin the adventure by describing the starting scene. Use the world of Odea and the Twisted Tea Kettle.\n\n${mysteryBlock}`;
 
   const { reply, messages } = await generateResponse(session.llmMessages, openingPrompt);
   session.llmMessages = messages;
@@ -255,6 +265,46 @@ export async function inviteToLobby(
   return session;
 }
 
+export async function discoverClue(
+  sessionId: string,
+  actorUserId: string | null,
+  clueId: string,
+): Promise<GameSession> {
+  const session = sessions.get(sessionId);
+  if (!session) throw new Error("Session not found.");
+
+  const mystery = await loadMystery("marsa-vanily");
+  if (!mystery) throw new Error("Mystery not found.");
+  const clue = mystery.clues.find((c) => c.id === clueId);
+  if (!clue) throw new Error(`Unknown clue: ${clueId}`);
+
+  const flag = `clue:${clue.id}`;
+  if (!session.flags.includes(flag)) {
+    session.flags.push(flag);
+  }
+
+  const known = session.flags.filter((f) => f.startsWith("clue:")).map((f) => f.slice(5));
+  const actor = characterFor(session, actorUserId);
+  const mysteryBlock = await mysteryContext(session);
+  const charCtx = characterBlock(actor);
+  const lore = await retrieveLore(clue.name, 2);
+  const loreBlock = formatLoreContext(lore);
+
+  let augmented = `${charCtx}\n\nClue discovered: ${clue.name} — ${clue.description}\n\nThe player has now discovered ${known.length}/${mystery.clues.length} clues.\n${mysteryBlock}`;
+  if (loreBlock) augmented += `\n\nRelevant Info:\n${loreBlock}`;
+  augmented += `\n\nNarrate the discovery vividly but concisely. Do not reveal secrets beyond what the player has discovered.`;
+
+  const { reply, messages } = await generateResponse(session.llmMessages, augmented);
+  session.llmMessages = messages;
+  session.uiMessages.push({
+    role: "assistant",
+    content: reply,
+    chip: `Clue: ${clue.name}`,
+  });
+  await persist(session);
+  return session;
+}
+
 export async function endLobby(sessionId: string): Promise<GameSession> {
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found.");
@@ -278,10 +328,12 @@ async function narrateAction(
   const actionLine = `Action: ${actionResult.label}. ${actionResult.detail}`;
   const lore = await retrieveLore(userText || actionLine, 3);
   const loreBlock = formatLoreContext(lore);
+  const mysteryBlock = await mysteryContext(session);
   const charCtx = characterBlock(characterFor(session, actorUserId));
 
   let augmented = `${charCtx}\n\n${actionLine}\n${chip}`;
   if (loreBlock) augmented += `\n\nRelevant Info:\n${loreBlock}`;
+  if (mysteryBlock) augmented += `\n\n${mysteryBlock}`;
   augmented += `\n\nNarrate the outcome vividly but concisely. Do not invent dice outcomes beyond the tool results.`;
 
   const { reply, messages } = await generateResponse(session.llmMessages, augmented);
@@ -355,7 +407,9 @@ export async function startCombat(
   const stats = await loadMonsterStats(monsterName);
   if (!stats) throw new Error(`Monster "${monsterName}" not found in data/monsters/`);
 
-  session.combat = createCombat(stats.name, stats);
+  const actor0 = characterFor(session, actorUserId);
+  const playerInit = 1 + Math.floor(Math.random() * 20) + abilityMod(actor0.stats.dex);
+  session.combat = createCombat(stats.name, stats, playerInit);
   const chip = `Combat begins — ${session.combat.monster.name} HP ${session.combat.monster.hp}/${session.combat.monster.maxHp} · AC ${session.combat.monster.ac}`;
   const narrative = `The ${session.combat.monster.name} emerges! ${stats.notes ?? ""}`.trim();
   await narrateCombat(session, chip, narrative, actorUserId);
@@ -365,6 +419,7 @@ export async function startCombat(
 export async function combatPlayerTurn(
   sessionId: string,
   actorUserId: string | null,
+  defend = false,
 ): Promise<GameSession> {
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found. Start a new adventure.");
@@ -372,60 +427,143 @@ export async function combatPlayerTurn(
 
   const combat = session.combat;
   const actor = characterFor(session, actorUserId);
-  const result = playerAttack(actor, combat);
-  combat.monster.hp = result.monsterHpAfter;
-  combat.lastAction = "player";
+  const initiative = combat.initiative;
+  // Initiative decides order: whoever rolled highest acts first
+  const playerGoesFirst = !initiative || initiative.playerWins;
 
-  const chip = `Attack: ${result.hit ? "HIT" : "MISS"} · ${result.attackRoll} vs AC ${combat.monster.ac} · damage ${result.damage} (${result.dmgBreakdown})`;
-  let narrative = `You attack the ${combat.monster.name}.`;
+  const lines: string[] = [];
+  const chips: string[] = [];
 
-  if (result.monsterDefeated) {
-    combat.active = false;
-    narrative += ` The ${combat.monster.name} falls!`;
-  } else {
-    // Monster retaliates
-    combat.round += 1;
+  // --- Monster attack (if it goes first) ---
+  if (!playerGoesFirst) {
     const mResult = monsterAttack(actor, combat);
     actor.hp = mResult.characterHpAfter;
     setCharacter(session, actorUserId, actor);
     combat.lastAction = "monster";
-    const mChip = `${combat.monster.name} attacks: ${mResult.hit ? "HIT" : "MISS"} · ${mResult.attackRoll} vs AC ${actor.ac} · damage ${mResult.damage} (${mResult.dmgBreakdown})`;
-    narrative += ` ${mChip}`;
-    // Persist combined chip as the UI chip for the whole exchange
-    const combined = `${chip}\n${mChip}`;
-    const charCtx = characterBlock(characterFor(session, actorUserId));
-    const lore = await retrieveLore("combat", 2);
-    const loreBlock = formatLoreContext(lore);
-    let augmented = `${charCtx}\n\n${narrative}\n${combined}`;
-    if (loreBlock) augmented += `\n\nRelevant Info:\n${loreBlock}`;
-    augmented += `\n\nNarrate the combat exchange vividly but concisely. Do not invent damage beyond the tool results.`;
-
-    const { reply, messages } = await generateResponse(session.llmMessages, augmented);
-    session.llmMessages = messages;
-    session.uiMessages.push({ role: "assistant", content: reply, chip: combined });
-    await persist(session);
-    return session;
+    chips.push(`${combat.monster.name} attacks: ${mResult.hit ? "HIT" : "MISS"} · ${mResult.attackRoll} vs AC ${actor.ac} · damage ${mResult.damage} (${mResult.dmgBreakdown})`);
+    lines.push(`The ${combat.monster.name} strikes first.`);
   }
 
-  // Monster defeated — still narrate
+  // --- Player action (attack or defend) ---
+  let playerChip = "";
+  if (defend) {
+    combat.defending = true;
+    playerChip = "Defend — AC +2, damage -2";
+    lines.push("You brace for impact.");
+  } else {
+    combat.defending = false;
+    const result = playerAttack(actor, combat);
+    combat.monster.hp = result.monsterHpAfter;
+    combat.lastAction = "player";
+    playerChip = `Attack: ${result.hit ? "HIT" : "MISS"} · ${result.attackRoll} vs AC ${combat.monster.ac} · damage ${result.damage} (${result.dmgBreakdown})`;
+    lines.push(`You attack the ${combat.monster.name}.`);
+
+    if (result.monsterDefeated) {
+      combat.active = false;
+      lines.push(`The ${combat.monster.name} falls!`);
+      chips.push(playerChip);
+      const combined = chips.join("\n");
+      const charCtx = characterBlock(characterFor(session, actorUserId));
+      const lore = await retrieveLore("combat", 2);
+      const loreBlock = formatLoreContext(lore);
+      let augmented = `${charCtx}\n\n${lines.join(" ")}\n${combined}`;
+      if (loreBlock) augmented += `\n\nRelevant Info:\n${loreBlock}`;
+      augmented += `\n\nNarrate the combat outcome vividly but concisely. Do not invent damage beyond the tool results.`;
+
+      const { reply, messages } = await generateResponse(session.llmMessages, augmented);
+      session.llmMessages = messages;
+      session.uiMessages.push({ role: "assistant", content: reply, chip: combined });
+      await persist(session);
+      return session;
+    }
+  }
+
+  // --- Monster retaliates (if player went first and monster is still alive) ---
+  if (playerGoesFirst && combat.active) {
+    const mResult = monsterAttack(actor, combat);
+    actor.hp = mResult.characterHpAfter;
+    setCharacter(session, actorUserId, actor);
+    combat.lastAction = "monster";
+    chips.push(`${combat.monster.name} attacks: ${mResult.hit ? "HIT" : "MISS"} · ${mResult.attackRoll} vs AC ${actor.ac} · damage ${mResult.damage} (${mResult.dmgBreakdown})`);
+    lines.push(`The ${combat.monster.name} retaliates.`);
+  }
+
+  // Defending expires after the monster's attack
+  if (defend) combat.defending = false;
+  combat.round += 1;
+
+  const combined = chips.join("\n");
   const charCtx = characterBlock(characterFor(session, actorUserId));
-  let augmented = `${charCtx}\n\n${narrative}\n${chip}`;
   const lore = await retrieveLore("combat", 2);
   const loreBlock = formatLoreContext(lore);
+  let augmented = `${charCtx}\n\n${lines.join(" ")}\n${combined}`;
   if (loreBlock) augmented += `\n\nRelevant Info:\n${loreBlock}`;
-  augmented += `\n\nNarrate the combat outcome vividly but concisely.`;
+  augmented += `\n\nNarrate the combat exchange vividly but concisely. Do not invent damage beyond the tool results.`;
 
   const { reply, messages } = await generateResponse(session.llmMessages, augmented);
   session.llmMessages = messages;
-  session.uiMessages.push({ role: "assistant", content: reply, chip });
+  session.uiMessages.push({ role: "assistant", content: reply, chip: combined });
   await persist(session);
   return session;
+}
+
+export async function defendCombat(
+  sessionId: string,
+  actorUserId: string | null,
+): Promise<GameSession> {
+  return combatPlayerTurn(sessionId, actorUserId, true);
 }
 
 export async function endCombat(sessionId: string): Promise<GameSession> {
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found.");
   session.combat = null;
+  await persist(session);
+  return session;
+}
+
+
+export async function sendPlayerMessageStream(
+  sessionId: string,
+  actorUserId: string | null,
+  userInput: string,
+  onChunk: (text: string) => void,
+): Promise<GameSession> {
+  const session = sessions.get(sessionId);
+  if (!session) throw new Error("Session not found. Start a new adventure.");
+
+  const trimmed = userInput.trim();
+  if (!trimmed) throw new Error("Empty message.");
+
+  let username: string | undefined;
+  if (actorUserId) {
+    const sender = await getUserById(actorUserId);
+    username = sender?.username;
+  }
+  session.uiMessages.push({ role: "user", content: trimmed, userId: actorUserId, username });
+
+  const actor = characterFor(session, actorUserId);
+  const lower = trimmed.toLowerCase();
+  let augmented = `${characterBlock(actor)}\n\n${trimmed}`;
+
+  if (/\broll\b|\bcheck\b|\bd20\b/.test(lower)) {
+    const mod = abilityMod(actor.stats.str);
+    augmented += `\n[Note: player asked for a roll/check — prefer the action buttons for real d20 mechanics. STR mod is ${mod >= 0 ? "+" : ""}${mod}.]`;
+  }
+
+  if (session.combat?.active) {
+    augmented += `\n[Combat is active: ${monsterHpBar(session.combat)}. Use Attack to resolve combat — do not invent combat outcomes in narration.]`;
+  }
+
+  const lore = await retrieveLore(trimmed, 3);
+  const loreBlock = formatLoreContext(lore);
+  const mysteryBlock = await mysteryContext(session);
+  if (loreBlock) augmented += `\n\nRelevant Info:\n${loreBlock}`;
+  if (mysteryBlock) augmented += `\n\n${mysteryBlock}`;
+
+  const { reply, messages } = await streamReply(session.llmMessages, augmented, onChunk);
+  session.llmMessages = messages;
+  session.uiMessages.push({ role: "assistant", content: reply });
   await persist(session);
   return session;
 }
@@ -464,7 +602,9 @@ export async function sendPlayerMessage(
 
   const lore = await retrieveLore(trimmed, 3);
   const loreBlock = formatLoreContext(lore);
+  const mysteryBlock = await mysteryContext(session);
   if (loreBlock) augmented += `\n\nRelevant Info:\n${loreBlock}`;
+  if (mysteryBlock) augmented += `\n\n${mysteryBlock}`;
 
   const { reply, messages } = await generateResponse(session.llmMessages, augmented);
   session.llmMessages = messages;
@@ -489,11 +629,14 @@ export function publicSession(session: GameSession) {
     characters: session.characters,
     messages: session.uiMessages,
     flags: session.flags ?? [],
+    knownClues: (session.flags ?? []).filter((f) => f.startsWith("clue:")).map((f) => f.slice(5)),
     combat: session.combat
       ? {
           active: session.combat.active,
           monster: session.combat.monster,
           round: session.combat.round,
+          initiative: session.combat.initiative,
+          defending: session.combat.defending,
         }
       : null,
   };

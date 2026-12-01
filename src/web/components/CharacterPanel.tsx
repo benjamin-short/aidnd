@@ -68,6 +68,13 @@ export function CharacterPanel({ character, combat }: { character: Character; co
           <p className="muted small">
             AC {m.ac} · ATK +{m.attackBonus} · {m.damageDice[0]}d{m.damageDice[1]}
           </p>
+          {combat?.initiative && (
+            <p className="muted small">
+              Initiative: {combat.initiative.player} vs {combat.initiative.monster}
+              {combat.initiative.playerWins ? " — you go first" : " — monster goes first"}
+            </p>
+          )}
+          {combat?.defending && <p className="muted small defending-note">Defending — AC +2</p>}
         </div>
       )}
 

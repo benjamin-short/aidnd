@@ -101,7 +101,7 @@ export function Lobby({
             onClick={() => onStart(difficulty, saveName)}
             disabled={busy}
           >
-            {busy ? "Opening…" : "Begin adventure"}
+            {busy ? "Opening…" : "New game"}
           </button>
           <button
             type="button"
@@ -113,6 +113,9 @@ export function Lobby({
             Create lobby
           </button>
         </div>
+        <p className="muted small">
+          {sessions.length > 0 ? `Continue from a save below, or start fresh.` : "No saves yet — this starts fresh."}
+        </p>
         {error && <p className="error inline">{error}</p>}
       </section>
 

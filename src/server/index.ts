@@ -15,6 +15,7 @@ import {
   publicSession,
   performAction,
   sendPlayerMessage,
+  sendPlayerMessageStream,
   startSession,
   beginSession,
   joinLobby,
@@ -22,9 +23,12 @@ import {
   endLobby,
   startCombat,
   combatPlayerTurn,
+  defendCombat,
   endCombat,
+  discoverClue,
   remember,
 } from "./sessions.js";
+import { listMysteries, formatMysteryForPlayer, loadMystery } from "./mystery.js";
 import { heartbeat, getOnline, setSession as setPresenceSession } from "./presence.js";
 import { findUserByUsername } from "./auth.js";
 import { DIFFICULTIES, getDifficulty } from "./difficulty.js";
@@ -235,6 +239,24 @@ app.get("/api/lobbies", async (c) => {
   return c.json({ lobbies });
 });
 
+// --- mysteries ---
+app.get("/api/mysteries", async (c) => {
+  return c.json({ mysteries: await listMysteries() });
+});
+
+app.get("/api/mysteries/:id", async (c) => {
+  const mystery = await loadMystery(c.req.param("id"));
+  if (!mystery) return c.json({ error: "Mystery not found" }, 404);
+  const sessionId = c.req.query("session");
+  const session = sessionId ? await loadOrRemember(sessionId) : undefined;
+  const known = (session?.flags ?? []).filter((f) => f.startsWith("clue:")).map((f) => f.slice(5));
+  return c.json({
+    mystery,
+    knownClues: known,
+    playerView: formatMysteryForPlayer(mystery, known),
+  });
+});
+
 // --- sessions ---
 app.get("/api/sessions", async (c) => {
   const user = await optionalUser(c);
@@ -395,6 +417,50 @@ app.get("/api/session/:id", async (c) => {
   return c.json({ ...publicSession(session), model: config.omlx.model });
 });
 
+app.post("/api/session/:id/message/stream", async (c) => {
+  const user = await optionalUser(c);
+  const existing = await loadOrRemember(c.req.param("id"));
+  if (existing && !isPlayer(existing, user?.id ?? null)) {
+    return c.json({ error: "Not a player in this session" }, 403);
+  }
+  const body = await c.req.json().catch(() => ({}));
+  const content = typeof body?.content === "string" ? body.content : "";
+
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      try {
+        await sendPlayerMessageStream(
+          c.req.param("id"),
+          user?.id ?? null,
+          content,
+          (text) => {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "chunk", text })}\n\n`));
+          },
+        );
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "done" })}\n\n`));
+        controller.close();
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        try {
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "error", error: message })}\n\n`));
+          controller.close();
+        } catch {
+          // controller already closed
+        }
+      }
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      "Connection": "keep-alive",
+    },
+  });
+});
+
 app.post("/api/session/:id/message", async (c) => {
   const user = await optionalUser(c);
   const existing = await loadOrRemember(c.req.param("id"));
@@ -440,6 +506,24 @@ app.post("/api/session/:id/action", async (c) => {
 });
 
 // --- combat ---
+app.post("/api/session/:id/discover", async (c) => {
+  const user = await optionalUser(c);
+  const session = await loadOrRemember(c.req.param("id"));
+  if (!session) return c.json({ error: "Session not found" }, 404);
+  if (!isPlayer(session, user?.id ?? null)) {
+    return c.json({ error: "Not a player in this session" }, 403);
+  }
+  const body = await c.req.json().catch(() => ({}));
+  const clueId = String(body?.clueId ?? "");
+  if (!clueId) return c.json({ error: "clueId required" }, 400);
+  try {
+    const updated = await discoverClue(session.id, user?.id ?? null, clueId);
+    return c.json({ ...publicSession(updated), model: config.omlx.model });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+  }
+});
+
 app.post("/api/session/:id/combat/start", async (c) => {
   const user = await optionalUser(c);
   const existing = await loadOrRemember(c.req.param("id"));
@@ -463,6 +547,20 @@ app.post("/api/session/:id/combat/turn", async (c) => {
   }
   try {
     const session = await combatPlayerTurn(c.req.param("id"), user?.id ?? null);
+    return c.json({ ...publicSession(session), model: config.omlx.model });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+  }
+});
+
+app.post("/api/session/:id/combat/defend", async (c) => {
+  const user = await optionalUser(c);
+  const existing = await loadOrRemember(c.req.param("id"));
+  if (existing && !isPlayer(existing, user?.id ?? null)) {
+    return c.json({ error: "Not a player in this session" }, 403);
+  }
+  try {
+    const session = await defendCombat(c.req.param("id"), user?.id ?? null);
     return c.json({ ...publicSession(session), model: config.omlx.model });
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);

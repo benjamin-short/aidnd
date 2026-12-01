@@ -16,17 +16,34 @@ export type CombatState = {
   monster: MonsterStats;
   round: number;
   lastAction: "player" | "monster" | null;
+  /** d20 initiative rolls, computed once at combat start */
+  initiative: {
+    player: number;
+    monster: number;
+    playerWins: boolean;
+  } | null;
+  /** "defending" = player takes less damage next round */
+  defending: boolean;
 };
 
 export function createCombat(
   name: string,
   stats: Partial<MonsterStats> = {},
+  playerInitiative?: number,
 ): CombatState {
   const hp = stats.hp ?? 7;
+  const monsterInitiative = 1 + Math.floor(Math.random() * 20);
+  const player = playerInitiative ?? 1 + Math.floor(Math.random() * 20);
   return {
     active: true,
     round: 1,
     lastAction: null,
+    initiative: {
+      player,
+      monster: monsterInitiative,
+      playerWins: player >= monsterInitiative,
+    },
+    defending: false,
     monster: {
       name: name || stats.name || "Goblin",
       hp,
@@ -87,9 +104,10 @@ export function monsterAttack(
   defeated: boolean;
 } {
   const atk = rollDice(20, 1, combat.monster.attackBonus);
-  const hit = atk.total >= character.ac;
+  const ac = combat.defending ? character.ac + 2 : character.ac;
+  const hit = atk.total >= ac;
   const dmgRoll = rollDice(combat.monster.damageDice[1], combat.monster.damageDice[0], 0);
-  const damage = hit ? dmgRoll.total : 0;
+  const damage = hit ? Math.max(0, dmgRoll.total - (combat.defending ? 2 : 0)) : 0;
   const characterHpAfter = Math.max(0, character.hp - damage);
   return {
     hit,
