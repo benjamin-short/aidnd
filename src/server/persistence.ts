@@ -3,24 +3,28 @@ import path from "node:path";
 import { config } from "./config.js";
 import { buildCharacter, type Character, type CharacterInput } from "./character.js";
 import { abilityMod } from "./tools.js";
+import type { CombatState } from "./combat.js";
+import type { DifficultyId } from "./difficulty.js";
 
 export type SavedMessage = {
   role: "user" | "assistant";
   content: string;
-  /** Optional tool chip text */
   chip?: string;
 };
 
 export type SavedSession = {
   id: string;
+  /** Named save title (e.g. "Marsa Vanily case") */
+  name: string;
+  ownerId: string | null;
+  difficulty: DifficultyId;
   createdAt: number;
   updatedAt: number;
   character: Character;
   uiMessages: SavedMessage[];
-  /** LLM history kept opaque for the model */
   llmMessages: { role: "system" | "user" | "assistant"; content: string }[];
-  /** Notes/flags for the mystery (e.g. clues found) */
   flags: string[];
+  combat?: CombatState | null;
 };
 
 function savesDir(): string {
@@ -38,7 +42,6 @@ export async function saveSession(session: SavedSession): Promise<string> {
   const file = path.join(dir, `${session.id}.json`);
   const payload = { ...session, updatedAt: Date.now() };
   await fs.writeFile(file, JSON.stringify(payload, null, 2), "utf8");
-  // Keep a "current" pointer
   await fs.writeFile(path.join(dir, "current.txt"), session.id, "utf8");
   return file;
 }
@@ -49,31 +52,48 @@ export async function loadSession(id: string): Promise<SavedSession | null> {
     const raw = await fs.readFile(file, "utf8");
     const data = JSON.parse(raw) as SavedSession & {
       character: CharacterInput;
+      name?: string;
+      ownerId?: string | null;
+      difficulty?: DifficultyId;
+      combat?: CombatState | null;
     };
     return {
       ...data,
+      name: data.name ?? data.character?.name ?? "Untitled",
+      ownerId: data.ownerId ?? null,
+      difficulty: data.difficulty ?? "neutral",
       character: buildCharacter(data.character as CharacterInput),
+      flags: data.flags ?? [],
+      combat: data.combat ?? null,
+      uiMessages: data.uiMessages ?? [],
+      llmMessages: data.llmMessages ?? [],
     };
   } catch {
     return null;
   }
 }
 
-export async function listSessions(): Promise<
-  { id: string; createdAt: number; updatedAt: number; name: string }[]
+export async function listSessions(ownerId?: string | null): Promise<
+  { id: string; name: string; createdAt: number; updatedAt: number; ownerId: string | null; difficulty: DifficultyId }[]
 > {
   const dir = await ensureSavesDir();
   const entries = await fs.readdir(dir);
-  const out: { id: string; createdAt: number; updatedAt: number; name: string }[] = [];
+  const out: { id: string; name: string; createdAt: number; updatedAt: number; ownerId: string | null; difficulty: DifficultyId }[] = [];
   for (const entry of entries) {
     if (!entry.endsWith(".json")) continue;
     const session = await loadSession(entry.replace(/\.json$/, ""));
     if (!session) continue;
+    if (ownerId !== undefined) {
+      // Filter: only show saves owned by this user or unowned legacy saves
+      if (session.ownerId !== null && session.ownerId !== ownerId) continue;
+    }
     out.push({
       id: session.id,
+      name: session.name,
       createdAt: session.createdAt,
       updatedAt: session.updatedAt,
-      name: session.character.name,
+      ownerId: session.ownerId,
+      difficulty: session.difficulty,
     });
   }
   out.sort((a, b) => b.updatedAt - a.updatedAt);
@@ -88,6 +108,23 @@ export async function loadCurrentSession(): Promise<SavedSession | null> {
     return await loadSession(id);
   } catch {
     return null;
+  }
+}
+
+export async function deleteSession(id: string): Promise<boolean> {
+  const file = path.join(savesDir(), `${id}.json`);
+  try {
+    await fs.unlink(file);
+    // If current pointer points at deleted file, clear it
+    try {
+      const cur = (await fs.readFile(path.join(savesDir(), "current.txt"), "utf8")).trim();
+      if (cur === id) await fs.writeFile(path.join(savesDir(), "current.txt"), "", "utf8");
+    } catch {
+      // ignore
+    }
+    return true;
+  } catch {
+    return false;
   }
 }
 

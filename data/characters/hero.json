@@ -11,10 +11,17 @@
     "cha": 8
   },
   "skills": {},
-  "inventory": ["longsword", "shield", "traveler's pack"],
+  "inventory": [
+    "longsword",
+    "shield",
+    "traveler's pack"
+  ],
   "hp": 12,
   "maxHp": 12,
   "ac": 14,
   "attackBonus": 3,
-  "damageDice": [1, 8]
+  "damageDice": [
+    1,
+    8
+  ]
 }

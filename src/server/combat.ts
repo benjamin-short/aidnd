@@ -1,0 +1,107 @@
+import type { Character } from "./character.js";
+import { abilityMod, rollDice } from "./tools.js";
+
+export type MonsterStats = {
+  name: string;
+  hp: number;
+  maxHp: number;
+  ac: number;
+  attackBonus: number;
+  damageDice: [number, number];
+  notes?: string;
+};
+
+export type CombatState = {
+  active: boolean;
+  monster: MonsterStats;
+  round: number;
+  lastAction: "player" | "monster" | null;
+};
+
+export function createCombat(
+  name: string,
+  stats: Partial<MonsterStats> = {},
+): CombatState {
+  const hp = stats.hp ?? 7;
+  return {
+    active: true,
+    round: 1,
+    lastAction: null,
+    monster: {
+      name: name || stats.name || "Goblin",
+      hp,
+      maxHp: stats.maxHp ?? hp,
+      ac: stats.ac ?? 15,
+      attackBonus: stats.attackBonus ?? 4,
+      damageDice: stats.damageDice ?? [1, 6],
+      notes: stats.notes,
+    },
+  };
+}
+
+export function playerAttack(
+  character: Character,
+  combat: CombatState,
+): {
+  hit: boolean;
+  damage: number;
+  attackRoll: number;
+  damageRoll: number;
+  dmgBreakdown: string;
+  monsterHpAfter: number;
+  monsterDefeated: boolean;
+} {
+  const atk = rollDice(20, 1, character.attackBonus);
+  const hit = atk.total >= combat.monster.ac;
+  const dmgMod = abilityMod(character.stats.str);
+  const dmgRoll = rollDice(
+    character.damageDice[1],
+    character.damageDice[0],
+    dmgMod,
+  );
+  const damage = hit ? dmgRoll.total : 0;
+  const monsterHpAfter = Math.max(0, combat.monster.hp - damage);
+  const monsterDefeated = monsterHpAfter <= 0;
+
+  return {
+    hit,
+    damage,
+    attackRoll: atk.total,
+    damageRoll: dmgRoll.total,
+    dmgBreakdown: `${character.damageDice[0]}d${character.damageDice[1]}${dmgMod !== 0 ? ` + ${dmgMod >= 0 ? "+" : ""}${dmgMod}` : ""}`,
+    monsterHpAfter,
+    monsterDefeated,
+  };
+}
+
+export function monsterAttack(
+  character: Character,
+  combat: CombatState,
+): {
+  hit: boolean;
+  damage: number;
+  attackRoll: number;
+  damageRoll: number;
+  dmgBreakdown: string;
+  characterHpAfter: number;
+  defeated: boolean;
+} {
+  const atk = rollDice(20, 1, combat.monster.attackBonus);
+  const hit = atk.total >= character.ac;
+  const dmgRoll = rollDice(combat.monster.damageDice[1], combat.monster.damageDice[0], 0);
+  const damage = hit ? dmgRoll.total : 0;
+  const characterHpAfter = Math.max(0, character.hp - damage);
+  return {
+    hit,
+    damage,
+    attackRoll: atk.total,
+    damageRoll: dmgRoll.total,
+    dmgBreakdown: `${combat.monster.damageDice[0]}d${combat.monster.damageDice[1]}`,
+    characterHpAfter,
+    defeated: characterHpAfter <= 0,
+  };
+}
+
+export function monsterHpBar(combat: CombatState): string {
+  return `${combat.monster.name} HP ${combat.monster.hp}/${combat.monster.maxHp} · AC ${combat.monster.ac}`;
+}

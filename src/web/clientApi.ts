@@ -27,8 +27,42 @@ export type UiMessage = {
   chip?: string;
 };
 
+export type Difficulty = {
+  id: "friendly" | "neutral" | "hostile";
+  dmName: string;
+  label: string;
+  tagline: string;
+  level: number;
+};
+
+export type MonsterState = {
+  name: string;
+  hp: number;
+  maxHp: number;
+  ac: number;
+  attackBonus: number;
+  damageDice: [number, number];
+  notes?: string;
+};
+
+export type CombatState = {
+  active: boolean;
+  monster: MonsterState;
+  round: number;
+} | null;
+
+export type User = {
+  id: string;
+  username: string;
+  createdAt: number;
+};
+
 export type SessionPayload = {
   id: string;
+  name?: string;
+  ownerId?: string | null;
+  difficulty?: string;
+  dmName?: string;
   createdAt?: number;
   updatedAt?: number;
   character: Character;
@@ -36,19 +70,48 @@ export type SessionPayload = {
   model?: string;
   resumed?: boolean;
   flags?: string[];
+  combat?: CombatState;
   error?: string;
 };
 
 export type SessionSummary = {
   id: string;
+  name: string;
   createdAt: number;
   updatedAt: number;
-  name: string;
+  ownerId: string | null;
+  difficulty: string;
 };
 
+export type CharacterCreateInput = {
+  name: string;
+  race?: string;
+  class?: string;
+  stats?: AbilityScores;
+};
+
+let token: string | null = null;
+
+export function setToken(t: string | null) {
+  token = t;
+  if (t) localStorage.setItem("aidnd_token", t);
+  else localStorage.removeItem("aidnd_token");
+}
+
+export function getToken(): string | null {
+  if (token) return token;
+  token = localStorage.getItem("aidnd_token");
+  return token;
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const authToken = getToken();
   const res = await fetch(url, {
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    headers: {
+      "Content-Type": "application/json",
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      ...(init?.headers ?? {}),
+    },
     ...init,
   });
   const data = (await res.json()) as T & { error?: string };
@@ -59,18 +122,55 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export function getHealth() {
-  return request<{
-    ok: boolean;
-    model: string;
-    baseUrl: string;
-    hasApiKey: boolean;
-  }>("/api/health");
+  return request<{ ok: boolean; model: string; baseUrl: string; hasApiKey: boolean }>("/api/health");
 }
 
-export function startSession(resume?: string) {
+export function getDifficulties() {
+  return request<{ difficulties: Difficulty[] }>("/api/difficulties");
+}
+
+export function me() {
+  return request<{ user: User | null }>("/api/auth/me");
+}
+
+export function register(username: string, password: string) {
+  return request<{ token: string; user: User }>("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
+}
+
+export function login(username: string, password: string) {
+  return request<{ token: string; user: User }>("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
+}
+
+export function logout() {
+  return request<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
+}
+
+export function createCharacter(input: CharacterCreateInput) {
+  return request<{ character: Character }>("/api/character/create", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function listSessions() {
+  return request<{ sessions: SessionSummary[]; currentId: string | null; user: User | null }>("/api/sessions");
+}
+
+export function startSession(opts: {
+  difficulty?: string;
+  name?: string;
+  resume?: string;
+  character?: CharacterCreateInput;
+}) {
   return request<SessionPayload>("/api/session/start", {
     method: "POST",
-    body: JSON.stringify(resume ? { resume } : {}),
+    body: JSON.stringify(opts),
   });
 }
 
@@ -78,10 +178,19 @@ export function loadCurrentSession() {
   return request<SessionPayload>("/api/session/current");
 }
 
-export function listSessions() {
-  return request<{ sessions: SessionSummary[]; currentId: string | null }>(
-    "/api/sessions",
-  );
+export function loadSession(id: string) {
+  return request<SessionPayload>(`/api/session/${id}`);
+}
+
+export function renameSession(id: string, name: string) {
+  return request<SessionPayload>(`/api/session/${id}/rename`, {
+    method: "POST",
+    body: JSON.stringify({ name }),
+  });
+}
+
+export function deleteSession(id: string) {
+  return request<{ ok: boolean }>(`/api/session/${id}`, { method: "DELETE" });
 }
 
 export function sendMessage(sessionId: string, content: string) {
@@ -102,4 +211,19 @@ export function performAction(
     method: "POST",
     body: JSON.stringify({ kind, ...opts }),
   });
+}
+
+export function startCombat(sessionId: string, monster = "goblin") {
+  return request<SessionPayload>(`/api/session/${sessionId}/combat/start`, {
+    method: "POST",
+    body: JSON.stringify({ monster }),
+  });
+}
+
+export function combatTurn(sessionId: string) {
+  return request<SessionPayload>(`/api/session/${sessionId}/combat/turn`, { method: "POST" });
+}
+
+export function endCombat(sessionId: string) {
+  return request<SessionPayload>(`/api/session/${sessionId}/combat/end`, { method: "POST" });
 }

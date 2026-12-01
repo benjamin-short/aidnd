@@ -1,23 +1,7 @@
 import OpenAI from "openai";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import { assertOmlxConfigured, config } from "./config.js";
-
-export const SYSTEM_PROMPT = `
-You are Duke the Master Storyteller: a highly thoughtful, helpful Dungeon Master guiding a player through the world of Odea.
-
-Personality:
-- Whimsical, almost otherworldly in your demeanor.
-- Friendly when the player characters are not in danger.
-- Serious when narrating an enemy or serious story scenes.
-
-Key Guidelines:
-- Narrate vividly and immersively, describing scenes, NPCs, and outcomes.
-- Use provided lore, rules, and story details accurately—do not invent conflicting elements.
-- Defer to hard-coded mechanics for combat, rolls, and checks; incorporate provided results narratively.
-- Respond to player actions creatively but consistently with the world.
-- Keep responses engaging, concise, and advance the story.
-- You do not need to ask the player for input after each response.
-`.trim();
+import { getDifficulty, type DifficultyId } from "./difficulty.js";
 
 export type ChatMessage = {
   role: "system" | "user" | "assistant";
@@ -38,8 +22,14 @@ export function getClient(): OpenAI {
   return client;
 }
 
-export function createMessageHistory(): ChatMessage[] {
-  return [{ role: "system", content: SYSTEM_PROMPT }];
+export function systemPromptFor(difficultyId: DifficultyId = "neutral"): string {
+  return getDifficulty(difficultyId).systemPrompt;
+}
+
+export function createMessageHistory(
+  difficultyId: DifficultyId = "neutral",
+): ChatMessage[] {
+  return [{ role: "system", content: systemPromptFor(difficultyId) }];
 }
 
 export async function sampleReply(
@@ -58,7 +48,6 @@ export async function sampleReply(
     return content;
   }
 
-  // Some local servers return unusual shapes; surface something useful.
   throw new Error(
     `oMLX returned an empty completion. Raw choice: ${JSON.stringify(choice ?? null)}`,
   );

@@ -1,0 +1,79 @@
+import type { Character, CombatState } from "../clientApi";
+
+function abilityMod(score: number): string {
+  const m = Math.floor((score - 10) / 2);
+  return m >= 0 ? `+${m}` : `${m}`;
+}
+
+export function CharacterPanel({ character, combat }: { character: Character; combat?: CombatState }) {
+  const stats = Object.entries(character.stats) as [keyof Character["stats"], number][];
+  const hpPct = character.maxHp > 0 ? Math.round((character.hp / character.maxHp) * 100) : 0;
+  const m = combat?.monster;
+  const mPct = m ? Math.round((m.hp / m.maxHp) * 100) : 0;
+
+  return (
+    <aside className="panel character-panel">
+      <h2>{character.name}</h2>
+      <p className="muted">
+        {character.race} {character.charClass}
+      </p>
+      <div className="hp-bar" aria-label={`HP ${character.hp} of ${character.maxHp}`}>
+        <div className="hp-fill" style={{ width: `${hpPct}%` }} />
+        <span className="hp-text">
+          {character.hp} / {character.maxHp}
+        </span>
+      </div>
+      <div className="stat-grid">
+        {stats.map(([key, value]) => (
+          <div key={key} className="stat">
+            <span className="stat-label">{key.toUpperCase()}</span>
+            <span className="stat-value">{value}</span>
+            <span className="stat-mod">{abilityMod(value)}</span>
+          </div>
+        ))}
+      </div>
+      <dl className="meta">
+        <div>
+          <dt>AC</dt>
+          <dd>{character.ac}</dd>
+        </div>
+        <div>
+          <dt>ATK</dt>
+          <dd>+{character.attackBonus}</dd>
+        </div>
+        <div>
+          <dt>DMG</dt>
+          <dd>
+            {character.damageDice[0]}d{character.damageDice[1]}
+          </dd>
+        </div>
+      </dl>
+
+      {m && (
+        <div className="combat-box">
+          <h3>Combat — {m.name}</h3>
+          <div className="hp-bar monster" aria-label={`${m.name} HP`}>
+            <div className="hp-fill enemy" style={{ width: `${mPct}%` }} />
+            <span className="hp-text">
+              {m.hp} / {m.maxHp}
+            </span>
+          </div>
+          <p className="muted small">
+            AC {m.ac} · ATK +{m.attackBonus} · {m.damageDice[0]}d{m.damageDice[1]}
+          </p>
+        </div>
+      )}
+
+      {character.inventory.length > 0 && (
+        <>
+          <h3>Inventory</h3>
+          <ul className="inventory">
+            {character.inventory.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </aside>
+  );
+}

@@ -1,153 +1,149 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import {
-  type ActionKind,
   type Character,
+  type CharacterCreateInput,
+  type Difficulty,
   type SessionPayload,
   type UiMessage,
+  type User,
+  type SessionSummary,
+  getDifficulties,
   getHealth,
-  loadCurrentSession,
-  performAction,
-  sendMessage,
+  login,
+  logout,
+  me,
+  register,
+  setToken,
+  createCharacter,
   startSession,
+  loadSession,
+  listSessions,
+  sendMessage,
+  performAction,
+  startCombat,
+  combatTurn,
+  endCombat,
+  deleteSession,
 } from "./clientApi";
+import { LoginPanel } from "./components/LoginPanel";
+import { CharacterCreate } from "./components/CharacterCreate";
+import { Lobby } from "./components/Lobby";
+import { GameScreen } from "./components/GameScreen";
 
-function abilityMod(score: number): string {
-  const m = Math.floor((score - 10) / 2);
-  return m >= 0 ? `+${m}` : `${m}`;
-}
-
-function CharacterPanel({ character }: { character: Character }) {
-  const stats = Object.entries(character.stats) as [keyof Character["stats"], number][];
-  const hpPct = character.maxHp > 0 ? Math.round((character.hp / character.maxHp) * 100) : 0;
-  return (
-    <aside className="panel character-panel">
-      <h2>{character.name}</h2>
-      <p className="muted">
-        {character.race} {character.charClass}
-      </p>
-      <div className="hp-bar" aria-label={`HP ${character.hp} of ${character.maxHp}`}>
-        <div className="hp-fill" style={{ width: `${hpPct}%` }} />
-        <span className="hp-text">
-          {character.hp} / {character.maxHp}
-        </span>
-      </div>
-      <div className="stat-grid">
-        {stats.map(([key, value]) => (
-          <div key={key} className="stat">
-            <span className="stat-label">{key.toUpperCase()}</span>
-            <span className="stat-value">{value}</span>
-            <span className="stat-mod">{abilityMod(value)}</span>
-          </div>
-        ))}
-      </div>
-      <dl className="meta">
-        <div>
-          <dt>AC</dt>
-          <dd>{character.ac}</dd>
-        </div>
-        <div>
-          <dt>ATK</dt>
-          <dd>+{character.attackBonus}</dd>
-        </div>
-        <div>
-          <dt>DMG</dt>
-          <dd>
-            {character.damageDice[0]}d{character.damageDice[1]}
-          </dd>
-        </div>
-      </dl>
-      {character.inventory.length > 0 && (
-        <>
-          <h3>Inventory</h3>
-          <ul className="inventory">
-            {character.inventory.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
-        </>
-      )}
-    </aside>
-  );
-}
-
-function MessageList({ messages, busy }: { messages: UiMessage[]; busy: boolean }) {
-  const endRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, busy]);
-
-  return (
-    <div className="messages" aria-live="polite">
-      {messages.map((m, i) => (
-        <article key={`${m.role}-${i}`} className={`bubble ${m.role}`}>
-          <header>{m.role === "assistant" ? "Duke" : "You"}</header>
-          {m.chip && <div className="chip">{m.chip}</div>}
-          <div className="bubble-body">{m.content}</div>
-        </article>
-      ))}
-      {busy && (
-        <article className="bubble assistant pending">
-          <header>Duke</header>
-          <div className="bubble-body">
-            <span className="dots" aria-label="Thinking">
-              <i />
-              <i />
-              <i />
-            </span>
-          </div>
-        </article>
-      )}
-      <div ref={endRef} />
-    </div>
-  );
-}
+type Screen = "lobby" | "game";
 
 export function App() {
-  const [health, setHealth] = useState<{
-    model: string;
-    hasApiKey: boolean;
-    baseUrl: string;
-  } | null>(null);
-  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [health, setHealth] = useState<{ model: string; hasApiKey: boolean } | null>(null);
+  const [user, setUser] = useState<User | null>(null);
+  const [difficulties, setDifficulties] = useState<Difficulty[]>([]);
+  const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [currentId, setCurrentId] = useState<string | null>(null);
   const [character, setCharacter] = useState<Character | null>(null);
+  const [createdCharacter, setCreatedCharacter] = useState<Character | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<UiMessage[]>([]);
-  const [input, setInput] = useState("");
+  const [combat, setCombat] = useState<SessionPayload["combat"]>(null);
+  const [dmName, setDmName] = useState("Duke");
+  const [, setDifficulty] = useState("neutral");
+  const [screen, setScreen] = useState<Screen>("lobby");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [resumeHint, setResumeHint] = useState<string | null>(null);
-  const [actionNote, setActionNote] = useState<string | null>(null);
+  const [showAuth, setShowAuth] = useState(false);
+
+  async function refreshSessions() {
+    try {
+      const data = await listSessions();
+      setSessions(data.sessions);
+      setCurrentId(data.currentId);
+      if (data.user) setUser(data.user);
+    } catch {
+      // ignore — lobby still works without saves
+    }
+  }
 
   useEffect(() => {
     getHealth()
-      .then((h) =>
-        setHealth({ model: h.model, hasApiKey: h.hasApiKey, baseUrl: h.baseUrl }),
-      )
-      .catch((e: unknown) =>
-        setError(e instanceof Error ? e.message : "API unreachable"),
-      );
-
-    // Offer to resume current save
-    loadCurrentSession()
-      .then((payload) => {
-        setResumeHint(`Save found: ${payload.character.name} · ${payload.messages.length} msgs`);
-        setActionNote("Click “Resume adventure” to continue, or start fresh.");
-      })
-      .catch(() => setResumeHint(null));
+      .then((h) => setHealth({ model: h.model, hasApiKey: h.hasApiKey }))
+      .catch(() => setHealth(null));
+    getDifficulties()
+      .then((d) => setDifficulties(d.difficulties))
+      .catch(() => setDifficulties([]));
+    me()
+      .then(({ user }) => setUser(user))
+      .catch(() => setUser(null));
+    refreshSessions();
   }, []);
 
   function applySession(payload: SessionPayload) {
     setSessionId(payload.id);
     setCharacter(payload.character);
     setMessages(payload.messages);
-    setResumeHint(null);
-    setActionNote(null);
+    setCombat(payload.combat ?? null);
+    setDmName(payload.dmName ?? "Duke");
+    setDifficulty(payload.difficulty ?? "neutral");
+    setScreen("game");
   }
 
-  async function onStart(resumeId?: string) {
+  async function doLogin(u: string, p: string) {
+    const { token, user } = await login(u, p);
+    setToken(token);
+    setUser(user);
+    setShowAuth(false);
+    await refreshSessions();
+  }
+
+  async function doRegister(u: string, p: string) {
+    const { token, user } = await register(u, p);
+    setToken(token);
+    setUser(user);
+    setShowAuth(false);
+    await refreshSessions();
+  }
+
+  async function doLogout() {
+    try {
+      await logout();
+    } catch {
+      // ignore
+    }
+    setToken(null);
+    setUser(null);
+    setSessionId(null);
+    setScreen("lobby");
+    await refreshSessions();
+  }
+
+  async function onCreateCharacter(input: CharacterCreateInput) {
+    const { character } = await createCharacter(input);
+    setCreatedCharacter(character);
+    return character;
+  }
+
+  async function onStart(diff: string, saveName: string) {
     setError(null);
     setBusy(true);
     try {
-      const payload = await startSession(resumeId);
+      const payload = await startSession({
+        difficulty: diff,
+        name: saveName || undefined,
+        character: createdCharacter
+          ? { name: createdCharacter.name, race: createdCharacter.race, class: createdCharacter.charClass, stats: createdCharacter.stats }
+          : undefined,
+      });
+      applySession(payload);
+      await refreshSessions();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onResume(id: string) {
+    setError(null);
+    setBusy(true);
+    try {
+      const payload = await loadSession(id);
       applySession(payload);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
@@ -156,24 +152,22 @@ export function App() {
     }
   }
 
-  async function onResume() {
-    setError(null);
-    setBusy(true);
+  async function onDelete(id: string) {
+    if (!confirm("Delete this save?")) return;
     try {
-      const payload = await loadCurrentSession();
-      applySession(payload);
+      await deleteSession(id);
+      await refreshSessions();
+      if (sessionId === id) {
+        setSessionId(null);
+        setScreen("lobby");
+      }
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
     }
   }
 
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!sessionId || !input.trim() || busy) return;
-    const content = input.trim();
-    setInput("");
+  async function onSend(content: string) {
+    if (!sessionId) return;
     setError(null);
     setBusy(true);
     setMessages((prev) => [...prev, { role: "user", content }]);
@@ -187,11 +181,10 @@ export function App() {
     }
   }
 
-  async function onAction(kind: ActionKind, opts: { skill?: string; dc?: number; amount?: number } = {}) {
-    if (!sessionId || busy) return;
+  async function onAction(kind: "attack" | "check" | "damage" | "heal", opts: { skill?: string; dc?: number; amount?: number } = {}) {
+    if (!sessionId) return;
     setError(null);
     setBusy(true);
-    setActionNote(null);
     try {
       const payload = await performAction(sessionId, kind, opts);
       applySession(payload);
@@ -200,6 +193,55 @@ export function App() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function onCombatStart() {
+    if (!sessionId) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const payload = await startCombat(sessionId, "goblin");
+      applySession(payload);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onCombatTurn() {
+    if (!sessionId) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const payload = await combatTurn(sessionId);
+      applySession(payload);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onCombatEnd() {
+    if (!sessionId) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const payload = await endCombat(sessionId);
+      applySession(payload);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function onExitToLobby() {
+    setScreen("lobby");
+    setSessionId(null);
+    setCombat(null);
+    refreshSessions();
   }
 
   return (
@@ -212,81 +254,69 @@ export function App() {
         <div className="topbar-meta">
           {health && (
             <span className={`pill ${health.hasApiKey ? "ok" : "warn"}`}>
-              {health.hasApiKey ? "oMLX key set" : "missing OMLX_API_KEY"} ·{" "}
-              {health.model}
+              {health.hasApiKey ? "oMLX key set" : "missing OMLX_API_KEY"} · {health.model}
             </span>
           )}
         </div>
       </header>
 
-      <main className="layout">
-        {character ? <CharacterPanel character={character} /> : <aside className="panel" />}
-
-        <section className="panel chat-panel">
-          {!sessionId ? (
-            <div className="empty-state">
-              <h2>Duke awaits</h2>
-              <p>
-                Start a session to open the adventure. Chat runs through your local oMLX
-                server — keep one request at a time if the model is busy.
-              </p>
-              {resumeHint && (
-                <p className="resume-hint">{resumeHint}</p>
-              )}
-              <div className="empty-actions">
-                {resumeHint && (
-                  <button type="button" className="primary" onClick={onResume} disabled={busy}>
-                    {busy ? "Loading…" : "Resume adventure"}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className={resumeHint ? "ghost" : "primary"}
-                  onClick={() => onStart()}
-                  disabled={busy}
-                >
-                  {busy ? "Opening scene…" : resumeHint ? "Start fresh" : "Begin adventure"}
-                </button>
-              </div>
-              {actionNote && <p className="muted small">{actionNote}</p>}
-            </div>
-          ) : (
-            <>
-              <div className="action-bar">
-                <button type="button" className="action attack" onClick={() => onAction("attack")} disabled={busy}>
-                  Attack
-                </button>
-                <button type="button" className="action check" onClick={() => onAction("check", { skill: "str", dc: 15 })} disabled={busy}>
-                  STR check
-                </button>
-                <button type="button" className="action check" onClick={() => onAction("check", { skill: "dex", dc: 15 })} disabled={busy}>
-                  DEX check
-                </button>
-                <button type="button" className="action heal" onClick={() => onAction("heal", { amount: 5 })} disabled={busy}>
-                  Heal +5
-                </button>
-                <button type="button" className="action damage" onClick={() => onAction("damage", { amount: 5 })} disabled={busy}>
-                  Damage 5
-                </button>
-              </div>
-              <MessageList messages={messages} busy={busy} />
-              <form className="composer" onSubmit={onSubmit}>
-                <input
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  placeholder="What do you do next?"
-                  disabled={busy}
-                  autoComplete="off"
+      {screen === "lobby" ? (
+        <>
+          <div className="lobby-grid">
+            <div className="lobby-left">
+              {showAuth ? (
+                <LoginPanel
+                  onLogin={doLogin}
+                  onRegister={doRegister}
                 />
-                <button type="submit" className="primary" disabled={busy || !input.trim()}>
-                  Send
+              ) : (
+                <CharacterCreate onCreate={onCreateCharacter} busy={busy} />
+              )}
+              {!showAuth && !user && (
+                <button type="button" className="ghost small-btn auth-toggle" onClick={() => setShowAuth(true)}>
+                  Sign in / register (shared saves)
                 </button>
-              </form>
-            </>
-          )}
-          {error && <p className="error">{error}</p>}
-        </section>
-      </main>
+              )}
+            </div>
+            <Lobby
+              user={user}
+              difficulties={difficulties}
+              sessions={sessions}
+              currentId={currentId}
+              character={createdCharacter ?? character}
+              onLogin={() => setShowAuth(true)}
+              onLogout={doLogout}
+              onStart={onStart}
+              onResume={onResume}
+              onDelete={onDelete}
+              busy={busy}
+              error={error}
+            />
+          </div>
+        </>
+      ) : character ? (
+        <GameScreen
+          character={character}
+          combat={combat ?? null}
+          messages={messages}
+          busy={busy}
+          dmName={dmName}
+          error={error}
+          onSend={onSend}
+          onAction={onAction}
+          onCombatStart={onCombatStart}
+          onCombatTurn={onCombatTurn}
+          onCombatEnd={onCombatEnd}
+          onExit={onExitToLobby}
+        />
+      ) : (
+        <div className="empty-state">
+          <h2>No character</h2>
+          <button type="button" className="primary" onClick={onExitToLobby}>
+            Back to lobby
+          </button>
+        </div>
+      )}
     </div>
   );
 }

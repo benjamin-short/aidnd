@@ -1,0 +1,139 @@
+import { useState } from "react";
+import type { Character, Difficulty, SessionSummary, User } from "../clientApi";
+
+export function Lobby({
+  user,
+  difficulties,
+  sessions,
+  currentId,
+  character,
+  onLogin,
+  onLogout,
+  onStart,
+  onResume,
+  onDelete,
+  busy,
+  error,
+}: {
+  user: User | null;
+  difficulties: Difficulty[];
+  sessions: SessionSummary[];
+  currentId: string | null;
+  character: Character | null;
+  onLogin: () => void;
+  onLogout: () => void;
+  onStart: (difficulty: string, name: string) => void;
+  onResume: (id: string) => void;
+  onDelete: (id: string) => void;
+  busy: boolean;
+  error: string | null;
+}) {
+  const [difficulty, setDifficulty] = useState("neutral");
+  const [saveName, setSaveName] = useState("");
+
+  return (
+    <div className="lobby">
+      <div className="lobby-top">
+        <div className="auth-chip">
+          {user ? (
+            <>
+              <span>
+                {user.username}
+              </span>
+              <button type="button" className="ghost small-btn" onClick={onLogout}>
+                Log out
+              </button>
+            </>
+          ) : (
+            <button type="button" className="ghost small-btn" onClick={onLogin}>
+              Sign in
+            </button>
+          )}
+        </div>
+      </div>
+
+      <section className="panel lobby-start">
+        <h2>New adventure</h2>
+        <p className="muted small">
+          Choose a DM — their name, tone, and how mean they are.
+        </p>
+
+        <div className="difficulty-grid" role="radiogroup" aria-label="Difficulty">
+          {difficulties.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              role="radio"
+              aria-checked={difficulty === d.id}
+              className={`difficulty-card ${difficulty === d.id ? "selected" : ""} level-${d.level}`}
+              onClick={() => setDifficulty(d.id)}
+            >
+              <span className="difficulty-dm">{d.dmName}</span>
+              <span className="difficulty-label">{d.label}</span>
+              <span className="difficulty-tagline">{d.tagline}</span>
+            </button>
+          ))}
+        </div>
+
+        <label className="field">
+          <span>Save name</span>
+          <input
+            value={saveName}
+            onChange={(e) => setSaveName(e.target.value)}
+            placeholder={character ? `${character.name}'s adventure` : "My adventure"}
+          />
+        </label>
+
+        {character ? (
+          <p className="muted small character-ready">
+            Character: <strong>{character.name}</strong> · {character.race} {character.charClass} · HP {character.hp}/{character.maxHp}
+          </p>
+        ) : (
+          <p className="muted small">No character yet — create one above, or use the default Hero.</p>
+        )}
+
+        <button
+          type="button"
+          className="primary"
+          onClick={() => onStart(difficulty, saveName)}
+          disabled={busy}
+        >
+          {busy ? "Opening…" : "Begin adventure"}
+        </button>
+        {error && <p className="error inline">{error}</p>}
+      </section>
+
+      <section className="panel saves-panel">
+        <div className="saves-head">
+          <h2>Saves</h2>
+          {currentId && <span className="pill ok">current</span>}
+        </div>
+        {sessions.length === 0 ? (
+          <p className="muted">No saves yet.</p>
+        ) : (
+          <ul className="saves-list">
+            {sessions.map((s) => (
+              <li key={s.id} className={s.id === currentId ? "current" : ""}>
+                <div className="save-meta">
+                  <strong>{s.name}</strong>
+                  <span className="muted small">
+                    {s.difficulty} · {new Date(s.updatedAt).toLocaleString()}
+                    {s.ownerId ? "" : " · shared"}
+                  </span>
+                </div>
+                <div className="save-actions">
+                  <button type="button" className="ghost small-btn" onClick={() => onResume(s.id)} disabled={busy}>
+                    Resume
+                  </button>
+                  <button type="button" className="ghost small-btn danger" onClick={() => onDelete(s.id)} disabled={busy}>
+                    Delete
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

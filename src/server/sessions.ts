@@ -17,6 +17,17 @@ import {
   type ActionResult,
 } from "./tools.js";
 import { abilityMod } from "./tools.js";
+import { getDifficulty, type DifficultyId } from "./difficulty.js";
+import {
+  createCombat,
+  monsterAttack,
+  monsterHpBar,
+  playerAttack,
+  type MonsterStats,
+} from "./combat.js";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { config } from "./config.js";
 
 export type UiMessage = {
   role: "user" | "assistant";
@@ -39,7 +50,6 @@ export function remember(session: GameSession): void {
 async function persist(session: GameSession): Promise<void> {
   session.updatedAt = Date.now();
   await saveSession(session);
-  // Also keep hero sheet in sync
   await saveCharacter(session.character, "hero.json").catch(() => undefined);
 }
 
@@ -47,33 +57,70 @@ function characterBlock(character: Character): string {
   return `Player character: ${character.name}, ${character.race} ${character.charClass}. ${characterAbilitySummary(character)}. Stats: STR ${character.stats.str} DEX ${character.stats.dex} CON ${character.stats.con} INT ${character.stats.int} WIS ${character.stats.wis} CHA ${character.stats.cha}. Inventory: ${character.inventory.join(", ") || "none"}.`;
 }
 
-export async function startSession(
-  opts: { resume?: SavedSession } = {},
-): Promise<GameSession> {
+async function loadMonsterStats(name: string): Promise<MonsterStats | null> {
+  const file = path.join(config.dataDir, "monsters", `${name.toLowerCase()}.json`);
+  try {
+    const raw = await fs.readFile(file, "utf8");
+    const data = JSON.parse(raw) as {
+      name?: string;
+      hp?: number;
+      maxHp?: number;
+      ac?: number;
+      attackBonus?: number;
+      damageDice?: [number, number];
+      notes?: string;
+    };
+    const hp = data.hp ?? 7;
+    return {
+      name: data.name ?? name,
+      hp,
+      maxHp: data.maxHp ?? hp,
+      ac: data.ac ?? 15,
+      attackBonus: data.attackBonus ?? 4,
+      damageDice: data.damageDice ?? [1, 6],
+      notes: data.notes,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function startSession(opts: {
+  difficulty?: DifficultyId;
+  name?: string;
+  ownerId?: string | null;
+  character?: Character;
+  resume?: SavedSession;
+} = {}): Promise<GameSession> {
   if (opts.resume) {
     remember(opts.resume);
     return opts.resume;
   }
 
-  const character = await getOrCreateHero();
+  const difficulty = opts.difficulty ?? "neutral";
+  const character = opts.character ?? (await getOrCreateHero());
   const lore = await retrieveLore("story premise opening scene Marsa Vanily", 4);
   const loreBlock = formatLoreContext(lore);
 
   const openingPrompt = loreBlock
     ? `${characterBlock(character)}\n\nBegin the adventure with this premise and lore:\n${loreBlock}`
-    : `${characterBlock(character)}\n\nBegin the adventure by describing the starting scene. No external lore files were loaded yet—use the world of Odea and the Twisted Tea Kettle as a default opening.`;
+    : `${characterBlock(character)}\n\nBegin the adventure by describing the starting scene. Use the world of Odea and the Twisted Tea Kettle.`;
 
-  const history = createMessageHistory();
+  const history = createMessageHistory(difficulty);
   const { reply, messages } = await generateResponse(history, openingPrompt);
 
   const session: GameSession = {
     id: randomUUID(),
+    name: opts.name?.trim() || `${character.name}'s Adventure`,
+    ownerId: opts.ownerId ?? null,
+    difficulty,
     createdAt: Date.now(),
     updatedAt: Date.now(),
     character,
     llmMessages: messages,
     uiMessages: [{ role: "assistant", content: reply }],
     flags: [],
+    combat: null,
   };
   remember(session);
   await persist(session);
@@ -85,7 +132,6 @@ async function narrateAction(
   actionResult: ActionResult,
   userText: string,
 ): Promise<GameSession> {
-  // Apply HP changes to character
   if (actionResult.hpDelta !== undefined) {
     session.character = applyHpDelta(session.character, actionResult.hpDelta);
   }
@@ -103,12 +149,26 @@ async function narrateAction(
   const { reply, messages } = await generateResponse(session.llmMessages, augmented);
   session.llmMessages = messages;
 
-  // UI: tool chip + assistant narrative
-  session.uiMessages.push({
-    role: "assistant",
-    content: reply,
-    chip,
-  });
+  session.uiMessages.push({ role: "assistant", content: reply, chip });
+  await persist(session);
+  return session;
+}
+
+async function narrateCombat(
+  session: GameSession,
+  chip: string,
+  narrative: string,
+): Promise<GameSession> {
+  const charCtx = characterBlock(session.character);
+  const lore = await retrieveLore("combat encounter goblin", 2);
+  const loreBlock = formatLoreContext(lore);
+  let augmented = `${charCtx}\n\n${narrative}\n${chip}`;
+  if (loreBlock) augmented += `\n\nRelevant Info:\n${loreBlock}`;
+  augmented += `\n\nNarrate the combat outcome vividly but concisely. Do not invent damage beyond the tool results.`;
+
+  const { reply, messages } = await generateResponse(session.llmMessages, augmented);
+  session.llmMessages = messages;
+  session.uiMessages.push({ role: "assistant", content: reply, chip });
   await persist(session);
   return session;
 }
@@ -144,6 +204,86 @@ export async function performAction(
   return narrateAction(session, result, opts.userText ?? result.label);
 }
 
+export async function startCombat(
+  sessionId: string,
+  monsterName = "goblin",
+): Promise<GameSession> {
+  const session = sessions.get(sessionId);
+  if (!session) throw new Error("Session not found. Start a new adventure.");
+
+  const stats = await loadMonsterStats(monsterName);
+  if (!stats) throw new Error(`Monster "${monsterName}" not found in data/monsters/`);
+
+  session.combat = createCombat(stats.name, stats);
+  const chip = `Combat begins — ${session.combat.monster.name} HP ${session.combat.monster.hp}/${session.combat.monster.maxHp} · AC ${session.combat.monster.ac}`;
+  const narrative = `The ${session.combat.monster.name} emerges! ${stats.notes ?? ""}`.trim();
+  await narrateCombat(session, chip, narrative);
+  return session;
+}
+
+export async function combatPlayerTurn(sessionId: string): Promise<GameSession> {
+  const session = sessions.get(sessionId);
+  if (!session) throw new Error("Session not found. Start a new adventure.");
+  if (!session.combat?.active) throw new Error("No combat is active.");
+
+  const combat = session.combat;
+  const result = playerAttack(session.character, combat);
+  combat.monster.hp = result.monsterHpAfter;
+  combat.lastAction = "player";
+
+  const chip = `Attack: ${result.hit ? "HIT" : "MISS"} · ${result.attackRoll} vs AC ${combat.monster.ac} · damage ${result.damage} (${result.dmgBreakdown})`;
+  let narrative = `You attack the ${combat.monster.name}.`;
+
+  if (result.monsterDefeated) {
+    combat.active = false;
+    narrative += ` The ${combat.monster.name} falls!`;
+  } else {
+    // Monster retaliates
+    combat.round += 1;
+    const mResult = monsterAttack(session.character, combat);
+    session.character.hp = mResult.characterHpAfter;
+    combat.lastAction = "monster";
+    const mChip = `${combat.monster.name} attacks: ${mResult.hit ? "HIT" : "MISS"} · ${mResult.attackRoll} vs AC ${session.character.ac} · damage ${mResult.damage} (${mResult.dmgBreakdown})`;
+    narrative += ` ${mChip}`;
+    // Persist combined chip as the UI chip for the whole exchange
+    const combined = `${chip}\n${mChip}`;
+    const charCtx = characterBlock(session.character);
+    const lore = await retrieveLore("combat", 2);
+    const loreBlock = formatLoreContext(lore);
+    let augmented = `${charCtx}\n\n${narrative}\n${combined}`;
+    if (loreBlock) augmented += `\n\nRelevant Info:\n${loreBlock}`;
+    augmented += `\n\nNarrate the combat exchange vividly but concisely. Do not invent damage beyond the tool results.`;
+
+    const { reply, messages } = await generateResponse(session.llmMessages, augmented);
+    session.llmMessages = messages;
+    session.uiMessages.push({ role: "assistant", content: reply, chip: combined });
+    await persist(session);
+    return session;
+  }
+
+  // Monster defeated — still narrate
+  const charCtx = characterBlock(session.character);
+  let augmented = `${charCtx}\n\n${narrative}\n${chip}`;
+  const lore = await retrieveLore("combat", 2);
+  const loreBlock = formatLoreContext(lore);
+  if (loreBlock) augmented += `\n\nRelevant Info:\n${loreBlock}`;
+  augmented += `\n\nNarrate the combat outcome vividly but concisely.`;
+
+  const { reply, messages } = await generateResponse(session.llmMessages, augmented);
+  session.llmMessages = messages;
+  session.uiMessages.push({ role: "assistant", content: reply, chip });
+  await persist(session);
+  return session;
+}
+
+export async function endCombat(sessionId: string): Promise<GameSession> {
+  const session = sessions.get(sessionId);
+  if (!session) throw new Error("Session not found.");
+  session.combat = null;
+  await persist(session);
+  return session;
+}
+
 export async function sendPlayerMessage(
   sessionId: string,
   userInput: string,
@@ -156,14 +296,16 @@ export async function sendPlayerMessage(
 
   session.uiMessages.push({ role: "user", content: trimmed });
 
-  // Light keyword hints still appended (non-mechanics path)
   const lower = trimmed.toLowerCase();
   let augmented = `${characterBlock(session.character)}\n\n${trimmed}`;
 
   if (/\broll\b|\bcheck\b|\bd20\b/.test(lower)) {
     const mod = abilityMod(session.character.stats.str);
-    // Don't invent a roll here — suggest player use the action buttons
     augmented += `\n[Note: player asked for a roll/check — prefer the action buttons for real d20 mechanics. STR mod is ${mod >= 0 ? "+" : ""}${mod}.]`;
+  }
+
+  if (session.combat?.active) {
+    augmented += `\n[Combat is active: ${monsterHpBar(session.combat)}. Use Attack to resolve combat — do not invent combat outcomes in narration.]`;
   }
 
   const lore = await retrieveLore(trimmed, 3);
@@ -180,10 +322,21 @@ export async function sendPlayerMessage(
 export function publicSession(session: GameSession) {
   return {
     id: session.id,
+    name: session.name,
+    ownerId: session.ownerId,
+    difficulty: session.difficulty,
+    dmName: getDifficulty(session.difficulty).dmName,
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
     character: session.character,
     messages: session.uiMessages,
     flags: session.flags ?? [],
+    combat: session.combat
+      ? {
+          active: session.combat.active,
+          monster: session.combat.monster,
+          round: session.combat.round,
+        }
+      : null,
   };
 }

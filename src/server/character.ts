@@ -105,3 +105,71 @@ export async function getOrCreateHero(): Promise<Character> {
     return hero;
   }
 }
+
+export const CLASS_BASE: Record<string, { maxHp: number; ac: number; damageDice: [number, number]; attackBonus: number; label: string }> = {
+  Fighter: { maxHp: 12, ac: 14, damageDice: [1, 8], attackBonus: 3, label: "Fighter" },
+  Rogue: { maxHp: 9, ac: 13, damageDice: [1, 6], attackBonus: 3, label: "Rogue" },
+  Mage: { maxHp: 6, ac: 12, damageDice: [1, 6], attackBonus: 2, label: "Mage" },
+  Cleric: { maxHp: 10, ac: 13, damageDice: [1, 8], attackBonus: 2, label: "Cleric" },
+};
+
+export const RACE_BASE: Record<
+  string,
+  { str?: number; dex?: number; con?: number; int?: number; wis?: number; cha?: number }
+> = {
+  Human: {},
+  Elf: { dex: 2, int: 1 },
+  Dwarf: { con: 2, str: 1 },
+  Orc: { str: 2, con: 1 },
+  Mystic: { int: 2, wis: 1 },
+};
+
+function roll4d6DropLowest(): number {
+  const rolls = Array.from({ length: 4 }, () => 1 + Math.floor(Math.random() * 6));
+  rolls.sort((a, b) => a - b);
+  return rolls.slice(1).reduce((a, b) => a + b, 0);
+}
+
+export function rollStats(race = "Human"): AbilityScores {
+  const raceBonus = RACE_BASE[race] ?? {};
+  const out: AbilityScores = {
+    str: roll4d6DropLowest(),
+    dex: roll4d6DropLowest(),
+    con: roll4d6DropLowest(),
+    int: roll4d6DropLowest(),
+    wis: roll4d6DropLowest(),
+    cha: roll4d6DropLowest(),
+  };
+  if (raceBonus.str) out.str += raceBonus.str;
+  if (raceBonus.dex) out.dex += raceBonus.dex;
+  if (raceBonus.con) out.con += raceBonus.con;
+  if (raceBonus.int) out.int += raceBonus.int;
+  if (raceBonus.wis) out.wis += raceBonus.wis;
+  if (raceBonus.cha) out.cha += raceBonus.cha;
+  return out;
+}
+
+export function createCharacter(opts: {
+  name: string;
+  race?: string;
+  charClass?: string;
+  stats?: AbilityScores;
+}): Character {
+  const race = opts.race ?? "Human";
+  const charClass = opts.charClass ?? "Fighter";
+  const classDef = CLASS_BASE[charClass] ?? CLASS_BASE.Fighter!;
+  const stats = opts.stats ?? rollStats(race);
+  const conMod = Math.floor((stats.con - 10) / 2);
+  const maxHp = Math.max(1, classDef.maxHp + conMod * 2);
+  return buildCharacter({
+    name: opts.name.trim() || "Wanderer",
+    race,
+    class: charClass,
+    stats,
+    hp: maxHp,
+    ac: classDef.ac,
+    attackBonus: classDef.attackBonus + Math.floor((stats.str - 10) / 2),
+    damageDice: classDef.damageDice,
+    inventory: ["traveler's pack"],
+  });
+}
