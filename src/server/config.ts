@@ -8,6 +8,11 @@ loadEnv({ path: path.join(rootDir, ".env") });
 export const config = {
   rootDir,
   port: Number(process.env.PORT ?? 8787),
+  /** Comma-separated usernames granted admin on login */
+  adminUsers: (process.env.ADMIN_USERS ?? "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean),
   dataDir: process.env.AIDND_DATA_DIR
     ? path.resolve(process.env.AIDND_DATA_DIR)
     : path.join(rootDir, "data"),

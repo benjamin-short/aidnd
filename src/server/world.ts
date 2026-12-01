@@ -14,6 +14,18 @@ export type WorldLocation = {
   links: string[];
 };
 
+export type WorldScene = {
+  id: string;
+  /** Location this scene takes place in */
+  location: string;
+  name: string;
+  type: string;
+  description: string;
+  /** What is important in this scene — injected into the DM context */
+  importance: string;
+  order: number;
+};
+
 export type WorldMap = {
   id: string;
   name: string;
@@ -21,6 +33,7 @@ export type WorldMap = {
   description: string;
   hub: string | null;
   locations: WorldLocation[];
+  scenes: WorldScene[];
 };
 
 export type WorldItem = {
@@ -38,6 +51,12 @@ export type WorldNpc = {
   type: string;
   location: string;
   description: string;
+  /** How the NPC is perceived (friendly/hostile/uncertain/etc.) */
+  disposition?: string;
+  /** Things this NPC knows — injected into the DM context */
+  knows: string[];
+  /** Things this NPC does NOT know — the DM must not leak these through the NPC */
+  doesNotKnow: string[];
   notes?: string;
 };
 
@@ -75,6 +94,17 @@ export async function loadWorld(): Promise<WorldData> {
     type: String(m.type ?? "map"),
     description: String(m.description ?? ""),
     hub: m.hub ? String(m.hub) : null,
+    scenes: Array.isArray(m.scenes)
+      ? (m.scenes as WorldScene[]).map((sc) => ({
+          id: String(sc.id ?? "scene"),
+          location: String(sc.location ?? ""),
+          name: String(sc.name ?? "Scene"),
+          type: String(sc.type ?? "scene"),
+          description: String(sc.description ?? ""),
+          importance: String(sc.importance ?? ""),
+          order: Number(sc.order ?? 0),
+        }))
+      : [],
     locations: Array.isArray(m.locations)
       ? (m.locations as WorldLocation[]).map((loc) => ({
           id: String(loc.id ?? "location"),
@@ -96,6 +126,9 @@ export async function loadWorld(): Promise<WorldData> {
     type: String(n.type ?? "npc"),
     location: String(n.location ?? ""),
     description: String(n.description ?? ""),
+    disposition: n.disposition ? String(n.disposition) : undefined,
+    knows: Array.isArray(n.knows) ? n.knows.map(String) : [],
+    doesNotKnow: Array.isArray(n.doesNotKnow) ? n.doesNotKnow.map(String) : [],
     notes: n.notes ? String(n.notes) : undefined,
   }));
 
@@ -131,4 +164,50 @@ export function hubLocation(map: WorldMap): WorldLocation | null {
 
 export function locationById(map: WorldMap, id: string): WorldLocation | null {
   return map.locations.find((l) => l.id === id) ?? null;
+}
+
+/** Scenes that belong to a location, ordered for the DM. */
+export function scenesForLocation(map: WorldMap | null, locationId: string | null): WorldScene[] {
+  if (!map || !locationId) return [];
+  return map.scenes
+    .filter((s) => s.location === locationId)
+    .sort((a, b) => a.order - b.order);
+}
+
+/** NPCs at a location. */
+export function npcsForLocation(npcs: WorldNpc[], locationId: string | null): WorldNpc[] {
+  if (!locationId) return [];
+  return npcs.filter((n) => n.location === locationId);
+}
+
+/** DM context block for the current location: what is important, what the NPCs know. */
+export function formatLocationContext(map: WorldMap | null, npcs: WorldNpc[], locationId: string | null): string {
+  if (!map || !locationId) return "";
+  const loc = map.locations.find((l) => l.id === locationId);
+  if (!loc) return "";
+  const parts: string[] = [`Current location: ${loc.name} (${loc.type}). ${loc.description}`.trim()];
+
+  const scenes = scenesForLocation(map, locationId);
+  if (scenes.length > 0) {
+    parts.push(
+      ["What is important in this location (do not contradict, do not reveal secrets):"]
+        .concat(scenes.map((s) => `- ${s.name}: ${s.importance || s.description || "(no importance note)"}`))
+        .join("\n"),
+    );
+  }
+
+  const here = npcsForLocation(npcs, locationId);
+  if (here.length > 0) {
+    parts.push(
+      ["NPCs here — speak as they would, respecting what they know and don't know:"]
+        .concat(here.map((n) => {
+          const knows = n.knows.length ? `Knows: ${n.knows.join("; ")}` : "Knows: (nothing)";
+          const doesNotKnow = n.doesNotKnow.length ? ` Does NOT know: ${n.doesNotKnow.join("; ")}` : "";
+          return `- ${n.name} (${n.type}, ${n.location}): ${n.description} [${n.disposition ?? "uncertain"}] ${knows}${doesNotKnow}`;
+        }))
+        .join("\n"),
+    );
+  }
+
+  return parts.join("\n\n");
 }

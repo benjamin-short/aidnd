@@ -10,6 +10,8 @@ export type User = {
   /** Salted scrypt hash — never return this to clients */
   passwordHash: string;
   salt: string;
+  /** Admins can build maps, scenes, and the NPC library */
+  admin?: boolean;
 };
 
 const sessions = new Map<string, string>(); // token -> userId
@@ -44,11 +46,23 @@ function hashPassword(password: string, salt: string): string {
 }
 
 export function publicUser(user: User) {
-  return { id: user.id, username: user.username, createdAt: user.createdAt };
+  return { id: user.id, username: user.username, createdAt: user.createdAt, admin: Boolean(user.admin) };
+}
+
+/** Persist admin rights for usernames listed in ADMIN_USERS (idempotent). */
+async function ensureAdminFromEnv(user: User): Promise<User> {
+  if (!config.adminUsers.length) return user;
+  if (config.adminUsers.includes(user.username.toLowerCase()) && !user.admin) {
+    user.admin = true;
+    await writeUserFile(user);
+  }
+  return user;
 }
 
 export async function getUserById(id: string): Promise<User | null> {
-  return await readUserFile(id);
+  const user = await readUserFile(id);
+  if (!user) return null;
+  return await ensureAdminFromEnv(user);
 }
 
 export async function findUserByUsername(username: string): Promise<User | null> {
@@ -77,6 +91,7 @@ export async function registerUser(username: string, password: string): Promise<
     createdAt: Date.now(),
     passwordHash: hashPassword(password, salt),
     salt,
+    admin: config.adminUsers.includes(trimmedName.toLowerCase()),
   };
   await writeUserFile(user);
   const token = crypto.randomBytes(32).toString("hex");
@@ -102,7 +117,9 @@ export async function authenticateTokenAsync(token: string | undefined | null): 
   if (!token) return null;
   const userId = sessions.get(token);
   if (!userId) return null;
-  return await readUserFile(userId);
+  const user = await readUserFile(userId);
+  if (!user) return null;
+  return await ensureAdminFromEnv(user);
 }
 
 export function logoutToken(token: string): void {

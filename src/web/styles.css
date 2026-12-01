@@ -1077,3 +1077,144 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
   padding-left: 1.5rem;
   margin-top: -0.5rem;
 }
+
+/* Map builder */
+.map-builder {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.map-builder-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.map-builder-error { margin: 0; }
+
+.map-builder-tabs { display: flex; gap: 0.35rem; }
+
+.map-builder-tabs .tab {
+  padding: 0.45rem 1rem;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(0,0,0,0.25);
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.map-builder-tabs .tab.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: rgba(196,163,90,0.4);
+}
+
+.map-builder-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-height: 0;
+  flex: 1;
+}
+
+.map-builder-canvas-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.map-builder-bottom-grid {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 0.75rem;
+  min-height: 0;
+  align-items: start;
+  flex: 1;
+}
+
+.map-builder-grid.npc-grid { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 0.75rem; align-items: start; }
+
+.map-builder-left { display: flex; flex-direction: column; gap: 0.5rem; overflow-y: auto; max-height: 78vh; }
+.map-builder-left h3 { margin: 0.35rem 0 0; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
+
+.map-builder-center { display: flex; flex-direction: column; gap: 0.5rem; }
+.map-builder-center-head { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.map-builder-actions { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+
+.map-builder-right { display: flex; flex-direction: column; gap: 0.75rem; overflow-y: auto; max-height: 78vh; }
+.map-builder-right h3 { margin: 0; font-family: var(--font-display); font-size: 1.3rem; }
+.map-builder-right h4 { margin: 0.5rem 0 0; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent); }
+
+.map-builder-canvas { width: 100%; }
+.map-builder-canvas canvas { width: 100% !important; height: auto !important; border-radius: 10px; border: 1px solid var(--line); }
+
+.mb-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
+
+.mb-list-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  width: 100%;
+  padding: 0.5rem 0.6rem;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(0,0,0,0.22);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+  font-size: 0.88rem;
+}
+
+.mb-list-item:hover { border-color: var(--accent); }
+.mb-list-item.active { border-color: var(--accent); background: var(--accent-soft); }
+
+.mb-form { display: flex; flex-direction: column; gap: 0.55rem; }
+
+.mb-new-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(0,0,0,0.2);
+}
+
+.mb-xy-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+
+.mb-hub-row { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+.mb-hub-row .active { border-color: var(--accent); color: var(--accent); }
+
+.mb-links { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+
+.mb-link-chip {
+  padding: 0.3rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(0,0,0,0.22);
+  color: var(--ink);
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+
+.mb-link-chip.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+
+.mb-empty { display: flex; flex-direction: column; gap: 0.5rem; }
+
+.mb-help { padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.4rem; color: var(--muted); font-size: 0.85rem; }
+
+.map-builder-btn { color: var(--accent); border-color: rgba(196,163,90,0.4); }
+
+@media (max-width: 880px) {
+  .map-builder-bottom-grid { grid-template-columns: 1fr; }
+  .map-builder-grid.npc-grid { grid-template-columns: 1fr; }
+  .map-builder-left, .map-builder-right { max-height: none; }
+}

@@ -38,6 +38,7 @@ import { setSpritePosition, getSpritePositions } from "./spritePresence.js";
 import { findUserByUsername } from "./auth.js";
 import { getAdventure, ADVENTURES } from "./adventures.js";
 import { loadWorld, hubLocation } from "./world.js";
+import { adminRoutes } from "./admin.js";
 import { getDifficultyForAdventure } from "./adventures.js";
 import {
   authenticateTokenAsync,
@@ -784,6 +785,8 @@ app.delete("/api/session/:id", async (c) => {
 });
 
 // Production: serve Vite build
+adminRoutes(app);
+
 if (config.isProd) {
   app.use("/*", serveStatic({ root: "./dist/web" }));
   app.get("*", serveStatic({ root: "./dist/web", path: "index.html" }));

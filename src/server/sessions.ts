@@ -4,6 +4,7 @@ import { loadRosterCharacter, updateRosterCharacter } from "./characterStore.js"
 import { createMessageHistory, generateResponse, streamReply } from "./dm.js";
 import { formatLoreContext, retrieveLore } from "./lore.js";
 import { loadMystery, formatMysteryContext } from "./mystery.js";
+import { loadWorld, formatLocationContext } from "./world.js";
 import { rollWithLabel, validateDiceType } from "./dice.js";
 import {
   applyHpDelta,
@@ -136,6 +137,22 @@ function characterBlock(character: Character, scene?: string | null): string {
   return base + sceneLine;
 }
 
+/** Scene importance + NPC knowledge for the current location — feeds the DM. */
+async function locationContext(session: GameSession): Promise<string>;
+async function locationContext(sceneId: string | null): Promise<string>;
+async function locationContext(sessionOrSceneId: GameSession | string | null): Promise<string> {
+  try {
+    const sceneId = typeof sessionOrSceneId === "string" || sessionOrSceneId === null
+      ? sessionOrSceneId
+      : sessionOrSceneId.scene;
+    const world = await loadWorld();
+    const map = world.maps.find((m) => m.locations.some((l) => l.id === sceneId)) ?? world.maps[0] ?? null;
+    return formatLocationContext(map, world.npcs, sceneId ?? null);
+  } catch {
+    return "";
+  }
+}
+
 async function loadMonsterStats(name: string): Promise<MonsterStats | null> {
   const file = path.join(config.dataDir, "monsters", `${name.toLowerCase()}.json`);
   try {
@@ -199,9 +216,10 @@ export async function startSession(opts: {
   const themeScene = adventureDef.scene;
   const adventureLore = adventureDef.lore;
 
+  const locationBlock = await locationContext(themeScene);
   const openingPrompt = loreBlock
-    ? `${characterBlock(character, themeScene)}\n\nBegin the adventure with this premise and lore:\n${loreBlock}\n\n${adventureLore}`
-    : `${characterBlock(character, themeScene)}\n\nBegin the adventure by describing the starting scene. Use the world of ${adventureDef.world}.\n\n${adventureLore}`;
+    ? `${characterBlock(character, themeScene)}\n\n${locationBlock}\n\nBegin the adventure with this premise and lore:\n${loreBlock}\n\n${adventureLore}`
+    : `${characterBlock(character, themeScene)}\n\n${locationBlock}\n\nBegin the adventure by describing the starting scene. Use the world of ${adventureDef.world}.\n\n${adventureLore}`;
 
   const isLobby = opts.status === "lobby";
 
@@ -254,9 +272,10 @@ export async function beginSession(sessionId: string): Promise<GameSession> {
   const loreBlock = formatLoreContext(lore);
   const mysteryBlock = await mysteryContext(session);
   const adventureLore = getAdventure(session.adventure).lore;
+  const locationBlock = await locationContext(session);
   const openingPrompt = loreBlock
-    ? `${characterBlock(characterFor(session, session.ownerId), session.scene)}\n\nBegin the adventure with this premise and lore:\n${loreBlock}\n\n${adventureLore}\n\n${mysteryBlock}`
-    : `${characterBlock(characterFor(session, session.ownerId), session.scene)}\n\nBegin the adventure by describing the starting scene. Use the world of ${getAdventure(session.adventure).world}.\n\n${adventureLore}\n\n${mysteryBlock}`;
+    ? `${characterBlock(characterFor(session, session.ownerId), session.scene)}\n\n${locationBlock}\n\nBegin the adventure with this premise and lore:\n${loreBlock}\n\n${adventureLore}\n\n${mysteryBlock}`
+    : `${characterBlock(characterFor(session, session.ownerId), session.scene)}\n\n${locationBlock}\n\nBegin the adventure by describing the starting scene. Use the world of ${getAdventure(session.adventure).world}.\n\n${adventureLore}\n\n${mysteryBlock}`;
 
   const { reply, messages } = await generateResponse(session.llmMessages, openingPrompt);
   session.llmMessages = messages;
@@ -647,8 +666,10 @@ export async function sendPlayerMessageStream(
   const lore = await retrieveLore(trimmed, 3);
   const loreBlock = formatLoreContext(lore);
   const mysteryBlock = await mysteryContext(session);
+  const locationBlock = await locationContext(session);
   if (loreBlock) augmented += `\n\nRelevant Info:\n${loreBlock}`;
   if (mysteryBlock) augmented += `\n\n${mysteryBlock}`;
+  if (locationBlock) augmented += `\n\n${locationBlock}`;
 
   const { reply, messages } = await streamReply(session.llmMessages, augmented, onChunk);
   session.llmMessages = messages;
@@ -692,8 +713,10 @@ export async function sendPlayerMessage(
   const lore = await retrieveLore(trimmed, 3);
   const loreBlock = formatLoreContext(lore);
   const mysteryBlock = await mysteryContext(session);
+  const locationBlock = await locationContext(session);
   if (loreBlock) augmented += `\n\nRelevant Info:\n${loreBlock}`;
   if (mysteryBlock) augmented += `\n\n${mysteryBlock}`;
+  if (locationBlock) augmented += `\n\n${locationBlock}`;
 
   const { reply, messages } = await generateResponse(session.llmMessages, augmented);
   session.llmMessages = messages;

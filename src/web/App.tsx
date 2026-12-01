@@ -51,6 +51,7 @@ import { MapScreen } from "./components/MapScreen";
 import { toggleAmbient, isAmbientRunning } from "./ambient";
 import { LobbyList } from "./components/LobbyList";
 import { SpriteScene } from "./components/SpriteScene";
+import { MapBuilder } from "./components/MapBuilder";
 import { postSpritePosition, getSprites, getPresence, type SpriteEntry } from "./clientApi";
 
 type Screen = "lobby" | "game";
@@ -76,6 +77,7 @@ export function App() {
   const [selectedDifficulty, setSelectedDifficulty] = useState("neutral");
   const [screen, setScreen] = useState<Screen>("lobby");
   const [activeTab, setActiveTab] = useState<TabId | null>(null);
+  const [showMapBuilder, setShowMapBuilder] = useState(false);
   const goLobby = () => setActiveTab(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -604,6 +606,16 @@ export function App() {
             {health.hasApiKey ? "oMLX key set" : "missing OMLX_API_KEY"} · {health.model}
           </span>
         )}
+        {user?.admin && (
+          <button
+            type="button"
+            className="ghost small-btn map-builder-btn"
+            onClick={() => setShowMapBuilder((v) => !v)}
+            title="Admin map builder"
+          >
+            🗺 Map Builder
+          </button>
+        )}
         <button type="button" className="ghost small-btn" onClick={() => setShowMap((v) => !v)}>
           {showMap ? "Back to game" : "Map"}
         </button>
@@ -617,7 +629,9 @@ export function App() {
         </button>
       </Header>
 
-      {showMap ? (
+      {showMapBuilder && user?.admin ? (
+        <MapBuilder onClose={() => setShowMapBuilder(false)} />
+      ) : showMap ? (
         <MapScreen onClose={() => setShowMap(false)} />
       ) : inTavern && sessionId ? (
         <SpriteScene

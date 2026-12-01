@@ -89,6 +89,7 @@ export type User = {
   id: string;
   username: string;
   createdAt: number;
+  admin?: boolean;
 };
 
 export type DiceResult = {
@@ -406,6 +407,16 @@ export type WorldLocation = {
   links: string[];
 };
 
+export type WorldScene = {
+  id: string;
+  location: string;
+  name: string;
+  type: string;
+  description: string;
+  importance: string;
+  order: number;
+};
+
 export type WorldMap = {
   id: string;
   name: string;
@@ -413,6 +424,7 @@ export type WorldMap = {
   description: string;
   hub: string | null;
   locations: WorldLocation[];
+  scenes: WorldScene[];
 };
 
 export type WorldNpc = {
@@ -421,6 +433,9 @@ export type WorldNpc = {
   type: string;
   location: string;
   description: string;
+  disposition?: string;
+  knows: string[];
+  doesNotKnow: string[];
   notes?: string;
 };
 
@@ -581,4 +596,45 @@ export function postSpritePosition(sessionId: string, x: number, y: number) {
 
 export function getSprites(sessionId: string) {
   return request<{ sprites: SpriteEntry[] }>(`/api/session/${sessionId}/sprite`);
+}
+
+// --- admin / map builder ---
+export function getAdminWorld() {
+  return request<WorldData>("/api/admin/world");
+}
+
+export function createAdminMap(body: { id?: string; name?: string; type?: string; description?: string }) {
+  return request<{ ok: true; map: WorldMap }>("/api/admin/maps", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteAdminMap(mapId: string) {
+  return request<{ ok: true }>(`/api/admin/maps/${encodeURIComponent(mapId)}`, { method: "DELETE" });
+}
+
+export function saveAdminMap(mapId: string, map: WorldMap) {
+  return request<{ ok: true; map: WorldMap }>(`/api/admin/maps/${encodeURIComponent(mapId)}`, {
+    method: "PUT",
+    body: JSON.stringify(map),
+  });
+}
+
+export function createAdminNpc(npc: Omit<WorldNpc, "id"> & { id?: string }) {
+  return request<{ ok: true; npc: WorldNpc }>("/api/admin/npcs", {
+    method: "POST",
+    body: JSON.stringify(npc),
+  });
+}
+
+export function saveAdminNpc(npcId: string, npc: WorldNpc) {
+  return request<{ ok: true; npc: WorldNpc }>(`/api/admin/npcs/${encodeURIComponent(npcId)}`, {
+    method: "PUT",
+    body: JSON.stringify(npc),
+  });
+}
+
+export function deleteAdminNpc(npcId: string) {
+  return request<{ ok: true }>(`/api/admin/npcs/${encodeURIComponent(npcId)}`, { method: "DELETE" });
 }

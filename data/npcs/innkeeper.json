@@ -4,5 +4,7 @@
   "type": "npc",
   "location": "twisted-tea-kettle",
   "description": "PLACEHOLDER — replace with the real innkeeper from your map.",
+  "knows": [],
+  "doesNotKnow": [],
   "notes": "Placeholder NPC. Do not treat any details as established lore."
 }
