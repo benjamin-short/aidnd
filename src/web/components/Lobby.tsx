@@ -1,8 +1,7 @@
 import { useState } from "react";
-import type { Adventure, Character, Difficulty, SessionSummary, User } from "../clientApi";
+import type { Adventure, Character, Difficulty, SessionSummary } from "../clientApi";
 
 export function Lobby({
-  user,
   adventures,
   selectedAdventureId,
   onSelectAdventure,
@@ -10,16 +9,15 @@ export function Lobby({
   sessions,
   currentId,
   character,
-  onLogin,
-  onLogout,
   onStart,
   onCreateLobby,
+  selectedDifficulty,
+  onSelectDifficulty,
   onResume,
   onDelete,
   busy,
   error,
 }: {
-  user: User | null;
   adventures: Adventure[];
   selectedAdventureId: string;
   onSelectAdventure: (adventure: Adventure) => void;
@@ -27,39 +25,19 @@ export function Lobby({
   sessions: SessionSummary[];
   currentId: string | null;
   character: Character | null;
-  onLogin: () => void;
-  onLogout: () => void;
   onStart: (difficulty: string, name: string) => void;
   onCreateLobby: (difficulty: string, name: string) => void;
+  selectedDifficulty: string;
+  onSelectDifficulty: (id: string) => void;
   onResume: (id: string) => void;
   onDelete: (id: string) => void;
   busy: boolean;
   error: string | null;
 }) {
-  const [difficulty, setDifficulty] = useState("neutral");
   const [saveName, setSaveName] = useState("");
 
   return (
     <div className="lobby">
-      <div className="lobby-top">
-        <div className="auth-chip">
-          {user ? (
-            <>
-              <span>
-                {user.username}
-              </span>
-              <button type="button" className="ghost small-btn" onClick={onLogout}>
-                Log out
-              </button>
-            </>
-          ) : (
-            <button type="button" className="ghost small-btn" onClick={onLogin}>
-              Sign in
-            </button>
-          )}
-        </div>
-      </div>
-
       <section className="panel lobby-start">
         <h2>New adventure</h2>
         <p className="muted small">
@@ -91,9 +69,9 @@ export function Lobby({
               key={d.id}
               type="button"
               role="radio"
-              aria-checked={difficulty === d.id}
-              className={`difficulty-card ${difficulty === d.id ? "selected" : ""} level-${d.level}`}
-              onClick={() => setDifficulty(d.id)}
+              aria-checked={selectedDifficulty === d.id}
+              className={`difficulty-card ${selectedDifficulty === d.id ? "selected" : ""} level-${d.level}`}
+              onClick={() => onSelectDifficulty(d.id)}
             >
               <span className="difficulty-dm">{d.dmName}</span>
               <span className="difficulty-label">{d.label}</span>
@@ -123,7 +101,7 @@ export function Lobby({
           <button
             type="button"
             className="primary"
-            onClick={() => onStart(difficulty, saveName)}
+            onClick={() => onStart(selectedDifficulty, saveName)}
             disabled={busy}
           >
             {busy ? "Opening…" : "New game"}
@@ -131,7 +109,7 @@ export function Lobby({
           <button
             type="button"
             className="ghost"
-            onClick={() => onCreateLobby(difficulty, saveName)}
+            onClick={() => onCreateLobby(selectedDifficulty, saveName)}
             disabled={busy}
             title="Create a lobby for others to join, then start the adventure"
           >

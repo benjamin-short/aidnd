@@ -3,11 +3,14 @@ import { useState, type FormEvent } from "react";
 export function LoginPanel({
   onLogin,
   onRegister,
+  mode: initialMode = "login",
 }: {
   onLogin: (u: string, p: string) => Promise<void>;
   onRegister: (u: string, p: string) => Promise<void>;
+  mode?: "login" | "register";
 }) {
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register">(initialMode);
+  const locked = true;
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -56,16 +59,18 @@ export function LoginPanel({
       <button type="submit" className="primary" disabled={busy || !username.trim() || !password}>
         {busy ? "…" : mode === "login" ? "Sign in" : "Create account"}
       </button>
-      <button
-        type="button"
-        className="ghost small-btn"
-        onClick={() => {
-          setMode(mode === "login" ? "register" : "login");
-          setError(null);
-        }}
-      >
-        {mode === "login" ? "Need an account? Register" : "Have an account? Sign in"}
-      </button>
+      {!locked && (
+        <button
+          type="button"
+          className="ghost small-btn"
+          onClick={() => {
+            setMode(mode === "login" ? "register" : "login");
+            setError(null);
+          }}
+        >
+          {mode === "login" ? "Need an account? Register" : "Have an account? Sign in"}
+        </button>
+      )}
     </form>
   );
 }

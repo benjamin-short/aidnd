@@ -42,6 +42,10 @@ import {
 import { LoginPanel } from "./components/LoginPanel";
 import { CharacterCreate } from "./components/CharacterCreate";
 import { Lobby } from "./components/Lobby";
+import { Header, type TabId } from "./components/Header";
+import { PreferencesPanel } from "./components/PreferencesPanel";
+import { CharactersPanel } from "./components/CharactersPanel";
+import { AdventuresPanel } from "./components/AdventuresPanel";
 import { GameScreen } from "./components/GameScreen";
 import { MapScreen } from "./components/MapScreen";
 import { toggleAmbient, isAmbientRunning } from "./ambient";
@@ -69,11 +73,13 @@ export function App() {
   const [scene, setScene] = useState<string | null>(null);
   const [diceHistory, setDiceHistory] = useState<SessionPayload["diceHistory"]>([]);
   const [dmName, setDmName] = useState("Duke");
-  const [, setDifficulty] = useState("neutral");
+  const [selectedDifficulty, setSelectedDifficulty] = useState("neutral");
   const [screen, setScreen] = useState<Screen>("lobby");
+  const [activeTab, setActiveTab] = useState<TabId | null>(null);
+  const goLobby = () => setActiveTab(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showAuth, setShowAuth] = useState(false);
+  const [showAuth, setShowAuth] = useState<"signin" | "signup" | null>(null);
   const [showMap, setShowMap] = useState(false);
   const [inTavern, setInTavern] = useState(false);
   const [otherSprites, setOtherSprites] = useState<SpriteEntry[]>([]);
@@ -191,7 +197,7 @@ export function App() {
     setScene(payload.scene ?? null);
     setDiceHistory(payload.diceHistory ?? []);
     setDmName(payload.dmName ?? "Duke");
-    setDifficulty(payload.difficulty ?? "neutral");
+    setSelectedDifficulty(payload.difficulty ?? "neutral");
     setScreen("game");
   }
 
@@ -199,7 +205,7 @@ export function App() {
     const { token, user } = await login(u, p);
     setToken(token);
     setUser(user);
-    setShowAuth(false);
+    setShowAuth(null);
     await refreshSessions();
     await refreshRoster();
   }
@@ -208,7 +214,7 @@ export function App() {
     const { token, user } = await register(u, p);
     setToken(token);
     setUser(user);
-    setShowAuth(false);
+    setShowAuth(null);
     await refreshSessions();
     await refreshRoster();
   }
@@ -222,6 +228,7 @@ export function App() {
     setToken(null);
     setUser(null);
     setSessionId(null);
+    setActiveTab(null);
     setScreen("lobby");
     await refreshSessions();
   }
@@ -272,7 +279,7 @@ export function App() {
     setError(null);
     setBusy(true);
     try {
-      await startSession({
+      const payload = await startSession({
         difficulty: diff,
         adventure: selectedAdventure?.id,
         name: saveName || undefined,
@@ -282,9 +289,10 @@ export function App() {
           ? { name: createdCharacter.name, race: createdCharacter.race, class: createdCharacter.charClass, stats: createdCharacter.stats }
           : undefined,
       });
+      applySession(payload);
+      setInTavern(true);
       await refreshSessions();
       setError(null);
-      // Stay in lobby; just refresh so the new lobby appears
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -574,32 +582,40 @@ export function App() {
 
   const themeClass = selectedAdventure?.theme.className ?? "theme-murder";
 
+  const dmSnark =
+    selectedAdventure?.difficulties.find((d) => d.id === selectedDifficulty)?.snark ?? "Ready to start?";
+
   return (
     <div className={`app-shell ${themeClass}`}>
-      <header className="topbar">
-        <div>
-          <p className="eyebrow">aidnd · Odea</p>
-          <h1>The Murder of Marsa Vanily</h1>
-        </div>
-        <div className="topbar-meta">
-          {health && (
-            <span className={`pill ${health.hasApiKey ? "ok" : "warn"}`}>
-              {health.hasApiKey ? "oMLX key set" : "missing OMLX_API_KEY"} · {health.model}
-            </span>
-          )}
-          <button type="button" className="ghost small-btn" onClick={() => setShowMap((v) => !v)}>
-            {showMap ? "Back to game" : "Map"}
-          </button>
-          <button
-            type="button"
-            className="ghost small-btn"
-            onClick={() => setAmbientOn(toggleAmbient())}
-            title={ambientOn ? "Mute ambience" : "Play ambience"}
-          >
-            {ambientOn ? "🔊" : "🔇"}
-          </button>
-        </div>
-      </header>
+      <Header
+        user={user}
+        title={selectedAdventure?.title}
+        activeTab={activeTab}
+        onTabChange={(tab) => setActiveTab(tab)}
+        onSignIn={() => setShowAuth("signin")}
+        onSignUp={() => setShowAuth("signup")}
+        onSignOut={doLogout}
+        signInForm={<LoginPanel mode="login" onLogin={doLogin} onRegister={doRegister} />}
+        signUpForm={<LoginPanel mode="register" onLogin={doLogin} onRegister={doRegister} />}
+        showAuth={showAuth}
+      >
+        {health && (
+          <span className={`pill ${health.hasApiKey ? "ok" : "warn"}`}>
+            {health.hasApiKey ? "oMLX key set" : "missing OMLX_API_KEY"} · {health.model}
+          </span>
+        )}
+        <button type="button" className="ghost small-btn" onClick={() => setShowMap((v) => !v)}>
+          {showMap ? "Back to game" : "Map"}
+        </button>
+        <button
+          type="button"
+          className="ghost small-btn"
+          onClick={() => setAmbientOn(toggleAmbient())}
+          title={ambientOn ? "Mute ambience" : "Play ambience"}
+        >
+          {ambientOn ? "🔊" : "🔇"}
+        </button>
+      </Header>
 
       {showMap ? (
         <MapScreen onClose={() => setShowMap(false)} />
@@ -626,79 +642,86 @@ export function App() {
           }}
           onLeave={() => {
             setInTavern(false);
-            // reload the session so any DM replies are visible
             loadSession(sessionId).then(applySession).catch(() => undefined);
           }}
+          dmName={dmName}
+          dmSnark={dmSnark}
         />
-      ) : screen === "lobby" ? (
+      ) : activeTab === "preferences" ? (
         <>
-          <div className="lobby-grid">
-            <div className="lobby-left">
-              {showAuth ? (
-                <LoginPanel
-                  onLogin={doLogin}
-                  onRegister={doRegister}
-                />
-              ) : (
-                <CharacterCreate onCreate={onCreateCharacter} busy={busy} />
-              )}
-              {!showAuth && !user && (
-                <button type="button" className="ghost small-btn auth-toggle" onClick={() => setShowAuth(true)}>
-                  Sign in / register (shared saves)
-                </button>
-              )}
-              {user && roster.length > 0 && (
-                <div className="panel roster-panel">
-                  <h3>Your roster</h3>
-                  <ul className="roster-list">
-                    {roster.map((c) => (
-                      <li key={c.id}>
-                        <button
-                          type="button"
-                          className={`roster-chip ${createdCharacter?.id === c.id ? "selected" : ""}`}
-                          onClick={() => setCreatedCharacter(c)}
-                        >
-                          <strong>{c.name}</strong>
-                          <span className="muted small">{c.race} {c.charClass} · HP {c.hp}/{c.maxHp}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="muted small">Your characters travel with you. Click to choose which one you bring.</p>
-                </div>
-              )}
-            </div>
-            <div className="lobby-right">
-            <LobbyList
-              onJoin={onJoinLobby}
-              onJoinByCode={onJoinByCode}
-              onInvite={onInvite}
-              onBegin={onBeginLobby}
-              onEnd={onEndLobby}
-              busy={busy}
-              error={error}
-            />
-            <Lobby
-              user={user}
-              adventures={adventures}
-              selectedAdventureId={selectedAdventure?.id ?? "murder"}
-              onSelectAdventure={onSelectAdventure}
-              difficulties={difficulties}
-              sessions={sessions}
-              currentId={currentId}
-              character={createdCharacter ?? character}
-              onLogin={() => setShowAuth(true)}
-              onLogout={doLogout}
-              onStart={onStart}
-              onCreateLobby={onCreateLobby}
-              onResume={onResume}
-              onDelete={onDelete}
-              busy={busy}
-              error={error}
-            />
-            </div>
-          </div>
+        <button type="button" className="ghost small-btn back-to-lobby" onClick={goLobby}>← Lobby</button>
+        <PreferencesPanel
+          adventures={adventures}
+          selectedAdventure={selectedAdventure}
+          onSelectAdventure={onSelectAdventure}
+          ambientOn={ambientOn}
+          onToggleAmbient={() => setAmbientOn(toggleAmbient())}
+        />
         </>
+      ) : activeTab === "characters" ? (
+        <>
+        <button type="button" className="ghost small-btn back-to-lobby" onClick={goLobby}>← Lobby</button>
+        <CharactersPanel
+          roster={roster}
+          selected={createdCharacter}
+          onSelect={(c) => setCreatedCharacter(c)}
+          onCreate={() => setActiveTab("create")}
+        />
+        </>
+      ) : activeTab === "create" ? (
+        <>
+        <button type="button" className="ghost small-btn back-to-lobby" onClick={goLobby}>← Lobby</button>
+        <div className="landing panel">
+          <p className="eyebrow">Create a Character</p>
+          <h2>Create a Character</h2>
+          <CharacterCreate
+            onCreate={async (input) => {
+              const c = await onCreateCharacter(input);
+              return c;
+            }}
+            busy={busy}
+          />
+        </div>
+        </>
+      ) : activeTab === "adventures" ? (
+        <>
+        <button type="button" className="ghost small-btn back-to-lobby" onClick={goLobby}>← Lobby</button>
+        <AdventuresPanel
+          sessions={sessions}
+          currentId={currentId}
+          onResume={onResume}
+          onDelete={onDelete}
+        />
+        </>
+      ) : screen === "lobby" ? (
+        <div className="lobby-front">
+          <LobbyList
+            onJoin={onJoinLobby}
+            onJoinByCode={onJoinByCode}
+            onInvite={onInvite}
+            onBegin={onBeginLobby}
+            onEnd={onEndLobby}
+            busy={busy}
+            error={error}
+          />
+          <Lobby
+            adventures={adventures}
+            selectedAdventureId={selectedAdventure?.id ?? "murder"}
+            onSelectAdventure={onSelectAdventure}
+            difficulties={difficulties}
+            selectedDifficulty={selectedDifficulty}
+            onSelectDifficulty={setSelectedDifficulty}
+            sessions={sessions}
+            currentId={currentId}
+            character={createdCharacter ?? character}
+            onStart={onStart}
+            onCreateLobby={onCreateLobby}
+            onResume={onResume}
+            onDelete={onDelete}
+            busy={busy}
+            error={error}
+          />
+        </div>
       ) : character ? (
         <GameScreen
           character={character}

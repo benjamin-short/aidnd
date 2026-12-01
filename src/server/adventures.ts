@@ -15,6 +15,8 @@ export type AdventureDifficulty = {
   label: string;
   tagline: string;
   level: number;
+  /** Snark level for the "Ready to start?" bubble */
+  snark: string;
   systemPrompt: string;
 };
 
@@ -57,6 +59,7 @@ export const ADVENTURES: Adventure[] = [
         label: "Friendly",
         tagline: "Warm, whimsical, and forgiving — a gentle adventure.",
         level: 0,
+        snark: "Ready to start? You're gonna love it.",
         systemPrompt: `You are Duke the Master Storyteller: a highly thoughtful, helpful Dungeon Master guiding a player through the world of Odea.
 
 Personality (Friendly):
@@ -74,6 +77,7 @@ ${GUIDELINES}`,
         label: "Neutral",
         tagline: "Balanced and thoughtful — a fair, tense adventure.",
         level: 1,
+        snark: "Ready to start? Fortune is, at best, a coin toss.",
         systemPrompt: `You are Winx the Master Storyteller: a measured, serious Dungeon Master guiding a player through the world of Odea.
 
 Personality (Neutral):
@@ -90,6 +94,7 @@ ${GUIDELINES}`,
         label: "Hostile",
         tagline: "Cold, unsentimental, and punishing — a hard adventure.",
         level: 2,
+        snark: "Ready to start? Brace yourself.",
         systemPrompt: `You are Argenar the Master Storyteller: a harsh, unsentimental Dungeon Master guiding a player through the world of Odea.
 
 Personality (Hostile):
@@ -122,6 +127,7 @@ ${GUIDELINES}`,
         label: "Friendly",
         tagline: "Warm, whimsical, and forgiving — a gentle adventure.",
         level: 0,
+        snark: "Ready to start? The mist likes you.",
         systemPrompt: `You are Bahumut the Master Storyteller: a highly thoughtful, helpful Dungeon Master guiding a player through the world of Froghaven.
 
 Personality (Friendly):
@@ -138,6 +144,7 @@ ${GUIDELINES}`,
         label: "Neutral",
         tagline: "Balanced and thoughtful — a fair, tense adventure.",
         level: 1,
+        snark: "Ready to start? The fog has questions.",
         systemPrompt: `You are Io the Master Storyteller: a measured, serious Dungeon Master guiding a player through the world of Froghaven.
 
 Personality (Neutral):
@@ -154,6 +161,7 @@ ${GUIDELINES}`,
         label: "Hostile",
         tagline: "Cold, unsentimental, and punishing — a hard adventure.",
         level: 2,
+        snark: "Ready to start? The town forgets you by noon.",
         systemPrompt: `You are Tiamat the Master Storyteller: a harsh, unsentimental Dungeon Master guiding a player through the world of Froghaven.
 
 Personality (Hostile):
@@ -186,6 +194,7 @@ ${GUIDELINES}`,
         label: "Friendly",
         tagline: "Warm, whimsical, and forgiving — a gentle adventure.",
         level: 0,
+        snark: "Ready to start? The sand remembers kindly.",
         systemPrompt: `You are Horus the Master Storyteller: a highly thoughtful, helpful Dungeon Master guiding a player through the world of the Pyramid.
 
 Personality (Friendly):
@@ -202,6 +211,7 @@ ${GUIDELINES}`,
         label: "Neutral",
         tagline: "Balanced and thoughtful — a fair, tense adventure.",
         level: 1,
+        snark: "Ready to start? Power has a price.",
         systemPrompt: `You are Sobek the Master Storyteller: a measured, serious Dungeon Master guiding a player through the world of the Pyramid.
 
 Personality (Neutral):
@@ -218,6 +228,7 @@ ${GUIDELINES}`,
         label: "Hostile",
         tagline: "Cold, unsentimental, and punishing — a hard adventure.",
         level: 2,
+        snark: "Ready to start? The pyramid collects.",
         systemPrompt: `You are Set the Master Storyteller: a harsh, unsentimental Dungeon Master guiding a player through the world of the Pyramid.
 
 Personality (Hostile):
@@ -241,6 +252,10 @@ export function getDifficultyForAdventure(adventureId: string, difficultyId: str
   const adventure = getAdventure(adventureId);
   const found = adventure.difficulties.find((d) => d.id === difficultyId);
   return found ?? adventure.difficulties[1]!;
+}
+
+export function getSnark(adventureId: string, difficultyId: string): string {
+  return getDifficultyForAdventure(adventureId, difficultyId).snark;
 }
 
 export function getDmName(adventureId: string, difficultyId: string): string {

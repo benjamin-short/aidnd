@@ -27,6 +27,8 @@ type Props = {
   onPositionChange: (x: number, y: number) => void;
   onInteract: (sprite: Sprite) => void;
   onLeave: () => void;
+  dmName?: string;
+  dmSnark?: string;
 };
 
 export function SpriteScene({
@@ -36,6 +38,8 @@ export function SpriteScene({
   onPositionChange,
   onInteract,
   onLeave,
+  dmName,
+  dmSnark,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [myPos, setMyPos] = useState({ x: 400, y: 220 });
@@ -156,6 +160,83 @@ export function SpriteScene({
     ctx.fillRect(DOOR.x, DOOR.y, DOOR.w, DOOR.h);
     ctx.strokeStyle = "rgba(196,163,90,0.4)";
     ctx.strokeRect(DOOR.x, DOOR.y, DOOR.w, DOOR.h);
+
+    // DM sprite (top-left, always on the bar)
+    if (dmName) {
+      const dmX = 150;
+      const dmY = 138;
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      ctx.beginPath();
+      ctx.ellipse(dmX, dmY + 10, 14, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#6a4a7a";
+      ctx.beginPath();
+      ctx.roundRect(dmX - 12, dmY - 14, 24, 22, 8);
+      ctx.fill();
+      ctx.fillStyle = "#e8d8c0";
+      ctx.beginPath();
+      ctx.arc(dmX, dmY - 24, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#6a4a7a";
+      ctx.beginPath();
+      ctx.ellipse(dmX, dmY - 32, 13, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#1a1f1c";
+      ctx.beginPath();
+      ctx.arc(dmX - 4, dmY - 25, 1.6, 0, Math.PI * 2);
+      ctx.arc(dmX + 4, dmY - 25, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+      // name
+      ctx.fillStyle = "#e8efe6";
+      ctx.font = "bold 12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(dmName, dmX, dmY - 44);
+
+      // Bubble
+      if (dmSnark) {
+        const bubbleX = dmX + 40;
+        const bubbleY = dmY - 78;
+        const maxWidth = 200;
+        ctx.font = "12px sans-serif";
+        const words = dmSnark.split(" ");
+        const lines: string[] = [];
+        let line = "";
+        for (const word of words) {
+          const test = line ? `${line} ${word}` : word;
+          if (ctx.measureText(test).width > maxWidth) {
+            lines.push(line);
+            line = word;
+          } else {
+            line = test;
+          }
+        }
+        if (line) lines.push(line);
+
+        const bubbleW = Math.min(maxWidth + 20, 230);
+        const bubbleH = lines.length * 16 + 16;
+        ctx.fillStyle = "#f0e8d8";
+        ctx.beginPath();
+        ctx.roundRect(bubbleX, bubbleY, bubbleW, bubbleH, 8);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(0,0,0,0.2)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        // tail
+        ctx.fillStyle = "#f0e8d8";
+        ctx.beginPath();
+        ctx.moveTo(bubbleX + 8, bubbleY + bubbleH - 2);
+        ctx.lineTo(bubbleX + 2, bubbleY + bubbleH + 8);
+        ctx.lineTo(bubbleX + 22, bubbleY + bubbleH - 2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = "#1a1f1c";
+        ctx.font = "12px sans-serif";
+        ctx.textAlign = "left";
+        lines.forEach((l, i) => {
+          ctx.fillText(l, bubbleX + 10, bubbleY + 14 + i * 16);
+        });
+      }
+    }
 
     // Bar
     ctx.fillStyle = "#4a3a2a";

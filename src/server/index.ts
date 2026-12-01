@@ -104,6 +104,7 @@ app.get("/api/adventures", (c) =>
         label: d.label,
         tagline: d.tagline,
         level: d.level,
+        snark: d.snark,
       })),
     })),
   }),
@@ -119,6 +120,7 @@ app.get("/api/difficulties", (c) => {
       label: d.label,
       tagline: d.tagline,
       level: d.level,
+      snark: d.snark,
     })),
   });
 });

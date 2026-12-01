@@ -10,6 +10,7 @@ export type AdventureDifficulty = {
   label: string;
   tagline: string;
   level: number;
+  snark: string;
 };
 
 export type Adventure = {
