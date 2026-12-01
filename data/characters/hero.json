@@ -1,25 +1,20 @@
 {
-  "name": "Alice Knight",
+  "name": "Hero",
   "race": "Human",
   "charClass": "Fighter",
   "stats": {
-    "str": 13,
-    "dex": 16,
-    "con": 16,
+    "str": 15,
+    "dex": 14,
+    "con": 13,
     "int": 10,
-    "wis": 7,
-    "cha": 10
+    "wis": 12,
+    "cha": 8
   },
   "skills": {},
-  "inventory": [
-    "traveler's pack"
-  ],
-  "hp": 18,
-  "maxHp": 18,
+  "inventory": ["longsword", "shield", "traveler's pack"],
+  "hp": 12,
+  "maxHp": 12,
   "ac": 14,
-  "attackBonus": 4,
-  "damageDice": [
-    1,
-    8
-  ]
+  "attackBonus": 3,
+  "damageDice": [1, 8]
 }
