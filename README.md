@@ -1,73 +1,57 @@
 # aidnd — AI Dungeon Master (TypeScript)
 
-Web app that acts as a Dungeon Master for a homebrew campaign (*The Murder of Marsa Vanily* / world of **Odea**).
+Web app for a homebrew campaign (*The Murder of Marsa Vanily* / world of **Odea**).
 
-- **UI:** Vite + React (chat + character sheet)
-- **API:** Hono on Node (game logic, sessions, lore)
-- **LLM:** local [oMLX](https://omlx.ai) OpenAI-compatible server (`http://127.0.0.1:6969/v1`) via `OMLX_API_KEY`
+- **UI:** Vite + React (lobby, character creator, game screen)
+- **API:** Hono on Node (sessions, saves, dice, combat, auth)
+- **LLM:** local [oMLX](https://omlx.ai) OpenAI-compatible server (`http://127.0.0.1:6969/v1`)
 
-The Python Streamlit prototype lives under `archive/python/` for reference.
+## Difficulty / DM
 
-## Prerequisites
+| DM | Label | Tone |
+|----|-------|------|
+| **Duke** | Friendly | Warm, whimsical, forgiving |
+| **Winx** | Neutral | Balanced, wry, fair |
+| **Argenar** | Hostile | Cold, punishing, unsentimental |
 
-1. Node 20+
-2. oMLX running with a model on port **6969**
-3. `OMLX_API_KEY` in your environment (or `.env`)
+Chosen at the start of an adventure; the system prompt changes per DM.
 
-```bash
-curl -s -H "Authorization: Bearer $OMLX_API_KEY" http://127.0.0.1:6969/v1/models
-```
+## Multiplayer
+
+Local accounts (register/login) on this machine:
+
+- Saves are owned by a user or left shared (unowned).
+- Logged-in users see their saves + unowned ones.
+- No cloud sync; accounts live in `data/users/`.
 
 ## Quick start
 
 ```bash
 npm install
-cp .env.example .env   # optional if OMLX_API_KEY is already exported
-
 npm run dev
 ```
 
-- Web UI: http://127.0.0.1:5173  
-- API: http://127.0.0.1:8787  
-
-Production-ish:
-
-```bash
-npm run build
-NODE_ENV=production npm start
-```
+- UI: http://127.0.0.1:5173
+- API: http://127.0.0.1:8787
 
 ## Layout
 
 ```
-src/server/     Hono API, DM chat, characters, dice, lore
-src/web/        React chat UI
-data/           characters, monsters, rules/story/lore docs
-archive/python/ former Python scaffold
+src/server/     Hono API: dm, sessions, combat, persistence, auth, difficulty
+src/web/        React UI (lobby + game)
+data/
+  characters/   hero.json + created sheets
+  monsters/     goblin.json
+  saves/        named session saves (gitignored)
+  story/        premise + dossier + clues
+  rules/        dice rules
+  lore/         extra lore
+archive/python/ former Python prototype
 ```
-
-### API (summary)
-
-| Method | Path | Purpose |
-|--------|------|---------|
-| GET | `/api/health` | Model / key status |
-| GET | `/api/character` | Default hero sheet |
-| POST | `/api/session/start` | New adventure + opening scene |
-| POST | `/api/session/:id/message` | Player turn |
-| POST | `/api/roll` | Dice |
-
-## Config
-
-| Variable | Default | Meaning |
-|----------|---------|---------|
-| `OMLX_API_KEY` | (required) | Bearer key for oMLX |
-| `OMLX_BASE_URL` | `http://127.0.0.1:6969/v1` | OpenAI-compatible base URL |
-| `OMLX_MODEL` | `Inkling 2 Mini` | Model id from `/v1/models` |
-| `OMLX_TIMEOUT_MS` | `600000` | Request timeout |
-| `PORT` | `8787` | API port |
 
 ## Notes
 
-- API key stays on the **server**; the browser only talks to `/api/*`.
-- Lore retrieval is simple keyword search over `data/{rules,story,lore}` (no FAISS yet).
-- oMLX may only handle one heavy request at a time — avoid parallel chat calls.
+- API key stays on the server; browser only talks to `/api/*`.
+- Saves are written on every turn.
+- Combat is turn-based (goblin) with HP tracked on the sheet.
+- oMLX may handle only one heavy request at a time — avoid parallel chat calls.
