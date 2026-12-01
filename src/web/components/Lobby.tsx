@@ -10,6 +10,7 @@ export function Lobby({
   onLogin,
   onLogout,
   onStart,
+  onCreateLobby,
   onResume,
   onDelete,
   busy,
@@ -23,6 +24,7 @@ export function Lobby({
   onLogin: () => void;
   onLogout: () => void;
   onStart: (difficulty: string, name: string) => void;
+  onCreateLobby: (difficulty: string, name: string) => void;
   onResume: (id: string) => void;
   onDelete: (id: string) => void;
   busy: boolean;
@@ -92,14 +94,25 @@ export function Lobby({
           <p className="muted small">No character yet — create one above, or use the default Hero.</p>
         )}
 
-        <button
-          type="button"
-          className="primary"
-          onClick={() => onStart(difficulty, saveName)}
-          disabled={busy}
-        >
-          {busy ? "Opening…" : "Begin adventure"}
-        </button>
+        <div className="start-actions">
+          <button
+            type="button"
+            className="primary"
+            onClick={() => onStart(difficulty, saveName)}
+            disabled={busy}
+          >
+            {busy ? "Opening…" : "Begin adventure"}
+          </button>
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => onCreateLobby(difficulty, saveName)}
+            disabled={busy}
+            title="Create a lobby for others to join, then start the adventure"
+          >
+            Create lobby
+          </button>
+        </div>
         {error && <p className="error inline">{error}</p>}
       </section>
 

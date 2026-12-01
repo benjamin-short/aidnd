@@ -11,11 +11,17 @@ import {
   performAction,
   sendPlayerMessage,
   startSession,
+  beginSession,
+  joinLobby,
+  inviteToLobby,
+  endLobby,
   startCombat,
   combatPlayerTurn,
   endCombat,
   remember,
 } from "./sessions.js";
+import { heartbeat, getOnline, setSession as setPresenceSession } from "./presence.js";
+import { findUserByUsername } from "./auth.js";
 import { DIFFICULTIES, getDifficulty } from "./difficulty.js";
 import { loadWorld, hubLocation } from "./world.js";
 import {
@@ -145,6 +151,57 @@ app.post("/api/character/create", async (c) => {
   }
 });
 
+// --- presence ---
+app.post("/api/presence", async (c) => {
+  const user = await optionalUser(c);
+  if (!user) return c.json({ error: "Sign in to appear online" }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  const sessionId = typeof body?.sessionId === "string" ? body.sessionId : null;
+  heartbeat(user, sessionId);
+  return c.json({ ok: true, user: publicUser(user) });
+});
+
+app.get("/api/presence", (c) => {
+  const online = getOnline();
+  return c.json({
+    online: online.map((e) => ({
+      userId: e.userId,
+      username: e.username,
+      sessionId: e.sessionId,
+      lastSeen: e.lastSeen,
+    })),
+  });
+});
+
+// --- open lobbies ---
+app.get("/api/lobbies", async (c) => {
+  const user = await optionalUser(c);
+  // Open lobbies are visible to everyone (that's the point of the lobby).
+  // Ownership is enforced on invite/begin/end actions, not on viewing.
+  const all = await listSessions();
+  const lobbies = [];
+  for (const summary of all) {
+    const session = await loadSession(summary.id);
+    if (!session) continue;
+    if (session.status !== "lobby") continue;
+    lobbies.push({
+      id: session.id,
+      name: session.name,
+      difficulty: session.difficulty,
+      dmName: getDifficulty(session.difficulty).dmName,
+      ownerId: session.ownerId,
+      players: session.players,
+      invited: session.invited,
+      createdAt: session.createdAt,
+      characterName: session.character.name,
+      isMine: session.ownerId === user?.id,
+      invitedToMe: user ? session.invited.includes(user.id) : false,
+      alreadyJoined: user ? session.players.includes(user.id) : false,
+    });
+  }
+  return c.json({ lobbies });
+});
+
 // --- sessions ---
 app.get("/api/sessions", async (c) => {
   const user = await optionalUser(c);
@@ -183,16 +240,81 @@ app.post("/api/session/start", async (c) => {
     }
 
     const difficulty = typeof body?.difficulty === "string" ? body.difficulty : "neutral";
+    const status = body?.status === "lobby" ? "lobby" : "playing";
     const session = await startSession({
       difficulty: getDifficulty(difficulty).id,
       name: typeof body?.name === "string" ? body.name : undefined,
       ownerId: user?.id ?? null,
       character,
+      status,
     });
+    if (user) setPresenceSession(user.id, session.id);
     return c.json({ ...publicSession(session), model: config.omlx.model, resumed: false });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return c.json({ error: message }, 500);
+  }
+});
+
+app.post("/api/session/:id/begin", async (c) => {
+  const user = await optionalUser(c);
+  const session = getSession(c.req.param("id"));
+  if (!session) return c.json({ error: "Session not found" }, 404);
+  if (session.ownerId && session.ownerId !== user?.id) return c.json({ error: "Not your save" }, 403);
+  try {
+    const started = await beginSession(session.id);
+    if (user) setPresenceSession(user.id, started.id);
+    return c.json({ ...publicSession(started), model: config.omlx.model });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+  }
+});
+
+app.post("/api/session/:id/join", async (c) => {
+  const user = await optionalUser(c);
+  if (!user) return c.json({ error: "Sign in to join a lobby" }, 401);
+  const session = getSession(c.req.param("id"));
+  if (!session) return c.json({ error: "Session not found" }, 404);
+  if (session.status === "ended") return c.json({ error: "Lobby has ended" }, 400);
+  try {
+    const joined = await joinLobby(session.id, user.id);
+    setPresenceSession(user.id, joined.id);
+    return c.json({ ...publicSession(joined), model: config.omlx.model });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+  }
+});
+
+app.post("/api/session/:id/invite", async (c) => {
+  const user = await optionalUser(c);
+  if (!user) return c.json({ error: "Sign in to invite" }, 401);
+  const session = getSession(c.req.param("id"));
+  if (!session) return c.json({ error: "Session not found" }, 404);
+  if (session.ownerId && session.ownerId !== user.id) return c.json({ error: "Not your save" }, 403);
+  const body = await c.req.json().catch(() => ({}));
+  const username = String(body?.username ?? "").trim();
+  if (!username) return c.json({ error: "Username required" }, 400);
+  const target = await findUserByUsername(username);
+  if (!target) return c.json({ error: "User not found" }, 404);
+  if (target.id === user.id) return c.json({ error: "Cannot invite yourself" }, 400);
+  try {
+    const invited = await inviteToLobby(session.id, target.id);
+    return c.json({ ...publicSession(invited), model: config.omlx.model });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+  }
+});
+
+app.post("/api/session/:id/end", async (c) => {
+  const user = await optionalUser(c);
+  const session = getSession(c.req.param("id"));
+  if (!session) return c.json({ error: "Session not found" }, 404);
+  if (session.ownerId && session.ownerId !== user?.id) return c.json({ error: "Not your save" }, 403);
+  try {
+    const ended = await endLobby(session.id);
+    return c.json({ ...publicSession(ended), model: config.omlx.model });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
   }
 });
 

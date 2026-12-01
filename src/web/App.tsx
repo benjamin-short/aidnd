@@ -24,12 +24,18 @@ import {
   combatTurn,
   endCombat,
   deleteSession,
+  heartbeat,
+  beginLobby,
+  joinLobby,
+  inviteToLobby,
+  endLobby,
 } from "./clientApi";
 import { LoginPanel } from "./components/LoginPanel";
 import { CharacterCreate } from "./components/CharacterCreate";
 import { Lobby } from "./components/Lobby";
 import { GameScreen } from "./components/GameScreen";
 import { MapScreen } from "./components/MapScreen";
+import { LobbyList } from "./components/LobbyList";
 
 type Screen = "lobby" | "game";
 
@@ -62,6 +68,14 @@ export function App() {
       // ignore — lobby still works without saves
     }
   }
+
+  useEffect(() => {
+    if (!user) return;
+    const tick = () => heartbeat(sessionId).catch(() => undefined);
+    tick();
+    const t = setInterval(tick, 15_000);
+    return () => clearInterval(t);
+  }, [user, sessionId]);
 
   useEffect(() => {
     getHealth()
@@ -147,6 +161,81 @@ export function App() {
     try {
       const payload = await loadSession(id);
       applySession(payload);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onCreateLobby(diff: string, saveName: string) {
+    setError(null);
+    setBusy(true);
+    try {
+      await startSession({
+        difficulty: diff,
+        name: saveName || undefined,
+        status: "lobby",
+        character: createdCharacter
+          ? { name: createdCharacter.name, race: createdCharacter.race, class: createdCharacter.charClass, stats: createdCharacter.stats }
+          : undefined,
+      });
+      await refreshSessions();
+      setError(null);
+      // Stay in lobby; just refresh so the new lobby appears
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onBeginLobby(id: string) {
+    setError(null);
+    setBusy(true);
+    try {
+      const payload = await beginLobby(id);
+      applySession(payload);
+      await refreshSessions();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onJoinLobby(id: string) {
+    setError(null);
+    setBusy(true);
+    try {
+      const payload = await joinLobby(id);
+      applySession(payload);
+      await refreshSessions();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onInvite(id: string, username: string) {
+    setError(null);
+    setBusy(true);
+    try {
+      await inviteToLobby(id, username);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onEndLobby(id: string) {
+    setError(null);
+    setBusy(true);
+    try {
+      await endLobby(id);
+      await refreshSessions();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -285,6 +374,15 @@ export function App() {
                 </button>
               )}
             </div>
+            <div className="lobby-right">
+            <LobbyList
+              onJoin={onJoinLobby}
+              onInvite={onInvite}
+              onBegin={onBeginLobby}
+              onEnd={onEndLobby}
+              busy={busy}
+              error={error}
+            />
             <Lobby
               user={user}
               difficulties={difficulties}
@@ -294,11 +392,13 @@ export function App() {
               onLogin={() => setShowAuth(true)}
               onLogout={doLogout}
               onStart={onStart}
+              onCreateLobby={onCreateLobby}
               onResume={onResume}
               onDelete={onDelete}
               busy={busy}
               error={error}
             />
+            </div>
           </div>
         </>
       ) : character ? (

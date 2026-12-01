@@ -167,6 +167,7 @@ export function startSession(opts: {
   name?: string;
   resume?: string;
   character?: CharacterCreateInput;
+  status?: "lobby" | "playing";
 }) {
   return request<SessionPayload>("/api/session/start", {
     method: "POST",
@@ -280,4 +281,60 @@ export function getWorld() {
 
 export function getMap(mapId: string) {
   return request<{ map: WorldMap; hub: WorldLocation | null; npcs: WorldNpc[]; items: WorldItem[] }>(`/api/world/${mapId}`);
+}
+
+export type PresenceEntry = {
+  userId: string;
+  username: string;
+  sessionId: string | null;
+  lastSeen: number;
+};
+
+export type LobbySummary = {
+  id: string;
+  name: string;
+  difficulty: string;
+  dmName: string;
+  ownerId: string | null;
+  players: string[];
+  invited: string[];
+  createdAt: number;
+  characterName: string;
+  isMine: boolean;
+  invitedToMe: boolean;
+  alreadyJoined: boolean;
+};
+
+export function heartbeat(sessionId?: string | null) {
+  return request<{ ok: boolean }>("/api/presence", {
+    method: "POST",
+    body: JSON.stringify(sessionId ? { sessionId } : {}),
+  });
+}
+
+export function getPresence() {
+  return request<{ online: PresenceEntry[] }>("/api/presence");
+}
+
+export function getLobbies() {
+  return request<{ lobbies: LobbySummary[] }>("/api/lobbies");
+}
+
+export function beginLobby(id: string) {
+  return request<SessionPayload>(`/api/session/${id}/begin`, { method: "POST" });
+}
+
+export function joinLobby(id: string) {
+  return request<SessionPayload>(`/api/session/${id}/join`, { method: "POST" });
+}
+
+export function inviteToLobby(id: string, username: string) {
+  return request<SessionPayload>(`/api/session/${id}/invite`, {
+    method: "POST",
+    body: JSON.stringify({ username }),
+  });
+}
+
+export function endLobby(id: string) {
+  return request<SessionPayload>(`/api/session/${id}/end`, { method: "POST" });
 }

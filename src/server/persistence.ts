@@ -12,12 +12,19 @@ export type SavedMessage = {
   chip?: string;
 };
 
+export type SessionStatus = "lobby" | "playing" | "ended";
+
 export type SavedSession = {
   id: string;
   /** Named save title (e.g. "Marsa Vanily case") */
   name: string;
   ownerId: string | null;
   difficulty: DifficultyId;
+  status: SessionStatus;
+  /** userIds of players in this session */
+  players: string[];
+  /** userIds invited but not yet joined */
+  invited: string[];
   createdAt: number;
   updatedAt: number;
   character: Character;
@@ -62,6 +69,9 @@ export async function loadSession(id: string): Promise<SavedSession | null> {
       name: data.name ?? data.character?.name ?? "Untitled",
       ownerId: data.ownerId ?? null,
       difficulty: data.difficulty ?? "neutral",
+      status: (data.status as SessionStatus) ?? "playing",
+      players: data.players ?? [],
+      invited: data.invited ?? [],
       character: buildCharacter(data.character as CharacterInput),
       flags: data.flags ?? [],
       combat: data.combat ?? null,

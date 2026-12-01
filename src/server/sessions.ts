@@ -91,6 +91,8 @@ export async function startSession(opts: {
   ownerId?: string | null;
   character?: Character;
   resume?: SavedSession;
+  /** "playing" = start the DM opening immediately; "lobby" = wait for players */
+  status?: "lobby" | "playing";
 } = {}): Promise<GameSession> {
   if (opts.resume) {
     remember(opts.resume);
@@ -99,6 +101,7 @@ export async function startSession(opts: {
 
   const difficulty = opts.difficulty ?? "neutral";
   const character = opts.character ?? (await getOrCreateHero());
+  const ownerId = opts.ownerId ?? null;
   const lore = await retrieveLore("story premise opening scene Marsa Vanily", 4);
   const loreBlock = formatLoreContext(lore);
 
@@ -106,23 +109,91 @@ export async function startSession(opts: {
     ? `${characterBlock(character)}\n\nBegin the adventure with this premise and lore:\n${loreBlock}`
     : `${characterBlock(character)}\n\nBegin the adventure by describing the starting scene. Use the world of Odea and the Twisted Tea Kettle.`;
 
-  const history = createMessageHistory(difficulty);
-  const { reply, messages } = await generateResponse(history, openingPrompt);
+  const isLobby = opts.status === "lobby";
+
+  let messages: GameSession["llmMessages"];
+  let uiMessages: GameSession["uiMessages"];
+  if (isLobby) {
+    // No oMLX call yet — session waits in the lobby for players
+    messages = createMessageHistory(difficulty);
+    uiMessages = [];
+  } else {
+    const history = createMessageHistory(difficulty);
+    const { reply, messages: m } = await generateResponse(history, openingPrompt);
+    messages = m;
+    uiMessages = [{ role: "assistant", content: reply }];
+  }
 
   const session: GameSession = {
     id: randomUUID(),
     name: opts.name?.trim() || `${character.name}'s Adventure`,
-    ownerId: opts.ownerId ?? null,
+    ownerId,
     difficulty,
+    status: isLobby ? "lobby" : "playing",
+    players: ownerId ? [ownerId] : [],
+    invited: [],
     createdAt: Date.now(),
     updatedAt: Date.now(),
     character,
     llmMessages: messages,
-    uiMessages: [{ role: "assistant", content: reply }],
+    uiMessages,
     flags: [],
     combat: null,
   };
   remember(session);
+  await persist(session);
+  return session;
+}
+
+export async function beginSession(sessionId: string): Promise<GameSession> {
+  const session = sessions.get(sessionId);
+  if (!session) throw new Error("Session not found.");
+  if (session.status !== "lobby") throw new Error("Adventure already started.");
+
+  const lore = await retrieveLore("story premise opening scene Marsa Vanily", 4);
+  const loreBlock = formatLoreContext(lore);
+  const openingPrompt = loreBlock
+    ? `${characterBlock(session.character)}\n\nBegin the adventure with this premise and lore:\n${loreBlock}`
+    : `${characterBlock(session.character)}\n\nBegin the adventure by describing the starting scene. Use the world of Odea and the Twisted Tea Kettle.`;
+
+  const { reply, messages } = await generateResponse(session.llmMessages, openingPrompt);
+  session.llmMessages = messages;
+  session.uiMessages = [{ role: "assistant", content: reply }];
+  session.status = "playing";
+  await persist(session);
+  return session;
+}
+
+export async function joinLobby(sessionId: string, userId: string): Promise<GameSession> {
+  const session = sessions.get(sessionId);
+  if (!session) throw new Error("Session not found.");
+  if (session.status === "ended") throw new Error("Lobby has ended.");
+  if (!session.players.includes(userId)) {
+    session.players.push(userId);
+  }
+  session.invited = session.invited.filter((id) => id !== userId);
+  await persist(session);
+  return session;
+}
+
+export async function inviteToLobby(
+  sessionId: string,
+  userId: string,
+): Promise<GameSession> {
+  const session = sessions.get(sessionId);
+  if (!session) throw new Error("Session not found.");
+  if (session.status === "ended") throw new Error("Lobby has ended.");
+  if (!session.players.includes(userId) && !session.invited.includes(userId)) {
+    session.invited.push(userId);
+  }
+  await persist(session);
+  return session;
+}
+
+export async function endLobby(sessionId: string): Promise<GameSession> {
+  const session = sessions.get(sessionId);
+  if (!session) throw new Error("Session not found.");
+  session.status = "ended";
   await persist(session);
   return session;
 }
@@ -325,6 +396,9 @@ export function publicSession(session: GameSession) {
     name: session.name,
     ownerId: session.ownerId,
     difficulty: session.difficulty,
+    status: session.status,
+    players: session.players,
+    invited: session.invited,
     dmName: getDifficulty(session.difficulty).dmName,
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
