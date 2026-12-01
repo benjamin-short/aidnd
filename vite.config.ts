@@ -11,6 +11,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    allowedHosts: ["dnd.dungeonsofparadisia.com", "localhost", "127.0.0.1"],
     proxy: {
       // Only HTTP API routes — do not swallow /api.ts module imports
       "^/api/": {
