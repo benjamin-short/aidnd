@@ -1,76 +1,93 @@
-import fs from "node:fs/promises";
-import path from "node:path";
 import type { Character } from "./character.js";
-import { config } from "./config.js";
+
+export function abilityMod(score: number): number {
+  return Math.floor((score - 10) / 2);
+}
 
 export function rollDice(
   sides: number,
   numDice = 1,
   modifier = 0,
-): { total: number; rolls: number[]; modifier: number } {
+): { total: number; rolls: number[]; modifier: number; numDice: number; sides: number } {
   const rolls: number[] = [];
   for (let i = 0; i < numDice; i += 1) {
     rolls.push(1 + Math.floor(Math.random() * sides));
   }
   const total = rolls.reduce((a, b) => a + b, 0) + modifier;
-  return { total, rolls, modifier };
+  return { total, rolls, modifier, numDice, sides };
 }
 
-export function skillCheck(
+export type ActionResult = {
+  kind: "attack" | "check" | "damage" | "heal" | "roll";
+  label: string;
+  detail: string;
+  /** Optional character HP delta applied by the session layer */
+  hpDelta?: number;
+  /** Structured payload for UI chips */
+  meta?: Record<string, unknown>;
+};
+
+export function attackAction(character: Character): ActionResult {
+  const atk = rollDice(20, 1, character.attackBonus);
+  const dmg = rollDice(
+    character.damageDice[1],
+    character.damageDice[0],
+    abilityMod(character.stats.str),
+  );
+  return {
+    kind: "attack",
+    label: `Attack (d20 +${character.attackBonus})`,
+    detail: `Roll ${atk.total} (${atk.rolls[0]} + ${character.attackBonus}) · damage ${dmg.total} (${character.damageDice[0]}d${character.damageDice[1]}${abilityMod(character.stats.str) !== 0 ? ` + ${abilityMod(character.stats.str)} STR` : ""})`,
+    meta: { attack: atk, damage: dmg },
+  };
+}
+
+export function skillCheckAction(
   character: Character,
   skill: string,
-  dc: number,
-): { success: boolean; roll: number; bonus: number; dc: number } {
-  const key = skill.toLowerCase() as keyof Character["stats"];
-  const bonus =
-    character.stats[key] ??
-    character.skills[skill.toLowerCase()] ??
-    0;
-  // crude: treat raw ability score as bonus if it's a core stat name;
-  // otherwise use skill map. Ability mods would be (score-10)/2 later.
-  const modifier =
-    key in character.stats
-      ? Math.floor((((character.stats[key] as number) ?? 10) - 10) / 2)
-      : bonus;
-  const { total } = rollDice(20, 1, modifier);
-  return { success: total >= dc, roll: total, bonus: modifier, dc };
+  dc = 15,
+): ActionResult {
+  const key = skill.toLowerCase();
+  const core = ["str", "dex", "con", "int", "wis", "cha"] as const;
+  let modifier = 0;
+  if ((core as readonly string[]).includes(key)) {
+    modifier = abilityMod(character.stats[key as keyof Character["stats"]]);
+  } else {
+    modifier = character.skills[key] ?? abilityMod(character.stats.str);
+  }
+  const roll = rollDice(20, 1, modifier);
+  const success = roll.total >= dc;
+  return {
+    kind: "check",
+    label: `Check: ${skill} vs DC ${dc}`,
+    detail: `Roll ${roll.total} (${roll.rolls[0]}${modifier >= 0 ? " +" : ""}${modifier}) · ${success ? "SUCCESS" : "FAILURE"}`,
+    meta: { roll, success, dc, skill: key, modifier },
+  };
 }
 
-export async function lookupMonsterStats(
-  monsterName: string,
-): Promise<Record<string, unknown> | null> {
-  const filePath = path.join(
-    config.dataDir,
-    "monsters",
-    `${monsterName.toLowerCase()}.json`,
-  );
-  try {
-    const raw = await fs.readFile(filePath, "utf8");
-    return JSON.parse(raw) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
+export function damageAction(_character: Character, amount: number): ActionResult {
+  const amt = Math.max(0, Math.round(amount));
+  return {
+    kind: "damage",
+    label: "Take damage",
+    detail: `-${amt} HP`,
+    hpDelta: -amt,
+    meta: { amount: amt },
+  };
 }
 
-/** Lightweight keyword triggers — hard mechanics stay code-side. */
-export function applyMechanicsHints(
-  userInput: string,
-  character: Character,
-): string {
-  const lower = userInput.toLowerCase();
-  let extra = "";
+export function healAction(character: Character, amount: number): ActionResult {
+  const room = Math.max(0, character.maxHp - character.hp);
+  const amt = Math.min(Math.max(0, Math.round(amount)), room);
+  return {
+    kind: "heal",
+    label: "Heal",
+    detail: amt > 0 ? `+${amt} HP` : "Already at full HP",
+    hpDelta: amt,
+    meta: { amount: amt },
+  };
+}
 
-  if (/\b(roll|check|d20)\b/.test(lower)) {
-    const mod = Math.floor((character.stats.str - 10) / 2);
-    const result = rollDice(20, 1, mod);
-    extra += `\n[Tool Result: d20 + STR mod (${mod}) = ${result.total} (dice ${result.rolls.join(", ")})]`;
-  }
-
-  if (/\battack\b/.test(lower)) {
-    const atk = rollDice(20, 1, character.attackBonus);
-    const dmg = rollDice(character.damageDice[1], character.damageDice[0], 0);
-    extra += `\n[Combat stub: attack ${atk.total}, damage ${dmg.total} (${character.damageDice[0]}d${character.damageDice[1]})]`;
-  }
-
-  return userInput + extra;
+export function formatActionResult(result: ActionResult): string {
+  return `[${result.label}: ${result.detail}]`;
 }

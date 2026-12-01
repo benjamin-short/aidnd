@@ -24,14 +24,26 @@ export type Character = {
 export type UiMessage = {
   role: "user" | "assistant";
   content: string;
+  chip?: string;
 };
 
 export type SessionPayload = {
   id: string;
+  createdAt?: number;
+  updatedAt?: number;
   character: Character;
   messages: UiMessage[];
   model?: string;
+  resumed?: boolean;
+  flags?: string[];
   error?: string;
+};
+
+export type SessionSummary = {
+  id: string;
+  createdAt: number;
+  updatedAt: number;
+  name: string;
 };
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -55,8 +67,21 @@ export function getHealth() {
   }>("/api/health");
 }
 
-export function startSession() {
-  return request<SessionPayload>("/api/session/start", { method: "POST" });
+export function startSession(resume?: string) {
+  return request<SessionPayload>("/api/session/start", {
+    method: "POST",
+    body: JSON.stringify(resume ? { resume } : {}),
+  });
+}
+
+export function loadCurrentSession() {
+  return request<SessionPayload>("/api/session/current");
+}
+
+export function listSessions() {
+  return request<{ sessions: SessionSummary[]; currentId: string | null }>(
+    "/api/sessions",
+  );
 }
 
 export function sendMessage(sessionId: string, content: string) {
@@ -66,12 +91,15 @@ export function sendMessage(sessionId: string, content: string) {
   });
 }
 
-export function rollDice(sides = 20, numDice = 1, modifier = 0) {
-  return request<{ total: number; rolls: number[]; modifier: number }>(
-    "/api/roll",
-    {
-      method: "POST",
-      body: JSON.stringify({ sides, numDice, modifier }),
-    },
-  );
+export type ActionKind = "attack" | "check" | "damage" | "heal";
+
+export function performAction(
+  sessionId: string,
+  kind: ActionKind,
+  opts: { skill?: string; dc?: number; amount?: number; userText?: string } = {},
+) {
+  return request<SessionPayload>(`/api/session/${sessionId}/action`, {
+    method: "POST",
+    body: JSON.stringify({ kind, ...opts }),
+  });
 }

@@ -379,3 +379,85 @@ button.ghost:hover:not(:disabled) {
     transform: translateY(-3px);
   }
 }
+
+/* Action bar + chips + HP bar */
+.action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.65rem 0.9rem;
+  border-bottom: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.14);
+}
+
+button.action {
+  padding: 0.45rem 0.7rem;
+  font-size: 0.85rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+button.action:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+button.action.attack { border-color: rgba(224, 122, 106, 0.45); }
+button.action.check { border-color: rgba(196, 163, 90, 0.4); }
+button.action.heal { border-color: rgba(120, 180, 130, 0.4); }
+button.action.damage { border-color: rgba(224, 122, 106, 0.4); }
+
+.chip {
+  display: inline-block;
+  margin-bottom: 0.4rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid rgba(196, 163, 90, 0.25);
+}
+
+.hp-bar {
+  position: relative;
+  height: 1.35rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  margin: 0.35rem 0 0.9rem;
+}
+
+.hp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #3f8a4f, #6bc48a);
+  transition: width 0.35s ease;
+}
+
+.hp-text {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.empty-actions {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-top: 1rem;
+}
+
+.resume-hint {
+  color: var(--accent);
+  font-size: 0.95rem;
+  margin: 0.75rem 0 0;
+}
+
+.small { font-size: 0.8rem; }

@@ -26,3 +26,6 @@ rag_index/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+
+# Local saves (session state)
+data/saves/

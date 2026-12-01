@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
+  type ActionKind,
   type Character,
   type SessionPayload,
   type UiMessage,
   getHealth,
-  rollDice,
+  loadCurrentSession,
+  performAction,
   sendMessage,
   startSession,
 } from "./clientApi";
@@ -16,12 +18,19 @@ function abilityMod(score: number): string {
 
 function CharacterPanel({ character }: { character: Character }) {
   const stats = Object.entries(character.stats) as [keyof Character["stats"], number][];
+  const hpPct = character.maxHp > 0 ? Math.round((character.hp / character.maxHp) * 100) : 0;
   return (
     <aside className="panel character-panel">
       <h2>{character.name}</h2>
       <p className="muted">
         {character.race} {character.charClass}
       </p>
+      <div className="hp-bar" aria-label={`HP ${character.hp} of ${character.maxHp}`}>
+        <div className="hp-fill" style={{ width: `${hpPct}%` }} />
+        <span className="hp-text">
+          {character.hp} / {character.maxHp}
+        </span>
+      </div>
       <div className="stat-grid">
         {stats.map(([key, value]) => (
           <div key={key} className="stat">
@@ -32,12 +41,6 @@ function CharacterPanel({ character }: { character: Character }) {
         ))}
       </div>
       <dl className="meta">
-        <div>
-          <dt>HP</dt>
-          <dd>
-            {character.hp} / {character.maxHp}
-          </dd>
-        </div>
         <div>
           <dt>AC</dt>
           <dd>{character.ac}</dd>
@@ -78,6 +81,7 @@ function MessageList({ messages, busy }: { messages: UiMessage[]; busy: boolean 
       {messages.map((m, i) => (
         <article key={`${m.role}-${i}`} className={`bubble ${m.role}`}>
           <header>{m.role === "assistant" ? "Duke" : "You"}</header>
+          {m.chip && <div className="chip">{m.chip}</div>}
           <div className="bubble-body">{m.content}</div>
         </article>
       ))}
@@ -110,7 +114,8 @@ export function App() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [diceNote, setDiceNote] = useState<string | null>(null);
+  const [resumeHint, setResumeHint] = useState<string | null>(null);
+  const [actionNote, setActionNote] = useState<string | null>(null);
 
   useEffect(() => {
     getHealth()
@@ -120,19 +125,42 @@ export function App() {
       .catch((e: unknown) =>
         setError(e instanceof Error ? e.message : "API unreachable"),
       );
+
+    // Offer to resume current save
+    loadCurrentSession()
+      .then((payload) => {
+        setResumeHint(`Save found: ${payload.character.name} · ${payload.messages.length} msgs`);
+        setActionNote("Click “Resume adventure” to continue, or start fresh.");
+      })
+      .catch(() => setResumeHint(null));
   }, []);
 
   function applySession(payload: SessionPayload) {
     setSessionId(payload.id);
     setCharacter(payload.character);
     setMessages(payload.messages);
+    setResumeHint(null);
+    setActionNote(null);
   }
 
-  async function onStart() {
+  async function onStart(resumeId?: string) {
     setError(null);
     setBusy(true);
     try {
-      const payload = await startSession();
+      const payload = await startSession(resumeId);
+      applySession(payload);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onResume() {
+    setError(null);
+    setBusy(true);
+    try {
+      const payload = await loadCurrentSession();
       applySession(payload);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
@@ -148,7 +176,6 @@ export function App() {
     setInput("");
     setError(null);
     setBusy(true);
-    // Optimistic user bubble
     setMessages((prev) => [...prev, { role: "user", content }]);
     try {
       const payload = await sendMessage(sessionId, content);
@@ -160,12 +187,18 @@ export function App() {
     }
   }
 
-  async function onRoll() {
+  async function onAction(kind: ActionKind, opts: { skill?: string; dc?: number; amount?: number } = {}) {
+    if (!sessionId || busy) return;
+    setError(null);
+    setBusy(true);
+    setActionNote(null);
     try {
-      const r = await rollDice(20);
-      setDiceNote(`d20 → ${r.total}`);
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : String(e));
+      const payload = await performAction(sessionId, kind, opts);
+      applySession(payload);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -183,10 +216,6 @@ export function App() {
               {health.model}
             </span>
           )}
-          <button type="button" className="ghost" onClick={onRoll} disabled={busy}>
-            Roll d20
-          </button>
-          {diceNote && <span className="dice-note">{diceNote}</span>}
         </div>
       </header>
 
@@ -201,12 +230,45 @@ export function App() {
                 Start a session to open the adventure. Chat runs through your local oMLX
                 server — keep one request at a time if the model is busy.
               </p>
-              <button type="button" className="primary" onClick={onStart} disabled={busy}>
-                {busy ? "Opening scene…" : "Begin adventure"}
-              </button>
+              {resumeHint && (
+                <p className="resume-hint">{resumeHint}</p>
+              )}
+              <div className="empty-actions">
+                {resumeHint && (
+                  <button type="button" className="primary" onClick={onResume} disabled={busy}>
+                    {busy ? "Loading…" : "Resume adventure"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={resumeHint ? "ghost" : "primary"}
+                  onClick={() => onStart()}
+                  disabled={busy}
+                >
+                  {busy ? "Opening scene…" : resumeHint ? "Start fresh" : "Begin adventure"}
+                </button>
+              </div>
+              {actionNote && <p className="muted small">{actionNote}</p>}
             </div>
           ) : (
             <>
+              <div className="action-bar">
+                <button type="button" className="action attack" onClick={() => onAction("attack")} disabled={busy}>
+                  Attack
+                </button>
+                <button type="button" className="action check" onClick={() => onAction("check", { skill: "str", dc: 15 })} disabled={busy}>
+                  STR check
+                </button>
+                <button type="button" className="action check" onClick={() => onAction("check", { skill: "dex", dc: 15 })} disabled={busy}>
+                  DEX check
+                </button>
+                <button type="button" className="action heal" onClick={() => onAction("heal", { amount: 5 })} disabled={busy}>
+                  Heal +5
+                </button>
+                <button type="button" className="action damage" onClick={() => onAction("damage", { amount: 5 })} disabled={busy}>
+                  Damage 5
+                </button>
+              </div>
               <MessageList messages={messages} busy={busy} />
               <form className="composer" onSubmit={onSubmit}>
                 <input
