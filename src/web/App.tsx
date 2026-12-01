@@ -7,7 +7,7 @@ import {
   rollDice,
   sendMessage,
   startSession,
-} from "./api";
+} from "./clientApi";
 
 function abilityMod(score: number): string {
   const m = Math.floor((score - 10) / 2);
