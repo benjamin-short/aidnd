@@ -1,0 +1,8 @@
+{
+  "name": "Goblin",
+  "hp": 7,
+  "ac": 15,
+  "attackBonus": 4,
+  "damageDice": [1, 6],
+  "notes": "Nimble skulker; prefers ambush and retreat."
+}

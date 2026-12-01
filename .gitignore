@@ -1,27 +1,20 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
-build/
-dist/
-*.egg-info/
-.eggs/
-*.egg
+# Dependencies
+node_modules/
 
-# Virtual environments
-.venv/
-venv/
-env/
-ENV/
+# Build
+dist/
+*.tsbuildinfo
 
 # Environment / secrets
 .env
 .env.*
 !.env.example
 
-# RAG index cache
+# Python (legacy / local leftovers)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
 rag_index/
 
 # IDE / OS
@@ -33,8 +26,3 @@ rag_index/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-.coverage
-htmlcov/
-
-# Streamlit
-.streamlit/secrets.toml
