@@ -1,23 +1,33 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Created on Mon Mar  2 20:04:28 2026
+config.py: Central configuration for the AI DnD app.
 
-@author: besh2109
+LLM traffic goes to a local oMLX OpenAI-compatible server (default :6969).
 """
 
-# config.py: Central configuration file for constants and settings
-# This module stores environment-specific variables like API keys, paths, and model names
-# to keep them separate from the main code for security and maintainability.
-# Use environment variables for sensitive info (e.g., via os.getenv) in production.
-
 import os
+from pathlib import Path
 
-# xAI API Key (load from environment for security)
-API_KEY = os.getenv("XAI_API_KEY")  # Replace with actual key or leave as env var
+try:
+    from dotenv import load_dotenv
 
-# Model name for the chat
-MODEL_NAME = "grok-4-1-fast-non-reasoning"
+    load_dotenv(Path(__file__).resolve().parent / ".env")
+except ImportError:
+    pass
 
-# Data directory path (relative or absolute)
-DATA_DIR = "data"  # Adjust if your data folder is elsewhere, e.g., os.path.join(os.path.dirname(__file__), "data")
+# oMLX local OpenAI-compatible server
+API_KEY = os.getenv("OMLX_API_KEY")
+BASE_URL = os.getenv("OMLX_BASE_URL", "http://127.0.0.1:6969/v1")
+
+# Must match a model id from GET {BASE_URL}/models (currently "Inkling 2 Mini")
+MODEL_NAME = os.getenv("OMLX_MODEL", "Inkling 2 Mini")
+
+# Request timeout in seconds (local models can be slow on first load)
+TIMEOUT = float(os.getenv("OMLX_TIMEOUT", "600"))
+
+# Data directory path (relative to project root)
+DATA_DIR = os.getenv(
+    "AIDND_DATA_DIR",
+    str(Path(__file__).resolve().parent / "data"),
+)
