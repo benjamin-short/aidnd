@@ -20,6 +20,10 @@ import {
   loadSession,
   listSessions,
   sendMessageStream,
+  rollDice,
+  setScene as setSceneApi,
+  restCharacter,
+  exportCase,
   performAction,
   startCombat,
   combatTurn,
@@ -29,6 +33,7 @@ import {
   heartbeat,
   beginLobby,
   joinLobby,
+  joinLobbyByCode,
   inviteToLobby,
   endLobby,
 } from "./clientApi";
@@ -37,6 +42,7 @@ import { CharacterCreate } from "./components/CharacterCreate";
 import { Lobby } from "./components/Lobby";
 import { GameScreen } from "./components/GameScreen";
 import { MapScreen } from "./components/MapScreen";
+import { toggleAmbient, isAmbientRunning } from "./ambient";
 import { LobbyList } from "./components/LobbyList";
 
 type Screen = "lobby" | "game";
@@ -54,6 +60,8 @@ export function App() {
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [combat, setCombat] = useState<SessionPayload["combat"]>(null);
   const [knownClues, setKnownClues] = useState<string[]>([]);
+  const [scene, setScene] = useState<string | null>(null);
+  const [diceHistory, setDiceHistory] = useState<SessionPayload["diceHistory"]>([]);
   const [dmName, setDmName] = useState("Duke");
   const [, setDifficulty] = useState("neutral");
   const [screen, setScreen] = useState<Screen>("lobby");
@@ -61,6 +69,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [showAuth, setShowAuth] = useState(false);
   const [showMap, setShowMap] = useState(false);
+  const [ambientOn, setAmbientOn] = useState(isAmbientRunning());
   const abortRef = useRef<AbortController | null>(null);
   const [streaming, setStreaming] = useState(false);
 
@@ -117,6 +126,8 @@ export function App() {
     setMessages(payload.messages);
     setCombat(payload.combat ?? null);
     setKnownClues(payload.knownClues ?? payload.flags?.filter((f) => f.startsWith("clue:")).map((f) => f.slice(5)) ?? []);
+    setScene(payload.scene ?? null);
+    setDiceHistory(payload.diceHistory ?? []);
     setDmName(payload.dmName ?? "Duke");
     setDifficulty(payload.difficulty ?? "neutral");
     setScreen("game");
@@ -246,6 +257,27 @@ export function App() {
       await refreshSessions();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onJoinByCode(code: string) {
+    setError(null);
+    setBusy(true);
+    try {
+      const payload = await joinLobbyByCode(
+        code,
+        createdCharacter?.id,
+        createdCharacter
+          ? { name: createdCharacter.name, race: createdCharacter.race, class: createdCharacter.charClass, stats: createdCharacter.stats }
+          : undefined,
+      );
+      applySession(payload);
+      await refreshSessions();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+      throw e;
     } finally {
       setBusy(false);
     }
@@ -401,6 +433,58 @@ export function App() {
     }
   }
 
+  async function onRoll(sides: number, numDice: number, modifier: number) {
+    if (!sessionId) return;
+    setError(null);
+    try {
+      const payload = await rollDice(sessionId, sides, numDice, modifier);
+      applySession(payload);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function onSceneChange(sceneId: string) {
+    if (!sessionId) return;
+    setError(null);
+    try {
+      const payload = await setSceneApi(sessionId, sceneId);
+      applySession(payload);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function onRest() {
+    if (!sessionId) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const payload = await restCharacter(sessionId);
+      applySession(payload);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onExport() {
+    if (!sessionId) return;
+    setError(null);
+    try {
+      const blob = await exportCase(sessionId);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${sessionId.slice(0, 8)}-export.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   async function onCombatEnd() {
     if (!sessionId) return;
     setError(null);
@@ -437,6 +521,14 @@ export function App() {
           )}
           <button type="button" className="ghost small-btn" onClick={() => setShowMap((v) => !v)}>
             {showMap ? "Back to game" : "Map"}
+          </button>
+          <button
+            type="button"
+            className="ghost small-btn"
+            onClick={() => setAmbientOn(toggleAmbient())}
+            title={ambientOn ? "Mute ambience" : "Play ambience"}
+          >
+            {ambientOn ? "🔊" : "🔇"}
           </button>
         </div>
       </header>
@@ -484,6 +576,7 @@ export function App() {
             <div className="lobby-right">
             <LobbyList
               onJoin={onJoinLobby}
+              onJoinByCode={onJoinByCode}
               onInvite={onInvite}
               onBegin={onBeginLobby}
               onEnd={onEndLobby}
@@ -527,6 +620,12 @@ export function App() {
           onCombatStart={onCombatStart}
           onCombatTurn={onCombatTurn}
           onCombatDefend={onCombatDefend}
+          scene={scene}
+          onSceneChange={onSceneChange}
+          diceHistory={diceHistory ?? []}
+          onRoll={onRoll}
+          onRest={onRest}
+          onExport={onExport}
           onCombatEnd={onCombatEnd}
           onExit={onExitToLobby}
         />

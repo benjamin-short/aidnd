@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, randomBytes } from "node:crypto";
 import { getOrCreateHero, saveCharacter, type Character } from "./character.js";
 import { loadRosterCharacter, updateRosterCharacter } from "./characterStore.js";
 import { createMessageHistory, generateResponse, streamReply } from "./dm.js";
 import { formatLoreContext, retrieveLore } from "./lore.js";
 import { loadMystery, formatMysteryContext } from "./mystery.js";
+import { rollWithLabel, validateDiceType } from "./dice.js";
 import {
   applyHpDelta,
   characterAbilitySummary,
@@ -54,6 +55,16 @@ export function remember(session: GameSession): void {
 }
 
 /** Load from disk if not in memory, remember it, and return it. */
+export async function findByShareCode(code: string): Promise<GameSession | undefined> {
+  const { listSessions } = await import("./persistence.js");
+  const sessionsList = await listSessions();
+  for (const summary of sessionsList) {
+    const session = await loadOrRemember(summary.id);
+    if (session?.shareCode === code.trim().toUpperCase()) return session;
+  }
+  return undefined;
+}
+
 export async function loadOrRemember(id: string): Promise<GameSession | undefined> {
   const cached = sessions.get(id);
   if (cached) return cached;
@@ -100,6 +111,17 @@ function setCharacter(session: GameSession, userId: string | null | undefined, c
   }
 }
 
+function partyBlock(session: GameSession, actorUserId: string | null): string {
+  const actors = Object.entries(session.characters);
+  if (actors.length <= 1) return "";
+  const lines = ["Party:"];
+  for (const [uid, ch] of actors) {
+    const marker = uid === actorUserId ? " (this action)" : "";
+    lines.push(`  - ${ch.name} (${ch.race} ${ch.charClass}) — HP ${ch.hp}/${ch.maxHp}, AC ${ch.ac}${marker}`);
+  }
+  return lines.join("\n");
+}
+
 async function mysteryContext(session: GameSession): Promise<string> {
   const mystery = await loadMystery("marsa-vanily");
   if (!mystery) return "";
@@ -107,8 +129,10 @@ async function mysteryContext(session: GameSession): Promise<string> {
   return formatMysteryContext(mystery, known);
 }
 
-function characterBlock(character: Character): string {
-  return `Player character: ${character.name}, ${character.race} ${character.charClass}. ${characterAbilitySummary(character)}. Stats: STR ${character.stats.str} DEX ${character.stats.dex} CON ${character.stats.con} INT ${character.stats.int} WIS ${character.stats.wis} CHA ${character.stats.cha}. Inventory: ${character.inventory.join(", ") || "none"}.`;
+function characterBlock(character: Character, scene?: string | null): string {
+  const base = `Player character: ${character.name}, ${character.race} ${character.charClass}. ${characterAbilitySummary(character)}. Stats: STR ${character.stats.str} DEX ${character.stats.dex} CON ${character.stats.con} INT ${character.stats.int} WIS ${character.stats.wis} CHA ${character.stats.cha}. Inventory: ${character.inventory.join(", ") || "none"}.`;
+  const sceneLine = scene ? ` Scene: ${scene}.` : "";
+  return base + sceneLine;
 }
 
 async function loadMonsterStats(name: string): Promise<MonsterStats | null> {
@@ -139,6 +163,10 @@ async function loadMonsterStats(name: string): Promise<MonsterStats | null> {
   }
 }
 
+function generateShareCode(): string {
+  return randomBytes(3).toString("hex").toUpperCase().replace(/(.{3})/g, "$1-").slice(0, -1);
+}
+
 export async function startSession(opts: {
   difficulty?: DifficultyId;
   name?: string;
@@ -166,8 +194,8 @@ export async function startSession(opts: {
   const loreBlock = formatLoreContext(lore);
 
   const openingPrompt = loreBlock
-    ? `${characterBlock(character)}\n\nBegin the adventure with this premise and lore:\n${loreBlock}`
-    : `${characterBlock(character)}\n\nBegin the adventure by describing the starting scene. Use the world of Odea and the Twisted Tea Kettle.`;
+    ? `${characterBlock(character, "twisted-tea-kettle")}\n\nBegin the adventure with this premise and lore:\n${loreBlock}`
+    : `${characterBlock(character, "twisted-tea-kettle")}\n\nBegin the adventure by describing the starting scene. Use the world of Odea and the Twisted Tea Kettle.`;
 
   const isLobby = opts.status === "lobby";
 
@@ -193,6 +221,9 @@ export async function startSession(opts: {
     status: isLobby ? "lobby" : "playing",
     players: ownerId ? [ownerId] : [],
     invited: [],
+    scene: "twisted-tea-kettle",
+    shareCode: generateShareCode(),
+    diceHistory: [],
     characters: { [ownerKey]: character },
     createdAt: Date.now(),
     updatedAt: Date.now(),
@@ -216,8 +247,8 @@ export async function beginSession(sessionId: string): Promise<GameSession> {
   const loreBlock = formatLoreContext(lore);
   const mysteryBlock = await mysteryContext(session);
   const openingPrompt = loreBlock
-    ? `${characterBlock(characterFor(session, session.ownerId))}\n\nBegin the adventure with this premise and lore:\n${loreBlock}\n\n${mysteryBlock}`
-    : `${characterBlock(characterFor(session, session.ownerId))}\n\nBegin the adventure by describing the starting scene. Use the world of Odea and the Twisted Tea Kettle.\n\n${mysteryBlock}`;
+    ? `${characterBlock(characterFor(session, session.ownerId), session.scene)}\n\nBegin the adventure with this premise and lore:\n${loreBlock}\n\n${mysteryBlock}`
+    : `${characterBlock(characterFor(session, session.ownerId), session.scene)}\n\nBegin the adventure by describing the starting scene. Use the world of Odea and the Twisted Tea Kettle.\n\n${mysteryBlock}`;
 
   const { reply, messages } = await generateResponse(session.llmMessages, openingPrompt);
   session.llmMessages = messages;
@@ -286,7 +317,7 @@ export async function discoverClue(
   const known = session.flags.filter((f) => f.startsWith("clue:")).map((f) => f.slice(5));
   const actor = characterFor(session, actorUserId);
   const mysteryBlock = await mysteryContext(session);
-  const charCtx = characterBlock(actor);
+  const charCtx = characterBlock(actor, session.scene);
   const lore = await retrieveLore(clue.name, 2);
   const loreBlock = formatLoreContext(lore);
 
@@ -329,7 +360,7 @@ async function narrateAction(
   const lore = await retrieveLore(userText || actionLine, 3);
   const loreBlock = formatLoreContext(lore);
   const mysteryBlock = await mysteryContext(session);
-  const charCtx = characterBlock(characterFor(session, actorUserId));
+  const charCtx = characterBlock(characterFor(session, actorUserId), session.scene);
 
   let augmented = `${charCtx}\n\n${actionLine}\n${chip}`;
   if (loreBlock) augmented += `\n\nRelevant Info:\n${loreBlock}`;
@@ -350,7 +381,7 @@ async function narrateCombat(
   narrative: string,
   actorUserId: string | null,
 ): Promise<GameSession> {
-  const charCtx = characterBlock(characterFor(session, actorUserId));
+  const charCtx = characterBlock(characterFor(session, actorUserId), session.scene);
   const lore = await retrieveLore("combat encounter goblin", 2);
   const loreBlock = formatLoreContext(lore);
   let augmented = `${charCtx}\n\n${narrative}\n${chip}`;
@@ -463,7 +494,7 @@ export async function combatPlayerTurn(
       lines.push(`The ${combat.monster.name} falls!`);
       chips.push(playerChip);
       const combined = chips.join("\n");
-      const charCtx = characterBlock(characterFor(session, actorUserId));
+      const charCtx = characterBlock(characterFor(session, actorUserId), session.scene);
       const lore = await retrieveLore("combat", 2);
       const loreBlock = formatLoreContext(lore);
       let augmented = `${charCtx}\n\n${lines.join(" ")}\n${combined}`;
@@ -493,7 +524,7 @@ export async function combatPlayerTurn(
   combat.round += 1;
 
   const combined = chips.join("\n");
-  const charCtx = characterBlock(characterFor(session, actorUserId));
+  const charCtx = characterBlock(characterFor(session, actorUserId), session.scene);
   const lore = await retrieveLore("combat", 2);
   const loreBlock = formatLoreContext(lore);
   let augmented = `${charCtx}\n\n${lines.join(" ")}\n${combined}`;
@@ -523,6 +554,56 @@ export async function endCombat(sessionId: string): Promise<GameSession> {
 }
 
 
+export async function restCharacter(
+  sessionId: string,
+  actorUserId: string | null,
+): Promise<GameSession> {
+  const session = sessions.get(sessionId);
+  if (!session) throw new Error("Session not found.");
+  const actor = characterFor(session, actorUserId);
+  const healed = Math.min(actor.maxHp - actor.hp, 10);
+  actor.hp = Math.min(actor.maxHp, actor.hp + healed);
+  setCharacter(session, actorUserId, actor);
+  const chip = `Rest — +${healed} HP (${actor.hp}/${actor.maxHp})`;
+  session.uiMessages.push({ role: "assistant", content: chip, chip });
+  await persist(session);
+  return session;
+}
+
+export async function rollDiceAction(
+  sessionId: string,
+  _actorUserId: string | null,
+  sides: number,
+  numDice = 1,
+  modifier = 0,
+): Promise<GameSession> {
+  const session = sessions.get(sessionId);
+  if (!session) throw new Error("Session not found.");
+
+  validateDiceType(sides);
+  const result = rollWithLabel(sides, numDice, modifier);
+  session.diceHistory = [...session.diceHistory, result].slice(-20);
+
+  const chip = `${result.label} = ${result.total} (${result.rolls.join(", ")}${modifier !== 0 ? ` + ${modifier}` : ""})`;
+  session.uiMessages.push({ role: "assistant", content: chip, chip });
+  await persist(session);
+  return session;
+}
+
+export async function setScene(
+  sessionId: string,
+  _actorUserId: string | null,
+  sceneId: string,
+): Promise<GameSession> {
+  const session = sessions.get(sessionId);
+  if (!session) throw new Error("Session not found.");
+  session.scene = sceneId;
+  const chip = `Scene: ${sceneId}`;
+  session.uiMessages.push({ role: "assistant", content: chip, chip });
+  await persist(session);
+  return session;
+}
+
 export async function sendPlayerMessageStream(
   sessionId: string,
   actorUserId: string | null,
@@ -544,7 +625,7 @@ export async function sendPlayerMessageStream(
 
   const actor = characterFor(session, actorUserId);
   const lower = trimmed.toLowerCase();
-  let augmented = `${characterBlock(actor)}\n\n${trimmed}`;
+  let augmented = `${characterBlock(actor, session.scene)}\n\n${partyBlock(session, actorUserId)}\n\n${trimmed}`;
 
   if (/\broll\b|\bcheck\b|\bd20\b/.test(lower)) {
     const mod = abilityMod(actor.stats.str);
@@ -589,7 +670,7 @@ export async function sendPlayerMessage(
 
   const actor = characterFor(session, actorUserId);
   const lower = trimmed.toLowerCase();
-  let augmented = `${characterBlock(actor)}\n\n${trimmed}`;
+  let augmented = `${characterBlock(actor, session.scene)}\n\n${partyBlock(session, actorUserId)}\n\n${trimmed}`;
 
   if (/\broll\b|\bcheck\b|\bd20\b/.test(lower)) {
     const mod = abilityMod(actor.stats.str);
@@ -629,6 +710,9 @@ export function publicSession(session: GameSession) {
     characters: session.characters,
     messages: session.uiMessages,
     flags: session.flags ?? [],
+    scene: session.scene,
+    shareCode: session.shareCode,
+    diceHistory: session.diceHistory,
     knownClues: (session.flags ?? []).filter((f) => f.startsWith("clue:")).map((f) => f.slice(5)),
     combat: session.combat
       ? {

@@ -786,3 +786,32 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* Scene bar */
+.scene-bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.9rem; border-bottom: 1px solid var(--line); background: rgba(0,0,0,0.14); }
+.scene-label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+.scene-bar select { background: var(--bg-elevated); border: 1px solid var(--line); color: var(--ink); border-radius: 8px; padding: 0.3rem 0.5rem; font-size: 0.85rem; }
+
+/* Dice panel */
+.dice-panel { padding: 1rem; display: flex; flex-direction: column; gap: 0.6rem; max-height: 60vh; overflow-y: auto; border-top: 1px solid var(--line); }
+.dice-controls { display: flex; gap: 0.75rem; align-items: flex-end; }
+.dice-control { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.85rem; color: var(--muted); }
+.dice-control select, .dice-control input { background: var(--bg-elevated); border: 1px solid var(--line); color: var(--ink); border-radius: 8px; padding: 0.35rem 0.45rem; width: 90px; }
+.dice-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; }
+.dice-btn { background: var(--bg-elevated); border: 1px solid var(--line); border-radius: 10px; padding: 0.55rem; color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
+.dice-btn:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
+.dice-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.dice-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
+.dice-history-item { display: flex; gap: 0.6rem; align-items: center; padding: 0.3rem 0.5rem; border-radius: 8px; background: rgba(0,0,0,0.2); font-variant-numeric: tabular-nums; }
+.dice-label { color: var(--accent); font-weight: 600; min-width: 3.5rem; }
+.dice-total { font-weight: 700; font-size: 1.1rem; }
+.dice-panel h4 { margin: 0.3rem 0 0; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--accent); }
+
+/* Share code */
+.share-code { display: inline-flex; align-items: center; gap: 0.4rem; margin-top: 0.25rem; font-size: 0.8rem; color: var(--accent); letter-spacing: 0.06em; }
+.share-code strong { font-size: 0.95rem; letter-spacing: 0.12em; }
+
+/* Avatar */
+.avatar-row { display: flex; align-items: center; gap: 0.6rem; }
+.avatar { font-size: 1.7rem; line-height: 1; background: rgba(0,0,0,0.25); border: 1px solid var(--line); border-radius: 10px; padding: 0.35rem 0.5rem; }
+.avatar-row h2 { margin: 0; }

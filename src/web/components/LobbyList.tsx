@@ -7,6 +7,7 @@ export function LobbyList({
   onInvite,
   onBegin,
   onEnd,
+  onJoinByCode,
   busy,
   error,
 }: {
@@ -14,6 +15,7 @@ export function LobbyList({
   onInvite: (id: string, username: string) => Promise<void>;
   onBegin: (id: string) => void;
   onEnd: (id: string) => void;
+  onJoinByCode?: (code: string) => Promise<void>;
   busy: boolean;
   error: string | null;
 }) {
@@ -21,6 +23,8 @@ export function LobbyList({
   const [lobbies, setLobbies] = useState<LobbySummary[]>([]);
   const [inviteInputs, setInviteInputs] = useState<Record<string, string>>({});
   const [refreshing, setRefreshing] = useState(false);
+  const [codeInput, setCodeInput] = useState("");
+  const [codeError, setCodeError] = useState<string | null>(null);
 
   async function refresh() {
     setRefreshing(true);
@@ -83,6 +87,11 @@ export function LobbyList({
                   {l.isMine ? " · yours" : ""}
                   {l.invitedToMe ? " · invited!" : ""}
                 </span>
+                {l.shareCode && (
+                  <span className="share-code">
+                    Code: <strong>{l.shareCode}</strong>
+                  </span>
+                )}
               </div>
               <div className="save-actions">
                 {l.isMine ? (
@@ -127,6 +136,30 @@ export function LobbyList({
           ))}
         </ul>
       )}
+
+      <form
+        className="invite-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const code = codeInput.trim();
+          if (!code) return;
+          setCodeError(null);
+          onJoinByCode?.(code)?.catch?.((e: unknown) => {
+            setCodeError(e instanceof Error ? e.message : String(e));
+          });
+        }}
+      >
+        <input
+          value={codeInput}
+          onChange={(e) => setCodeInput(e.target.value)}
+          placeholder="Enter share code (e.g. A1B-C2D)"
+          autoComplete="off"
+        />
+        <button type="submit" className="ghost small-btn" disabled={busy || !codeInput.trim()}>
+          Join by code
+        </button>
+      </form>
+      {codeError && <p className="error inline">{codeError}</p>}
 
       {error && <p className="error inline">{error}</p>}
     </section>

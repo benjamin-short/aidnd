@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { CasePanel } from "./CasePanel";
+import { DicePanel } from "./DicePanel";
+import { SceneBar } from "./SceneBar";
 import type { Character, CombatState, UiMessage } from "../clientApi";
 
 import { CharacterPanel } from "./CharacterPanel";
@@ -18,6 +20,12 @@ export function GameScreen({
   onCancel,
   knownClues,
   onDiscover,
+  scene,
+  onSceneChange,
+  diceHistory,
+  onRoll,
+  onRest,
+  onExport,
   onSend,
   onAction,
   onCombatStart,
@@ -38,6 +46,12 @@ export function GameScreen({
   onCancel?: () => void;
   knownClues?: string[];
   onDiscover?: (payload: unknown) => void;
+  scene?: string | null;
+  onSceneChange?: (sceneId: string) => void;
+  diceHistory?: { sides: number; numDice: number; rolls: number[]; modifier: number; total: number; label: string; timestamp: number }[];
+  onRoll?: (sides: number, numDice: number, modifier: number) => void;
+  onRest?: () => void;
+  onExport?: () => void;
   onSend: (content: string) => void;
   onAction: (kind: "attack" | "check" | "damage" | "heal", opts?: { skill?: string; dc?: number; amount?: number }) => void;
   onCombatStart: () => void;
@@ -48,6 +62,7 @@ export function GameScreen({
 }) {
   const [input, setInput] = useState("");
   const [showCase, setShowCase] = useState(false);
+  const [showDice, setShowDice] = useState(false);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -80,6 +95,11 @@ export function GameScreen({
               <button type="button" className="action damage" onClick={() => onAction("damage", { amount: 5 })} disabled={busy}>
                 Damage 5
               </button>
+              {onRest && (
+                <button type="button" className="action heal" onClick={onRest} disabled={busy}>
+                  Rest
+                </button>
+              )}
               <button type="button" className="action combat-start" onClick={onCombatStart} disabled={busy}>
                 Fight goblin
               </button>
@@ -107,10 +127,23 @@ export function GameScreen({
               {showCase ? "Hide case" : "Case file"}
             </button>
           )}
+          {onExport && (
+            <button type="button" className="action ghost" onClick={onExport} disabled={busy}>
+              Export
+            </button>
+          )}
+          {sessionId && onRoll && (
+            <button type="button" className="action ghost" onClick={() => setShowDice((v) => !v)} disabled={busy}>
+              {showDice ? "Hide dice" : "Dice"}
+            </button>
+          )}
           <button type="button" className="action ghost" onClick={onExit} disabled={busy}>
             Lobby
           </button>
         </div>
+        {sessionId && onSceneChange && (
+          <SceneBar scene={scene ?? null} onChange={onSceneChange} disabled={busy} />
+        )}
         <Messages messages={messages} busy={busy} currentUserId={currentUserId} />
         <form className="composer" onSubmit={submit}>
           <input
@@ -130,6 +163,14 @@ export function GameScreen({
             </button>
           )}
         </form>
+        {showDice && sessionId && onRoll && (
+          <DicePanel
+            history={diceHistory ?? []}
+            onRoll={onRoll}
+            busy={busy}
+            onClose={() => setShowDice(false)}
+          />
+        )}
         {showCase && sessionId && (
           <CasePanel
             sessionId={sessionId}

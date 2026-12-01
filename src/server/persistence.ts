@@ -3,6 +3,7 @@ import path from "node:path";
 import { config } from "./config.js";
 import { buildCharacter, type Character, type CharacterInput } from "./character.js";
 import { abilityMod } from "./tools.js";
+import type { DiceResult } from "./dice.js";
 import type { CombatState } from "./combat.js";
 import type { DifficultyId } from "./difficulty.js";
 
@@ -30,6 +31,12 @@ export type SavedSession = {
   invited: string[];
   /** Per-player character sheets, keyed by userId (or "unowned" for legacy saves) */
   characters: Record<string, Character>;
+  /** Scene the player is currently in */
+  scene: string | null;
+  /** Short code to join this lobby without seeing the lobby list */
+  shareCode?: string;
+  /** Recent dice rolls (last 20) */
+  diceHistory: DiceResult[];
   createdAt: number;
   updatedAt: number;
   character: Character;
@@ -77,6 +84,9 @@ export async function loadSession(id: string): Promise<SavedSession | null> {
       status: (data.status as SessionStatus) ?? "playing",
       players: data.players ?? [],
       invited: data.invited ?? [],
+      scene: data.scene ?? null,
+      shareCode: data.shareCode,
+      diceHistory: data.diceHistory ?? [],
       character: buildCharacter(data.character as CharacterInput),
       characters: data.characters
         ? Object.fromEntries(

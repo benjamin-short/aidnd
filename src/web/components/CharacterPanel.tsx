@@ -1,5 +1,16 @@
 import type { Character, CombatState } from "../clientApi";
 
+const CLASS_AVATAR: Record<string, string> = {
+  Fighter: "⚔",
+  Rogue: "🗡",
+  Mage: "✦",
+  Cleric: "✚",
+};
+
+function avatarFor(charClass: string): string {
+  return CLASS_AVATAR[charClass] ?? "◈";
+}
+
 function abilityMod(score: number): string {
   const m = Math.floor((score - 10) / 2);
   return m >= 0 ? `+${m}` : `${m}`;
@@ -13,7 +24,10 @@ export function CharacterPanel({ character, combat }: { character: Character; co
 
   return (
     <aside className="panel character-panel">
-      <h2>{character.name}</h2>
+      <div className="avatar-row">
+        <span className="avatar" aria-hidden="true">{avatarFor(character.charClass)}</span>
+        <h2>{character.name}</h2>
+      </div>
       <p className="muted">
         {character.race} {character.charClass}
       </p>

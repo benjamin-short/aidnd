@@ -12,6 +12,7 @@ import {
 import { listSessions, loadCurrentSession, loadSession, deleteSession } from "./persistence.js";
 import {
   loadOrRemember,
+  findByShareCode,
   publicSession,
   performAction,
   sendPlayerMessage,
@@ -24,6 +25,9 @@ import {
   startCombat,
   combatPlayerTurn,
   defendCombat,
+  rollDiceAction,
+  setScene,
+  restCharacter,
   endCombat,
   discoverClue,
   remember,
@@ -188,6 +192,44 @@ app.get("/api/characters/:id", async (c) => {
   return c.json({ character });
 });
 
+// --- export ---
+app.get("/api/session/:id/export", async (c) => {
+  const user = await optionalUser(c);
+  const session = await loadOrRemember(c.req.param("id"));
+  if (!session) return c.json({ error: "Session not found" }, 404);
+  if (!isPlayer(session, user?.id ?? null)) {
+    return c.json({ error: "Not a player in this session" }, 403);
+  }
+  const mystery = await loadMystery("marsa-vanily");
+  const known = (session.flags ?? []).filter((f) => f.startsWith("clue:")).map((f) => f.slice(5));
+  const lines = [
+    `# ${session.name} — Case Export`,
+    "",
+    `Scene: ${session.scene ?? "unknown"}`,
+    `Difficulty: ${session.difficulty}`,
+    "",
+    "## Characters",
+    ...Object.values(session.characters).map((ch) => `- ${ch.name} (${ch.race} ${ch.charClass}) — HP ${ch.hp}/${ch.maxHp}, AC ${ch.ac}`),
+    "",
+    "## Mystery",
+    mystery ? `${mystery.title} — ${mystery.status}` : "(no mystery)",
+    `Clues found: ${known.length}/${mystery?.clues.length ?? 0}`,
+    ...(mystery ? mystery.clues.filter((c) => known.includes(c.id)).map((c) => `- ${c.name}: ${c.description}`) : []),
+    "",
+    "## Messages",
+    ...session.uiMessages.slice(-30).map((m) => `${m.role === "user" ? (m.username ?? "You") : "Duke"}: ${m.content}`),
+    "",
+    "## Dice history",
+    ...(session.diceHistory ?? []).slice(-20).map((r) => `${r.label} = ${r.total} (${r.rolls.join(", ")})`),
+  ];
+  return new Response(lines.join("\n"), {
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${session.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-export.txt"`,
+    },
+  });
+});
+
 // --- presence ---
 app.post("/api/presence", async (c) => {
   const user = await optionalUser(c);
@@ -211,6 +253,33 @@ app.get("/api/presence", (c) => {
 });
 
 // --- open lobbies ---
+app.post("/api/lobbies/join-by-code", async (c) => {
+  const user = await optionalUser(c);
+  if (!user) return c.json({ error: "Sign in to join a lobby" }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  const code = String(body?.code ?? "").trim().toUpperCase();
+  if (!code) return c.json({ error: "code required" }, 400);
+  const session = await findByShareCode(code);
+  if (!session) return c.json({ error: "No lobby found with that code" }, 404);
+  if (session.status === "ended") return c.json({ error: "Lobby has ended" }, 400);
+  const characterId = typeof body?.characterId === "string" ? body.characterId : undefined;
+  const character = typeof body?.character === "object" && body.character !== null
+    ? createCharacter({
+        name: String(body.character.name ?? "Wanderer"),
+        race: body.character.race,
+        charClass: body.character.class ?? body.character.charClass,
+        stats: body.character.stats,
+      })
+    : undefined;
+  try {
+    const joined = await joinLobby(session.id, user.id, character, characterId);
+    setPresenceSession(user.id, joined.id);
+    return c.json({ ...publicSession(joined), model: config.omlx.model });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+  }
+});
+
 app.get("/api/lobbies", async (c) => {
   const user = await optionalUser(c);
   // Open lobbies are visible to everyone (that's the point of the lobby).
@@ -230,6 +299,7 @@ app.get("/api/lobbies", async (c) => {
       players: session.players,
       invited: session.invited,
       createdAt: session.createdAt,
+      shareCode: session.shareCode,
       characterName: session.character.name,
       isMine: session.ownerId === user?.id,
       invitedToMe: user ? session.invited.includes(user.id) : false,
@@ -547,6 +617,55 @@ app.post("/api/session/:id/combat/turn", async (c) => {
   }
   try {
     const session = await combatPlayerTurn(c.req.param("id"), user?.id ?? null);
+    return c.json({ ...publicSession(session), model: config.omlx.model });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+  }
+});
+
+app.post("/api/session/:id/rest", async (c) => {
+  const user = await optionalUser(c);
+  const existing = await loadOrRemember(c.req.param("id"));
+  if (existing && !isPlayer(existing, user?.id ?? null)) {
+    return c.json({ error: "Not a player in this session" }, 403);
+  }
+  try {
+    const session = await restCharacter(c.req.param("id"), user?.id ?? null);
+    return c.json({ ...publicSession(session), model: config.omlx.model });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+  }
+});
+
+app.post("/api/session/:id/roll", async (c) => {
+  const user = await optionalUser(c);
+  const existing = await loadOrRemember(c.req.param("id"));
+  if (existing && !isPlayer(existing, user?.id ?? null)) {
+    return c.json({ error: "Not a player in this session" }, 403);
+  }
+  const body = await c.req.json().catch(() => ({}));
+  const sides = Number(body?.sides ?? 20);
+  const numDice = Number(body?.numDice ?? 1);
+  const modifier = Number(body?.modifier ?? 0);
+  try {
+    const session = await rollDiceAction(c.req.param("id"), user?.id ?? null, sides, numDice, modifier);
+    return c.json({ ...publicSession(session), model: config.omlx.model });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+  }
+});
+
+app.post("/api/session/:id/scene", async (c) => {
+  const user = await optionalUser(c);
+  const existing = await loadOrRemember(c.req.param("id"));
+  if (existing && !isPlayer(existing, user?.id ?? null)) {
+    return c.json({ error: "Not a player in this session" }, 403);
+  }
+  const body = await c.req.json().catch(() => ({}));
+  const sceneId = String(body?.sceneId ?? "").trim();
+  if (!sceneId) return c.json({ error: "sceneId required" }, 400);
+  try {
+    const session = await setScene(c.req.param("id"), user?.id ?? null, sceneId);
     return c.json({ ...publicSession(session), model: config.omlx.model });
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);

@@ -66,8 +66,20 @@ export type User = {
   createdAt: number;
 };
 
+export type DiceResult = {
+  sides: number;
+  numDice: number;
+  rolls: number[];
+  modifier: number;
+  total: number;
+  label: string;
+  timestamp: number;
+};
+
 export type SessionPayload = {
   id: string;
+  scene?: string | null;
+  diceHistory?: DiceResult[];
   name?: string;
   ownerId?: string | null;
   difficulty?: string;
@@ -314,6 +326,37 @@ export function defendCombat(sessionId: string) {
   return request<SessionPayload>(`/api/session/${sessionId}/combat/defend`, { method: "POST" });
 }
 
+export function rollDice(sessionId: string, sides: number, numDice = 1, modifier = 0) {
+  return request<SessionPayload>(`/api/session/${sessionId}/roll`, {
+    method: "POST",
+    body: JSON.stringify({ sides, numDice, modifier }),
+  });
+}
+
+export function setScene(sessionId: string, sceneId: string) {
+  return request<SessionPayload>(`/api/session/${sessionId}/scene`, {
+    method: "POST",
+    body: JSON.stringify({ sceneId }),
+  });
+}
+
+export function restCharacter(sessionId: string) {
+  return request<SessionPayload>(`/api/session/${sessionId}/rest`, { method: "POST" });
+}
+
+export function exportCase(sessionId: string) {
+  const authToken = getToken();
+  return fetch(`/api/session/${sessionId}/export`, {
+    headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+  }).then(async (res) => {
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(data.error ?? `Export failed (${res.status})`);
+    }
+    return res.blob();
+  });
+}
+
 export function endCombat(sessionId: string) {
   return request<SessionPayload>(`/api/session/${sessionId}/combat/end`, { method: "POST" });
 }
@@ -382,6 +425,7 @@ export type PresenceEntry = {
 export type LobbySummary = {
   id: string;
   name: string;
+  shareCode?: string;
   difficulty: string;
   dmName: string;
   ownerId: string | null;
@@ -411,6 +455,17 @@ export function getLobbies() {
 
 export function beginLobby(id: string) {
   return request<SessionPayload>(`/api/session/${id}/begin`, { method: "POST" });
+}
+
+export function joinLobbyByCode(code: string, characterId?: string, character?: CharacterCreateInput) {
+  return request<SessionPayload>("/api/lobbies/join-by-code", {
+    method: "POST",
+    body: JSON.stringify({
+      code,
+      ...(characterId ? { characterId } : {}),
+      ...(character ? { character } : {}),
+    }),
+  });
 }
 
 export function joinLobby(id: string, characterId?: string, character?: CharacterCreateInput) {
