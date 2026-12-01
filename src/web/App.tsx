@@ -15,6 +15,7 @@ import {
   register,
   setToken,
   createCharacter,
+  listCharacters,
   startSession,
   loadSession,
   listSessions,
@@ -47,6 +48,7 @@ export function App() {
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [character, setCharacter] = useState<Character | null>(null);
   const [createdCharacter, setCreatedCharacter] = useState<Character | null>(null);
+  const [roster, setRoster] = useState<Character[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [combat, setCombat] = useState<SessionPayload["combat"]>(null);
@@ -90,9 +92,24 @@ export function App() {
     refreshSessions();
   }, []);
 
+  async function refreshRoster() {
+    try {
+      const { characters } = await listCharacters();
+      setRoster(characters);
+      if (characters.length > 0) {
+        // Keep the picker on the latest roster character if nothing selected yet
+        if (!createdCharacter) setCreatedCharacter(characters[characters.length - 1]!);
+      }
+    } catch {
+      // not signed in — ignore
+    }
+  }
+
   function applySession(payload: SessionPayload) {
     setSessionId(payload.id);
-    setCharacter(payload.character);
+    // Pick the current user's own sheet, not the owner's
+    const me = user?.id ? payload.characters?.[user.id] : undefined;
+    setCharacter(me ?? payload.character);
     setMessages(payload.messages);
     setCombat(payload.combat ?? null);
     setDmName(payload.dmName ?? "Duke");
@@ -106,6 +123,7 @@ export function App() {
     setUser(user);
     setShowAuth(false);
     await refreshSessions();
+    await refreshRoster();
   }
 
   async function doRegister(u: string, p: string) {
@@ -114,6 +132,7 @@ export function App() {
     setUser(user);
     setShowAuth(false);
     await refreshSessions();
+    await refreshRoster();
   }
 
   async function doLogout() {
@@ -132,6 +151,7 @@ export function App() {
   async function onCreateCharacter(input: CharacterCreateInput) {
     const { character } = await createCharacter(input);
     setCreatedCharacter(character);
+    setRoster((prev) => [...prev.filter((c) => c.id !== character.id), character]);
     return character;
   }
 
@@ -142,6 +162,7 @@ export function App() {
       const payload = await startSession({
         difficulty: diff,
         name: saveName || undefined,
+        characterId: createdCharacter?.id,
         character: createdCharacter
           ? { name: createdCharacter.name, race: createdCharacter.race, class: createdCharacter.charClass, stats: createdCharacter.stats }
           : undefined,
@@ -176,6 +197,7 @@ export function App() {
         difficulty: diff,
         name: saveName || undefined,
         status: "lobby",
+        characterId: createdCharacter?.id,
         character: createdCharacter
           ? { name: createdCharacter.name, race: createdCharacter.race, class: createdCharacter.charClass, stats: createdCharacter.stats }
           : undefined,
@@ -208,7 +230,13 @@ export function App() {
     setError(null);
     setBusy(true);
     try {
-      const payload = await joinLobby(id);
+      const payload = await joinLobby(
+        id,
+        createdCharacter?.id,
+        createdCharacter
+          ? { name: createdCharacter.name, race: createdCharacter.race, class: createdCharacter.charClass, stats: createdCharacter.stats }
+          : undefined,
+      );
       applySession(payload);
       await refreshSessions();
     } catch (e: unknown) {
@@ -373,6 +401,26 @@ export function App() {
                   Sign in / register (shared saves)
                 </button>
               )}
+              {user && roster.length > 0 && (
+                <div className="panel roster-panel">
+                  <h3>Your roster</h3>
+                  <ul className="roster-list">
+                    {roster.map((c) => (
+                      <li key={c.id}>
+                        <button
+                          type="button"
+                          className={`roster-chip ${createdCharacter?.id === c.id ? "selected" : ""}`}
+                          onClick={() => setCreatedCharacter(c)}
+                        >
+                          <strong>{c.name}</strong>
+                          <span className="muted small">{c.race} {c.charClass} · HP {c.hp}/{c.maxHp}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="muted small">Your characters travel with you. Click to choose which one you bring.</p>
+                </div>
+              )}
             </div>
             <div className="lobby-right">
             <LobbyList
@@ -409,6 +457,7 @@ export function App() {
           busy={busy}
           dmName={dmName}
           error={error}
+          currentUserId={user?.id ?? null}
           onSend={onSend}
           onAction={onAction}
           onCombatStart={onCombatStart}

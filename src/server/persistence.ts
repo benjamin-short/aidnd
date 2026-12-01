@@ -10,6 +10,9 @@ export type SavedMessage = {
   role: "user" | "assistant";
   content: string;
   chip?: string;
+  userId?: string | null;
+  /** Display name of the sender for user messages */
+  username?: string;
 };
 
 export type SessionStatus = "lobby" | "playing" | "ended";
@@ -25,6 +28,8 @@ export type SavedSession = {
   players: string[];
   /** userIds invited but not yet joined */
   invited: string[];
+  /** Per-player character sheets, keyed by userId (or "unowned" for legacy saves) */
+  characters: Record<string, Character>;
   createdAt: number;
   updatedAt: number;
   character: Character;
@@ -73,6 +78,16 @@ export async function loadSession(id: string): Promise<SavedSession | null> {
       players: data.players ?? [],
       invited: data.invited ?? [],
       character: buildCharacter(data.character as CharacterInput),
+      characters: data.characters
+        ? Object.fromEntries(
+            Object.entries(data.characters as Record<string, CharacterInput>).map(([uid, ch]) => [
+              uid,
+              buildCharacter(ch),
+            ]),
+          )
+        : {
+            [data.ownerId ?? "unowned"]: buildCharacter(data.character as CharacterInput),
+          },
       flags: data.flags ?? [],
       combat: data.combat ?? null,
       uiMessages: data.uiMessages ?? [],

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { getOrCreateHero, saveCharacter, type Character } from "./character.js";
+import { loadRosterCharacter, updateRosterCharacter } from "./characterStore.js";
 import { createMessageHistory, generateResponse } from "./dm.js";
 import { formatLoreContext, retrieveLore } from "./lore.js";
 import {
@@ -28,11 +29,14 @@ import {
 import fs from "node:fs/promises";
 import path from "node:path";
 import { config } from "./config.js";
+import { getUserById } from "./auth.js";
 
 export type UiMessage = {
   role: "user" | "assistant";
   content: string;
   chip?: string;
+  /** userId of the sender for user messages */
+  userId?: string | null;
 };
 
 export type GameSession = SavedSession;
@@ -47,10 +51,51 @@ export function remember(session: GameSession): void {
   sessions.set(session.id, session);
 }
 
+/** Load from disk if not in memory, remember it, and return it. */
+export async function loadOrRemember(id: string): Promise<GameSession | undefined> {
+  const cached = sessions.get(id);
+  if (cached) return cached;
+  const { loadSession } = await import("./persistence.js");
+  const loaded = await loadSession(id);
+  if (loaded) {
+    sessions.set(id, loaded);
+  }
+  return loaded ?? undefined;
+}
+
 async function persist(session: GameSession): Promise<void> {
   session.updatedAt = Date.now();
   await saveSession(session);
-  await saveCharacter(session.character, "hero.json").catch(() => undefined);
+  // Characters travel with the player — write each player's sheet back to their roster
+  for (const [uid, character] of Object.entries(session.characters)) {
+    if (uid === "unowned" || !uid) continue;
+    await updateRosterCharacter(character).catch(() => undefined);
+  }
+  // Keep a hero.json fallback only when there is a single player
+  const ids = Object.keys(session.characters);
+  if (ids.length === 1) {
+    const single = session.characters[ids[0]!];
+    if (single) await saveCharacter(single, "hero.json").catch(() => undefined);
+  }
+}
+
+function characterFor(session: GameSession, userId: string | null | undefined): Character {
+  if (userId && session.characters[userId]) return session.characters[userId];
+  // Fallback: owner character, then any, then default
+  if (session.ownerId && session.characters[session.ownerId]) return session.characters[session.ownerId];
+  const first = Object.values(session.characters)[0];
+  if (first) return first;
+  return session.character;
+}
+
+function setCharacter(session: GameSession, userId: string | null | undefined, character: Character): void {
+  if (userId) {
+    session.characters[userId] = character;
+  }
+  // Keep the "character" field in sync for the owner for backward compat
+  if (session.ownerId === userId || !userId) {
+    session.character = character;
+  }
 }
 
 function characterBlock(character: Character): string {
@@ -90,6 +135,7 @@ export async function startSession(opts: {
   name?: string;
   ownerId?: string | null;
   character?: Character;
+  characterId?: string;
   resume?: SavedSession;
   /** "playing" = start the DM opening immediately; "lobby" = wait for players */
   status?: "lobby" | "playing";
@@ -100,8 +146,13 @@ export async function startSession(opts: {
   }
 
   const difficulty = opts.difficulty ?? "neutral";
-  const character = opts.character ?? (await getOrCreateHero());
   const ownerId = opts.ownerId ?? null;
+  // Characters travel with the player: load from the owner's roster by id
+  let character = opts.character;
+  if (!character && ownerId && opts.characterId) {
+    character = await loadRosterCharacter(ownerId, opts.characterId) ?? undefined;
+  }
+  character = character ?? (await getOrCreateHero());
   const lore = await retrieveLore("story premise opening scene Marsa Vanily", 4);
   const loreBlock = formatLoreContext(lore);
 
@@ -124,6 +175,7 @@ export async function startSession(opts: {
     uiMessages = [{ role: "assistant", content: reply }];
   }
 
+  const ownerKey = ownerId ?? "unowned";
   const session: GameSession = {
     id: randomUUID(),
     name: opts.name?.trim() || `${character.name}'s Adventure`,
@@ -132,6 +184,7 @@ export async function startSession(opts: {
     status: isLobby ? "lobby" : "playing",
     players: ownerId ? [ownerId] : [],
     invited: [],
+    characters: { [ownerKey]: character },
     createdAt: Date.now(),
     updatedAt: Date.now(),
     character,
@@ -153,8 +206,8 @@ export async function beginSession(sessionId: string): Promise<GameSession> {
   const lore = await retrieveLore("story premise opening scene Marsa Vanily", 4);
   const loreBlock = formatLoreContext(lore);
   const openingPrompt = loreBlock
-    ? `${characterBlock(session.character)}\n\nBegin the adventure with this premise and lore:\n${loreBlock}`
-    : `${characterBlock(session.character)}\n\nBegin the adventure by describing the starting scene. Use the world of Odea and the Twisted Tea Kettle.`;
+    ? `${characterBlock(characterFor(session, session.ownerId))}\n\nBegin the adventure with this premise and lore:\n${loreBlock}`
+    : `${characterBlock(characterFor(session, session.ownerId))}\n\nBegin the adventure by describing the starting scene. Use the world of Odea and the Twisted Tea Kettle.`;
 
   const { reply, messages } = await generateResponse(session.llmMessages, openingPrompt);
   session.llmMessages = messages;
@@ -164,13 +217,25 @@ export async function beginSession(sessionId: string): Promise<GameSession> {
   return session;
 }
 
-export async function joinLobby(sessionId: string, userId: string): Promise<GameSession> {
+export async function joinLobby(
+  sessionId: string,
+  userId: string,
+  character?: Character,
+  characterId?: string,
+): Promise<GameSession> {
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found.");
   if (session.status === "ended") throw new Error("Lobby has ended.");
   if (!session.players.includes(userId)) {
     session.players.push(userId);
   }
+  // Give the joiner their own sheet — loaded from their roster (character travels with the player)
+  let resolved = character;
+  if (characterId) {
+    resolved = await loadRosterCharacter(userId, characterId) ?? resolved;
+  }
+  // Re-resolve on every join so the roster choice wins; fall back to an existing sheet
+  session.characters[userId] = resolved ?? session.characters[userId] ?? (await getOrCreateHero());
   session.invited = session.invited.filter((id) => id !== userId);
   await persist(session);
   return session;
@@ -202,16 +267,18 @@ async function narrateAction(
   session: GameSession,
   actionResult: ActionResult,
   userText: string,
+  actorUserId: string | null,
 ): Promise<GameSession> {
+  const actor = characterFor(session, actorUserId);
   if (actionResult.hpDelta !== undefined) {
-    session.character = applyHpDelta(session.character, actionResult.hpDelta);
+    setCharacter(session, actorUserId, applyHpDelta(actor, actionResult.hpDelta));
   }
 
   const chip = formatActionResult(actionResult);
   const actionLine = `Action: ${actionResult.label}. ${actionResult.detail}`;
   const lore = await retrieveLore(userText || actionLine, 3);
   const loreBlock = formatLoreContext(lore);
-  const charCtx = characterBlock(session.character);
+  const charCtx = characterBlock(characterFor(session, actorUserId));
 
   let augmented = `${charCtx}\n\n${actionLine}\n${chip}`;
   if (loreBlock) augmented += `\n\nRelevant Info:\n${loreBlock}`;
@@ -229,8 +296,9 @@ async function narrateCombat(
   session: GameSession,
   chip: string,
   narrative: string,
+  actorUserId: string | null,
 ): Promise<GameSession> {
-  const charCtx = characterBlock(session.character);
+  const charCtx = characterBlock(characterFor(session, actorUserId));
   const lore = await retrieveLore("combat encounter goblin", 2);
   const loreBlock = formatLoreContext(lore);
   let augmented = `${charCtx}\n\n${narrative}\n${chip}`;
@@ -246,13 +314,14 @@ async function narrateCombat(
 
 export async function performAction(
   sessionId: string,
+  actorUserId: string | null,
   kind: "attack" | "check" | "damage" | "heal",
   opts: { skill?: string; dc?: number; amount?: number; userText?: string } = {},
 ): Promise<GameSession> {
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found. Start a new adventure.");
 
-  const char = session.character;
+  const char = characterFor(session, actorUserId);
   let result: ActionResult;
 
   switch (kind) {
@@ -272,11 +341,12 @@ export async function performAction(
       throw new Error(`Unknown action: ${kind}`);
   }
 
-  return narrateAction(session, result, opts.userText ?? result.label);
+  return narrateAction(session, result, opts.userText ?? result.label, actorUserId);
 }
 
 export async function startCombat(
   sessionId: string,
+  actorUserId: string | null,
   monsterName = "goblin",
 ): Promise<GameSession> {
   const session = sessions.get(sessionId);
@@ -288,17 +358,21 @@ export async function startCombat(
   session.combat = createCombat(stats.name, stats);
   const chip = `Combat begins — ${session.combat.monster.name} HP ${session.combat.monster.hp}/${session.combat.monster.maxHp} · AC ${session.combat.monster.ac}`;
   const narrative = `The ${session.combat.monster.name} emerges! ${stats.notes ?? ""}`.trim();
-  await narrateCombat(session, chip, narrative);
+  await narrateCombat(session, chip, narrative, actorUserId);
   return session;
 }
 
-export async function combatPlayerTurn(sessionId: string): Promise<GameSession> {
+export async function combatPlayerTurn(
+  sessionId: string,
+  actorUserId: string | null,
+): Promise<GameSession> {
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found. Start a new adventure.");
   if (!session.combat?.active) throw new Error("No combat is active.");
 
   const combat = session.combat;
-  const result = playerAttack(session.character, combat);
+  const actor = characterFor(session, actorUserId);
+  const result = playerAttack(actor, combat);
   combat.monster.hp = result.monsterHpAfter;
   combat.lastAction = "player";
 
@@ -311,14 +385,15 @@ export async function combatPlayerTurn(sessionId: string): Promise<GameSession> 
   } else {
     // Monster retaliates
     combat.round += 1;
-    const mResult = monsterAttack(session.character, combat);
-    session.character.hp = mResult.characterHpAfter;
+    const mResult = monsterAttack(actor, combat);
+    actor.hp = mResult.characterHpAfter;
+    setCharacter(session, actorUserId, actor);
     combat.lastAction = "monster";
-    const mChip = `${combat.monster.name} attacks: ${mResult.hit ? "HIT" : "MISS"} · ${mResult.attackRoll} vs AC ${session.character.ac} · damage ${mResult.damage} (${mResult.dmgBreakdown})`;
+    const mChip = `${combat.monster.name} attacks: ${mResult.hit ? "HIT" : "MISS"} · ${mResult.attackRoll} vs AC ${actor.ac} · damage ${mResult.damage} (${mResult.dmgBreakdown})`;
     narrative += ` ${mChip}`;
     // Persist combined chip as the UI chip for the whole exchange
     const combined = `${chip}\n${mChip}`;
-    const charCtx = characterBlock(session.character);
+    const charCtx = characterBlock(characterFor(session, actorUserId));
     const lore = await retrieveLore("combat", 2);
     const loreBlock = formatLoreContext(lore);
     let augmented = `${charCtx}\n\n${narrative}\n${combined}`;
@@ -333,7 +408,7 @@ export async function combatPlayerTurn(sessionId: string): Promise<GameSession> 
   }
 
   // Monster defeated — still narrate
-  const charCtx = characterBlock(session.character);
+  const charCtx = characterBlock(characterFor(session, actorUserId));
   let augmented = `${charCtx}\n\n${narrative}\n${chip}`;
   const lore = await retrieveLore("combat", 2);
   const loreBlock = formatLoreContext(lore);
@@ -357,6 +432,7 @@ export async function endCombat(sessionId: string): Promise<GameSession> {
 
 export async function sendPlayerMessage(
   sessionId: string,
+  actorUserId: string | null,
   userInput: string,
 ): Promise<GameSession> {
   const session = sessions.get(sessionId);
@@ -365,13 +441,20 @@ export async function sendPlayerMessage(
   const trimmed = userInput.trim();
   if (!trimmed) throw new Error("Empty message.");
 
-  session.uiMessages.push({ role: "user", content: trimmed });
+  // Resolve display name for the sender
+  let username: string | undefined;
+  if (actorUserId) {
+    const sender = await getUserById(actorUserId);
+    username = sender?.username;
+  }
+  session.uiMessages.push({ role: "user", content: trimmed, userId: actorUserId, username });
 
+  const actor = characterFor(session, actorUserId);
   const lower = trimmed.toLowerCase();
-  let augmented = `${characterBlock(session.character)}\n\n${trimmed}`;
+  let augmented = `${characterBlock(actor)}\n\n${trimmed}`;
 
   if (/\broll\b|\bcheck\b|\bd20\b/.test(lower)) {
-    const mod = abilityMod(session.character.stats.str);
+    const mod = abilityMod(actor.stats.str);
     augmented += `\n[Note: player asked for a roll/check — prefer the action buttons for real d20 mechanics. STR mod is ${mod >= 0 ? "+" : ""}${mod}.]`;
   }
 
@@ -403,6 +486,7 @@ export function publicSession(session: GameSession) {
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
     character: session.character,
+    characters: session.characters,
     messages: session.uiMessages,
     flags: session.flags ?? [],
     combat: session.combat

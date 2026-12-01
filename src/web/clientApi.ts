@@ -8,6 +8,7 @@ export type AbilityScores = {
 };
 
 export type Character = {
+  id?: string;
   name: string;
   race: string;
   charClass: string;
@@ -19,12 +20,18 @@ export type Character = {
   ac: number;
   attackBonus: number;
   damageDice: [number, number];
+  ownerId?: string | null;
+  creatorName?: string;
+  createdAt?: number;
+  bio?: string;
 };
 
 export type UiMessage = {
   role: "user" | "assistant";
   content: string;
   chip?: string;
+  userId?: string | null;
+  username?: string;
 };
 
 export type Difficulty = {
@@ -63,9 +70,13 @@ export type SessionPayload = {
   ownerId?: string | null;
   difficulty?: string;
   dmName?: string;
+  status?: "lobby" | "playing" | "ended";
+  players?: string[];
+  invited?: string[];
   createdAt?: number;
   updatedAt?: number;
   character: Character;
+  characters?: Record<string, Character>;
   messages: UiMessage[];
   model?: string;
   resumed?: boolean;
@@ -158,6 +169,14 @@ export function createCharacter(input: CharacterCreateInput) {
   });
 }
 
+export function listCharacters() {
+  return request<{ characters: Character[] }>("/api/characters");
+}
+
+export function loadCharacter(id: string) {
+  return request<{ character: Character }>(`/api/characters/${id}`);
+}
+
 export function listSessions() {
   return request<{ sessions: SessionSummary[]; currentId: string | null; user: User | null }>("/api/sessions");
 }
@@ -167,6 +186,7 @@ export function startSession(opts: {
   name?: string;
   resume?: string;
   character?: CharacterCreateInput;
+  characterId?: string;
   status?: "lobby" | "playing";
 }) {
   return request<SessionPayload>("/api/session/start", {
@@ -324,8 +344,11 @@ export function beginLobby(id: string) {
   return request<SessionPayload>(`/api/session/${id}/begin`, { method: "POST" });
 }
 
-export function joinLobby(id: string) {
-  return request<SessionPayload>(`/api/session/${id}/join`, { method: "POST" });
+export function joinLobby(id: string, characterId?: string, character?: CharacterCreateInput) {
+  return request<SessionPayload>(`/api/session/${id}/join`, {
+    method: "POST",
+    body: JSON.stringify(characterId ? { characterId } : character ? { character } : {}),
+  });
 }
 
 export function inviteToLobby(id: string, username: string) {

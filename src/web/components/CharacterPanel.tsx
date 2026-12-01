@@ -17,6 +17,13 @@ export function CharacterPanel({ character, combat }: { character: Character; co
       <p className="muted">
         {character.race} {character.charClass}
       </p>
+      {character.creatorName && (
+        <p className="muted small creator-line">
+          Created by {character.creatorName}
+          {character.createdAt ? ` · ${new Date(character.createdAt).toLocaleDateString()}` : ""}
+        </p>
+      )}
+      {character.bio && <p className="muted small">{character.bio}</p>}
       <div className="hp-bar" aria-label={`HP ${character.hp} of ${character.maxHp}`}>
         <div className="hp-fill" style={{ width: `${hpPct}%` }} />
         <span className="hp-text">

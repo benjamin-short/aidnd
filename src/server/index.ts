@@ -4,9 +4,14 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { config } from "./config.js";
 import { getOrCreateHero, createCharacter } from "./character.js";
+import {
+  listRoster,
+  loadRosterCharacter,
+  saveCharacterToRoster,
+} from "./characterStore.js";
 import { listSessions, loadCurrentSession, loadSession, deleteSession } from "./persistence.js";
 import {
-  getSession,
+  loadOrRemember,
   publicSession,
   performAction,
   sendPlayerMessage,
@@ -45,6 +50,13 @@ app.use(
     ],
   }),
 );
+
+
+function isPlayer(session: { ownerId: string | null; players: string[] }, userId: string | null | undefined): boolean {
+  if (!userId) return !session.ownerId; // unowned session: anyone can act
+  if (session.ownerId === userId) return true;
+  return session.players.includes(userId);
+}
 
 function bearerToken(c: { req: { header: (n: string) => string | undefined } }): string | undefined {
   const auth = c.req.header("authorization");
@@ -136,7 +148,15 @@ app.get("/api/character", async (c) => {
   return c.json({ character });
 });
 
+app.get("/api/characters", async (c) => {
+  const user = await optionalUser(c);
+  if (!user) return c.json({ error: "Sign in to view your roster" }, 401);
+  const roster = await listRoster(user.id);
+  return c.json({ characters: roster });
+});
+
 app.post("/api/character/create", async (c) => {
+  const user = await optionalUser(c);
   const body = await c.req.json().catch(() => ({}));
   try {
     const character = createCharacter({
@@ -145,10 +165,23 @@ app.post("/api/character/create", async (c) => {
       charClass: typeof body?.class === "string" ? body.class : typeof body?.charClass === "string" ? body.charClass : undefined,
       stats: body?.stats ?? undefined,
     });
+    // Save to the user's roster — the character travels with them
+    if (user) {
+      const saved = await saveCharacterToRoster(user.id, character, user.username);
+      return c.json({ character: saved });
+    }
     return c.json({ character });
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
   }
+});
+
+app.get("/api/characters/:id", async (c) => {
+  const user = await optionalUser(c);
+  if (!user) return c.json({ error: "Sign in to view your roster" }, 401);
+  const character = await loadRosterCharacter(user.id, c.req.param("id"));
+  if (!character) return c.json({ error: "Character not found" }, 404);
+  return c.json({ character });
 });
 
 // --- presence ---
@@ -230,7 +263,15 @@ app.post("/api/session/start", async (c) => {
     }
 
     let character;
-    if (body?.character) {
+    let characterId: string | undefined;
+    if (typeof body?.characterId === "string" && body.characterId) {
+      const cid = body.characterId;
+      characterId = cid;
+      // Load the owner's roster character — it travels with the player
+      if (user) {
+        character = await loadRosterCharacter(user.id, cid) ?? undefined;
+      }
+    } else if (body?.character) {
       character = createCharacter({
         name: String(body.character.name ?? "Wanderer"),
         race: body.character.race,
@@ -246,6 +287,7 @@ app.post("/api/session/start", async (c) => {
       name: typeof body?.name === "string" ? body.name : undefined,
       ownerId: user?.id ?? null,
       character,
+      characterId,
       status,
     });
     if (user) setPresenceSession(user.id, session.id);
@@ -258,7 +300,7 @@ app.post("/api/session/start", async (c) => {
 
 app.post("/api/session/:id/begin", async (c) => {
   const user = await optionalUser(c);
-  const session = getSession(c.req.param("id"));
+  const session = await loadOrRemember(c.req.param("id"));
   if (!session) return c.json({ error: "Session not found" }, 404);
   if (session.ownerId && session.ownerId !== user?.id) return c.json({ error: "Not your save" }, 403);
   try {
@@ -273,11 +315,25 @@ app.post("/api/session/:id/begin", async (c) => {
 app.post("/api/session/:id/join", async (c) => {
   const user = await optionalUser(c);
   if (!user) return c.json({ error: "Sign in to join a lobby" }, 401);
-  const session = getSession(c.req.param("id"));
+  const session = await loadOrRemember(c.req.param("id"));
   if (!session) return c.json({ error: "Session not found" }, 404);
   if (session.status === "ended") return c.json({ error: "Lobby has ended" }, 400);
+  const body = await c.req.json().catch(() => ({}));
   try {
-    const joined = await joinLobby(session.id, user.id);
+    const character = typeof body?.character === "object" && body.character !== null
+      ? createCharacter({
+          name: String(body.character.name ?? "Wanderer"),
+          race: body.character.race,
+          charClass: body.character.class ?? body.character.charClass,
+          stats: body.character.stats,
+        })
+      : undefined;
+    const joined = await joinLobby(
+      session.id,
+      user.id,
+      character,
+      typeof body?.characterId === "string" ? body.characterId : undefined,
+    );
     setPresenceSession(user.id, joined.id);
     return c.json({ ...publicSession(joined), model: config.omlx.model });
   } catch (err) {
@@ -288,7 +344,7 @@ app.post("/api/session/:id/join", async (c) => {
 app.post("/api/session/:id/invite", async (c) => {
   const user = await optionalUser(c);
   if (!user) return c.json({ error: "Sign in to invite" }, 401);
-  const session = getSession(c.req.param("id"));
+  const session = await loadOrRemember(c.req.param("id"));
   if (!session) return c.json({ error: "Session not found" }, 404);
   if (session.ownerId && session.ownerId !== user.id) return c.json({ error: "Not your save" }, 403);
   const body = await c.req.json().catch(() => ({}));
@@ -307,7 +363,7 @@ app.post("/api/session/:id/invite", async (c) => {
 
 app.post("/api/session/:id/end", async (c) => {
   const user = await optionalUser(c);
-  const session = getSession(c.req.param("id"));
+  const session = await loadOrRemember(c.req.param("id"));
   if (!session) return c.json({ error: "Session not found" }, 404);
   if (session.ownerId && session.ownerId !== user?.id) return c.json({ error: "Not your save" }, 403);
   try {
@@ -331,24 +387,24 @@ app.get("/api/session/current", async (c) => {
 
 app.get("/api/session/:id", async (c) => {
   const user = await optionalUser(c);
-  const session = getSession(c.req.param("id"));
+  const session = await loadOrRemember(c.req.param("id"));
   if (!session) return c.json({ error: "Session not found" }, 404);
-  if (session.ownerId && session.ownerId !== user?.id) {
-    return c.json({ error: "Not your save" }, 403);
+  if (!isPlayer(session, user?.id ?? null)) {
+    return c.json({ error: "Not a player in this session" }, 403);
   }
   return c.json({ ...publicSession(session), model: config.omlx.model });
 });
 
 app.post("/api/session/:id/message", async (c) => {
   const user = await optionalUser(c);
-  const existing = getSession(c.req.param("id"));
-  if (existing && existing.ownerId && existing.ownerId !== user?.id) {
-    return c.json({ error: "Not your save" }, 403);
+  const existing = await loadOrRemember(c.req.param("id"));
+  if (existing && !isPlayer(existing, user?.id ?? null)) {
+    return c.json({ error: "Not a player in this session" }, 403);
   }
   const body = await c.req.json().catch(() => ({}));
   const content = typeof body?.content === "string" ? body.content : "";
   try {
-    const session = await sendPlayerMessage(c.req.param("id"), content);
+    const session = await sendPlayerMessage(c.req.param("id"), user?.id ?? null, content);
     return c.json({ ...publicSession(session), model: config.omlx.model });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -359,9 +415,9 @@ app.post("/api/session/:id/message", async (c) => {
 
 app.post("/api/session/:id/action", async (c) => {
   const user = await optionalUser(c);
-  const existing = getSession(c.req.param("id"));
-  if (existing && existing.ownerId && existing.ownerId !== user?.id) {
-    return c.json({ error: "Not your save" }, 403);
+  const existing = await loadOrRemember(c.req.param("id"));
+  if (existing && !isPlayer(existing, user?.id ?? null)) {
+    return c.json({ error: "Not a player in this session" }, 403);
   }
   const body = await c.req.json().catch(() => ({}));
   const kind = String(body?.kind ?? "");
@@ -369,7 +425,7 @@ app.post("/api/session/:id/action", async (c) => {
     return c.json({ error: "kind must be attack|check|damage|heal" }, 400);
   }
   try {
-    const session = await performAction(c.req.param("id"), kind as "attack" | "check" | "damage" | "heal", {
+    const session = await performAction(c.req.param("id"), user?.id ?? null, kind as "attack" | "check" | "damage" | "heal", {
       skill: typeof body?.skill === "string" ? body.skill : undefined,
       dc: body?.dc != null ? Number(body.dc) : undefined,
       amount: body?.amount != null ? Number(body.amount) : undefined,
@@ -386,13 +442,13 @@ app.post("/api/session/:id/action", async (c) => {
 // --- combat ---
 app.post("/api/session/:id/combat/start", async (c) => {
   const user = await optionalUser(c);
-  const existing = getSession(c.req.param("id"));
-  if (existing && existing.ownerId && existing.ownerId !== user?.id) {
-    return c.json({ error: "Not your save" }, 403);
+  const existing = await loadOrRemember(c.req.param("id"));
+  if (existing && !isPlayer(existing, user?.id ?? null)) {
+    return c.json({ error: "Not a player in this session" }, 403);
   }
   const body = await c.req.json().catch(() => ({}));
   try {
-    const session = await startCombat(c.req.param("id"), typeof body?.monster === "string" ? body.monster : "goblin");
+    const session = await startCombat(c.req.param("id"), user?.id ?? null, typeof body?.monster === "string" ? body.monster : "goblin");
     return c.json({ ...publicSession(session), model: config.omlx.model });
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
@@ -401,12 +457,12 @@ app.post("/api/session/:id/combat/start", async (c) => {
 
 app.post("/api/session/:id/combat/turn", async (c) => {
   const user = await optionalUser(c);
-  const existing = getSession(c.req.param("id"));
-  if (existing && existing.ownerId && existing.ownerId !== user?.id) {
-    return c.json({ error: "Not your save" }, 403);
+  const existing = await loadOrRemember(c.req.param("id"));
+  if (existing && !isPlayer(existing, user?.id ?? null)) {
+    return c.json({ error: "Not a player in this session" }, 403);
   }
   try {
-    const session = await combatPlayerTurn(c.req.param("id"));
+    const session = await combatPlayerTurn(c.req.param("id"), user?.id ?? null);
     return c.json({ ...publicSession(session), model: config.omlx.model });
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
@@ -415,9 +471,9 @@ app.post("/api/session/:id/combat/turn", async (c) => {
 
 app.post("/api/session/:id/combat/end", async (c) => {
   const user = await optionalUser(c);
-  const existing = getSession(c.req.param("id"));
-  if (existing && existing.ownerId && existing.ownerId !== user?.id) {
-    return c.json({ error: "Not your save" }, 403);
+  const existing = await loadOrRemember(c.req.param("id"));
+  if (existing && !isPlayer(existing, user?.id ?? null)) {
+    return c.json({ error: "Not a player in this session" }, 403);
   }
   try {
     const session = await endCombat(c.req.param("id"));
@@ -430,7 +486,7 @@ app.post("/api/session/:id/combat/end", async (c) => {
 // --- named saves ---
 app.post("/api/session/:id/rename", async (c) => {
   const user = await optionalUser(c);
-  const existing = getSession(c.req.param("id"));
+  const existing = await loadOrRemember(c.req.param("id"));
   if (!existing) return c.json({ error: "Session not found" }, 404);
   if (existing.ownerId && existing.ownerId !== user?.id) return c.json({ error: "Not your save" }, 403);
   const body = await c.req.json().catch(() => ({}));
@@ -445,7 +501,7 @@ app.post("/api/session/:id/rename", async (c) => {
 
 app.delete("/api/session/:id", async (c) => {
   const user = await optionalUser(c);
-  const session = getSession(c.req.param("id"));
+  const session = await loadOrRemember(c.req.param("id"));
   if (session && session.ownerId && session.ownerId !== user?.id) {
     return c.json({ error: "Not your save" }, 403);
   }

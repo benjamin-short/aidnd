@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { Character, CombatState, UiMessage } from "../clientApi";
+
 import { CharacterPanel } from "./CharacterPanel";
 import { Messages } from "./Messages";
 
@@ -10,6 +11,7 @@ export function GameScreen({
   busy,
   dmName,
   error,
+  currentUserId,
   onSend,
   onAction,
   onCombatStart,
@@ -23,6 +25,7 @@ export function GameScreen({
   busy: boolean;
   dmName: string;
   error: string | null;
+  currentUserId?: string | null;
   onSend: (content: string) => void;
   onAction: (kind: "attack" | "check" | "damage" | "heal", opts?: { skill?: string; dc?: number; amount?: number }) => void;
   onCombatStart: () => void;
@@ -82,7 +85,7 @@ export function GameScreen({
             Lobby
           </button>
         </div>
-        <Messages messages={messages} busy={busy} />
+        <Messages messages={messages} busy={busy} currentUserId={currentUserId} />
         <form className="composer" onSubmit={submit}>
           <input
             value={input}

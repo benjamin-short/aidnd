@@ -12,6 +12,7 @@ export type AbilityScores = {
 };
 
 export type Character = {
+  id?: string;
   name: string;
   race: string;
   charClass: string;
@@ -24,6 +25,11 @@ export type Character = {
   attackBonus: number;
   /** [numDice, sides] e.g. [1, 8] for 1d8 */
   damageDice: [number, number];
+  /** Creator profile — who made this character */
+  ownerId?: string | null;
+  creatorName?: string;
+  createdAt?: number;
+  bio?: string;
 };
 
 export type CharacterInput = Partial<Character> & {
@@ -46,6 +52,7 @@ const defaultStats = (): AbilityScores => ({
 export function buildCharacter(input: CharacterInput = {}): Character {
   const hp = input.hp ?? 10;
   return {
+    id: input.id,
     name: input.name ?? "Unnamed",
     race: input.race ?? "Human",
     charClass: input.charClass ?? input.char_class ?? input.class ?? "Fighter",
@@ -57,6 +64,10 @@ export function buildCharacter(input: CharacterInput = {}): Character {
     ac: input.ac ?? 10,
     attackBonus: input.attackBonus ?? input.attack_bonus ?? 0,
     damageDice: input.damageDice ?? input.damage_dice ?? [1, 6],
+    ownerId: input.ownerId ?? null,
+    creatorName: input.creatorName,
+    createdAt: input.createdAt,
+    bio: input.bio,
   };
 }
 

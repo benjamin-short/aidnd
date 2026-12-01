@@ -47,6 +47,10 @@ export function publicUser(user: User) {
   return { id: user.id, username: user.username, createdAt: user.createdAt };
 }
 
+export async function getUserById(id: string): Promise<User | null> {
+  return await readUserFile(id);
+}
+
 export async function findUserByUsername(username: string): Promise<User | null> {
   const dir = await ensureUsersDir();
   const entries = await fs.readdir(dir);

@@ -1,25 +1,25 @@
 {
-  "name": "Jimmy 2 Shoes",
+  "name": "Alice Knight",
   "race": "Human",
-  "charClass": "Rogue",
+  "charClass": "Fighter",
   "stats": {
-    "str": 8,
-    "dex": 13,
-    "con": 12,
-    "int": 16,
-    "wis": 13,
-    "cha": 15
+    "str": 13,
+    "dex": 16,
+    "con": 16,
+    "int": 10,
+    "wis": 7,
+    "cha": 10
   },
   "skills": {},
   "inventory": [
     "traveler's pack"
   ],
-  "hp": 11,
-  "maxHp": 11,
-  "ac": 13,
-  "attackBonus": 2,
+  "hp": 18,
+  "maxHp": 18,
+  "ac": 14,
+  "attackBonus": 4,
   "damageDice": [
     1,
-    6
+    8
   ]
 }
