@@ -1,0 +1,8 @@
+{
+  "id": "dock-worker",
+  "name": "Dock Worker (placeholder)",
+  "type": "npc",
+  "location": "docks",
+  "description": "PLACEHOLDER — replace with the real dock worker from your map.",
+  "notes": "Placeholder NPC."
+}

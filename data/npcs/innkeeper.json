@@ -1,0 +1,8 @@
+{
+  "id": "innkeeper",
+  "name": "Innkeeper (placeholder)",
+  "type": "npc",
+  "location": "twisted-tea-kettle",
+  "description": "PLACEHOLDER — replace with the real innkeeper from your map.",
+  "notes": "Placeholder NPC. Do not treat any details as established lore."
+}

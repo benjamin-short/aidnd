@@ -17,6 +17,7 @@ import {
   remember,
 } from "./sessions.js";
 import { DIFFICULTIES, getDifficulty } from "./difficulty.js";
+import { loadWorld, hubLocation } from "./world.js";
 import {
   authenticateTokenAsync,
   loginUser,
@@ -103,6 +104,24 @@ app.post("/api/auth/logout", (c) => {
   const token = bearerToken(c);
   if (token) logoutToken(token);
   return c.json({ ok: true });
+});
+
+// --- world / maps ---
+app.get("/api/world", async (c) => {
+  const world = await loadWorld();
+  return c.json(world);
+});
+
+app.get("/api/world/:mapId", async (c) => {
+  const world = await loadWorld();
+  const map = world.maps.find((m) => m.id === c.req.param("mapId"));
+  if (!map) return c.json({ error: "Map not found" }, 404);
+  return c.json({
+    map,
+    hub: hubLocation(map),
+    npcs: world.npcs.filter((n) => n.location === map.hub || map.locations.some((l) => l.id === n.location)),
+    items: world.items.filter((i) => map.locations.some((l) => l.id === i.location)),
+  });
 });
 
 // --- character ---

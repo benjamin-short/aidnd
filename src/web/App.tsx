@@ -29,6 +29,7 @@ import { LoginPanel } from "./components/LoginPanel";
 import { CharacterCreate } from "./components/CharacterCreate";
 import { Lobby } from "./components/Lobby";
 import { GameScreen } from "./components/GameScreen";
+import { MapScreen } from "./components/MapScreen";
 
 type Screen = "lobby" | "game";
 
@@ -49,6 +50,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showAuth, setShowAuth] = useState(false);
+  const [showMap, setShowMap] = useState(false);
 
   async function refreshSessions() {
     try {
@@ -257,10 +259,15 @@ export function App() {
               {health.hasApiKey ? "oMLX key set" : "missing OMLX_API_KEY"} · {health.model}
             </span>
           )}
+          <button type="button" className="ghost small-btn" onClick={() => setShowMap((v) => !v)}>
+            {showMap ? "Back to game" : "Map"}
+          </button>
         </div>
       </header>
 
-      {screen === "lobby" ? (
+      {showMap ? (
+        <MapScreen onClose={() => setShowMap(false)} />
+      ) : screen === "lobby" ? (
         <>
           <div className="lobby-grid">
             <div className="lobby-left">

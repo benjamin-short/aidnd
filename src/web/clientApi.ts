@@ -227,3 +227,57 @@ export function combatTurn(sessionId: string) {
 export function endCombat(sessionId: string) {
   return request<SessionPayload>(`/api/session/${sessionId}/combat/end`, { method: "POST" });
 }
+
+export type WorldLocation = {
+  id: string;
+  name: string;
+  type: string;
+  hub?: boolean;
+  x: number;
+  y: number;
+  description: string;
+  notes?: string;
+  links: string[];
+};
+
+export type WorldMap = {
+  id: string;
+  name: string;
+  type: string;
+  description: string;
+  hub: string | null;
+  locations: WorldLocation[];
+};
+
+export type WorldNpc = {
+  id: string;
+  name: string;
+  type: string;
+  location: string;
+  description: string;
+  notes?: string;
+};
+
+export type WorldItem = {
+  id: string;
+  name: string;
+  type: string;
+  location: string;
+  description: string;
+  notes?: string;
+};
+
+export type WorldData = {
+  maps: WorldMap[];
+  npcs: WorldNpc[];
+  items: WorldItem[];
+  rules: { name: string; content: string }[];
+};
+
+export function getWorld() {
+  return request<WorldData>("/api/world");
+}
+
+export function getMap(mapId: string) {
+  return request<{ map: WorldMap; hub: WorldLocation | null; npcs: WorldNpc[]; items: WorldItem[] }>(`/api/world/${mapId}`);
+}

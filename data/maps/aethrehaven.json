@@ -1,0 +1,40 @@
+{
+  "id": "aethrehaven",
+  "name": "Aetherhaven",
+  "type": "city",
+  "description": "Placeholder city map — the real city content is yours to add. This file is the source of truth for locations, connections, and the hub. Do not treat placeholder names or notes as established lore.",
+  "hub": "twisted-tea-kettle",
+  "locations": [
+    {
+      "id": "twisted-tea-kettle",
+      "name": "The Twisted Tea Kettle",
+      "type": "tavern",
+      "hub": true,
+      "x": 0.5,
+      "y": 0.5,
+      "description": "Hub. Crooked tavern. Placeholder description — add the real one from your map.",
+      "notes": "Hub location. Placeholder: mark any NPC, item, or lore added here as established only once you confirm it.",
+      "links": ["market-square", "docks"]
+    },
+    {
+      "id": "market-square",
+      "name": "Market Square (placeholder)",
+      "type": "plaza",
+      "x": 0.72,
+      "y": 0.35,
+      "description": "PLACEHOLDER — replace with the real Market Square from your drawn map.",
+      "notes": "Placeholder.",
+      "links": ["twisted-tea-kettle"]
+    },
+    {
+      "id": "docks",
+      "name": "Docks (placeholder)",
+      "type": "port",
+      "x": 0.28,
+      "y": 0.7,
+      "description": "PLACEHOLDER — replace with the real Docks from your drawn map.",
+      "notes": "Placeholder.",
+      "links": ["twisted-tea-kettle"]
+    }
+  ]
+}
