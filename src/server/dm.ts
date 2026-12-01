@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 import { assertOmlxConfigured, config } from "./config.js";
 import { getDifficulty, type DifficultyId } from "./difficulty.js";
+import { getDifficultyForAdventure, type AdventureId } from "./adventures.js";
 
 export type ChatMessage = {
   role: "system" | "user" | "assistant";
@@ -22,14 +23,18 @@ export function getClient(): OpenAI {
   return client;
 }
 
-export function systemPromptFor(difficultyId: DifficultyId = "neutral"): string {
+export function systemPromptFor(difficultyId: DifficultyId = "neutral", adventureId: AdventureId = "murder"): string {
+  // Adventure-specific prompts take precedence; fall back to the generic one
+  const adventure = getDifficultyForAdventure(adventureId, difficultyId);
+  if (adventure) return adventure.systemPrompt;
   return getDifficulty(difficultyId).systemPrompt;
 }
 
 export function createMessageHistory(
   difficultyId: DifficultyId = "neutral",
+  adventureId: AdventureId = "murder",
 ): ChatMessage[] {
-  return [{ role: "system", content: systemPromptFor(difficultyId) }];
+  return [{ role: "system", content: systemPromptFor(difficultyId, adventureId) }];
 }
 
 export async function sampleReply(

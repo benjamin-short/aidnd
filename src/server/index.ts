@@ -34,9 +34,11 @@ import {
 } from "./sessions.js";
 import { listMysteries, formatMysteryForPlayer, loadMystery } from "./mystery.js";
 import { heartbeat, getOnline, setSession as setPresenceSession } from "./presence.js";
+import { setSpritePosition, getSpritePositions } from "./spritePresence.js";
 import { findUserByUsername } from "./auth.js";
-import { DIFFICULTIES, getDifficulty } from "./difficulty.js";
+import { getAdventure, ADVENTURES } from "./adventures.js";
 import { loadWorld, hubLocation } from "./world.js";
+import { getDifficultyForAdventure } from "./adventures.js";
 import {
   authenticateTokenAsync,
   loginUser,
@@ -87,17 +89,39 @@ app.get("/api/health", (c) =>
   }),
 );
 
-app.get("/api/difficulties", (c) =>
+app.get("/api/adventures", (c) =>
   c.json({
-    difficulties: DIFFICULTIES.map((d) => ({
+    adventures: ADVENTURES.map((a) => ({
+      id: a.id,
+      title: a.title,
+      tagline: a.tagline,
+      world: a.world,
+      scene: a.scene,
+      theme: a.theme,
+      difficulties: a.difficulties.map((d) => ({
+        id: d.id,
+        dmName: d.dmName,
+        label: d.label,
+        tagline: d.tagline,
+        level: d.level,
+      })),
+    })),
+  }),
+);
+
+app.get("/api/difficulties", (c) => {
+  const adventureId = c.req.query("adventure") ?? "murder";
+  const adventure = getAdventure(adventureId);
+  return c.json({
+    difficulties: adventure.difficulties.map((d) => ({
       id: d.id,
       dmName: d.dmName,
       label: d.label,
       tagline: d.tagline,
       level: d.level,
     })),
-  }),
-);
+  });
+});
 
 // --- auth ---
 app.post("/api/auth/register", async (c) => {
@@ -206,7 +230,7 @@ app.get("/api/session/:id/export", async (c) => {
     `# ${session.name} — Case Export`,
     "",
     `Scene: ${session.scene ?? "unknown"}`,
-    `Difficulty: ${session.difficulty}`,
+    `Adventure: ${session.adventure} · Difficulty: ${session.difficulty}`,
     "",
     "## Characters",
     ...Object.values(session.characters).map((ch) => `- ${ch.name} (${ch.race} ${ch.charClass}) — HP ${ch.hp}/${ch.maxHp}, AC ${ch.ac}`),
@@ -294,7 +318,8 @@ app.get("/api/lobbies", async (c) => {
       id: session.id,
       name: session.name,
       difficulty: session.difficulty,
-      dmName: getDifficulty(session.difficulty).dmName,
+      adventure: session.adventure,
+      dmName: getDifficultyForAdventure(session.adventure, session.difficulty).dmName,
       ownerId: session.ownerId,
       players: session.players,
       invited: session.invited,
@@ -325,6 +350,30 @@ app.get("/api/mysteries/:id", async (c) => {
     knownClues: known,
     playerView: formatMysteryForPlayer(mystery, known),
   });
+});
+
+// --- sprite presence ---
+app.post("/api/session/:id/sprite", async (c) => {
+  const user = await optionalUser(c);
+  if (!user) return c.json({ error: "Sign in" }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  const x = Number(body?.x);
+  const y = Number(body?.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) {
+    return c.json({ error: "x and y required" }, 400);
+  }
+  setSpritePosition(c.req.param("id"), user.id, x, y);
+  return c.json({ ok: true });
+});
+
+app.get("/api/session/:id/sprite", async (c) => {
+  const user = await optionalUser(c);
+  const session = await loadOrRemember(c.req.param("id"));
+  if (!session) return c.json({ error: "Session not found" }, 404);
+  if (!isPlayer(session, user?.id ?? null)) {
+    return c.json({ error: "Not a player in this session" }, 403);
+  }
+  return c.json({ sprites: getSpritePositions(session.id) });
 });
 
 // --- sessions ---
@@ -373,9 +422,11 @@ app.post("/api/session/start", async (c) => {
     }
 
     const difficulty = typeof body?.difficulty === "string" ? body.difficulty : "neutral";
+    const adventure = typeof body?.adventure === "string" ? body.adventure : "murder";
     const status = body?.status === "lobby" ? "lobby" : "playing";
     const session = await startSession({
-      difficulty: getDifficulty(difficulty).id,
+      difficulty: difficulty as "friendly" | "neutral" | "hostile",
+      adventure: adventure as "murder" | "fog" | "power",
       name: typeof body?.name === "string" ? body.name : undefined,
       ownerId: user?.id ?? null,
       character,

@@ -1,8 +1,11 @@
 import { useState } from "react";
-import type { Character, Difficulty, SessionSummary, User } from "../clientApi";
+import type { Adventure, Character, Difficulty, SessionSummary, User } from "../clientApi";
 
 export function Lobby({
   user,
+  adventures,
+  selectedAdventureId,
+  onSelectAdventure,
   difficulties,
   sessions,
   currentId,
@@ -17,6 +20,9 @@ export function Lobby({
   error,
 }: {
   user: User | null;
+  adventures: Adventure[];
+  selectedAdventureId: string;
+  onSelectAdventure: (adventure: Adventure) => void;
   difficulties: Difficulty[];
   sessions: SessionSummary[];
   currentId: string | null;
@@ -57,8 +63,27 @@ export function Lobby({
       <section className="panel lobby-start">
         <h2>New adventure</h2>
         <p className="muted small">
-          Choose a DM — their name, tone, and how mean they are.
+          Choose an adventure, then a DM — their name, tone, and how mean they are.
         </p>
+
+        <div className="adventure-grid" role="radiogroup" aria-label="Adventure">
+          {adventures.map((a) => (
+            <button
+              key={a.id}
+              type="button"
+              role="radio"
+              aria-checked={selectedAdventureId === a.id}
+              className={`adventure-card ${selectedAdventureId === a.id ? "selected" : ""}`}
+              onClick={() => onSelectAdventure(a)}
+            >
+              <span className="adventure-icon" aria-hidden="true">{a.theme.icon}</span>
+              <span className="adventure-title">{a.title}</span>
+              <span className="adventure-tagline">{a.tagline}</span>
+              <span className="adventure-atmosphere">{a.theme.atmosphere}</span>
+            </button>
+          ))}
+        </div>
+
 
         <div className="difficulty-grid" role="radiogroup" aria-label="Difficulty">
           {difficulties.map((d) => (

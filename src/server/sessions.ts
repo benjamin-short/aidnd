@@ -20,7 +20,8 @@ import {
   type ActionResult,
 } from "./tools.js";
 import { abilityMod } from "./tools.js";
-import { getDifficulty, type DifficultyId } from "./difficulty.js";
+import type { DifficultyId } from "./difficulty.js";
+import { getAdventure, getDifficultyForAdventure, type AdventureId } from "./adventures.js";
 import {
   createCombat,
   monsterAttack,
@@ -169,6 +170,7 @@ function generateShareCode(): string {
 
 export async function startSession(opts: {
   difficulty?: DifficultyId;
+  adventure?: AdventureId;
   name?: string;
   ownerId?: string | null;
   character?: Character;
@@ -183,6 +185,8 @@ export async function startSession(opts: {
   }
 
   const difficulty = opts.difficulty ?? "neutral";
+  const adventure = opts.adventure ?? "murder";
+  const adventureDef = getAdventure(adventure);
   const ownerId = opts.ownerId ?? null;
   // Characters travel with the player: load from the owner's roster by id
   let character = opts.character;
@@ -192,10 +196,12 @@ export async function startSession(opts: {
   character = character ?? (await getOrCreateHero());
   const lore = await retrieveLore("story premise opening scene Marsa Vanily", 4);
   const loreBlock = formatLoreContext(lore);
+  const themeScene = adventureDef.scene;
+  const adventureLore = adventureDef.lore;
 
   const openingPrompt = loreBlock
-    ? `${characterBlock(character, "twisted-tea-kettle")}\n\nBegin the adventure with this premise and lore:\n${loreBlock}`
-    : `${characterBlock(character, "twisted-tea-kettle")}\n\nBegin the adventure by describing the starting scene. Use the world of Odea and the Twisted Tea Kettle.`;
+    ? `${characterBlock(character, themeScene)}\n\nBegin the adventure with this premise and lore:\n${loreBlock}\n\n${adventureLore}`
+    : `${characterBlock(character, themeScene)}\n\nBegin the adventure by describing the starting scene. Use the world of ${adventureDef.world}.\n\n${adventureLore}`;
 
   const isLobby = opts.status === "lobby";
 
@@ -203,10 +209,10 @@ export async function startSession(opts: {
   let uiMessages: GameSession["uiMessages"];
   if (isLobby) {
     // No oMLX call yet — session waits in the lobby for players
-    messages = createMessageHistory(difficulty);
+    messages = createMessageHistory(difficulty, adventure);
     uiMessages = [];
   } else {
-    const history = createMessageHistory(difficulty);
+    const history = createMessageHistory(difficulty, adventure);
     const { reply, messages: m } = await generateResponse(history, openingPrompt);
     messages = m;
     uiMessages = [{ role: "assistant", content: reply }];
@@ -218,10 +224,11 @@ export async function startSession(opts: {
     name: opts.name?.trim() || `${character.name}'s Adventure`,
     ownerId,
     difficulty,
+    adventure,
     status: isLobby ? "lobby" : "playing",
     players: ownerId ? [ownerId] : [],
     invited: [],
-    scene: "twisted-tea-kettle",
+    scene: themeScene,
     shareCode: generateShareCode(),
     diceHistory: [],
     characters: { [ownerKey]: character },
@@ -246,9 +253,10 @@ export async function beginSession(sessionId: string): Promise<GameSession> {
   const lore = await retrieveLore("story premise opening scene Marsa Vanily", 4);
   const loreBlock = formatLoreContext(lore);
   const mysteryBlock = await mysteryContext(session);
+  const adventureLore = getAdventure(session.adventure).lore;
   const openingPrompt = loreBlock
-    ? `${characterBlock(characterFor(session, session.ownerId), session.scene)}\n\nBegin the adventure with this premise and lore:\n${loreBlock}\n\n${mysteryBlock}`
-    : `${characterBlock(characterFor(session, session.ownerId), session.scene)}\n\nBegin the adventure by describing the starting scene. Use the world of Odea and the Twisted Tea Kettle.\n\n${mysteryBlock}`;
+    ? `${characterBlock(characterFor(session, session.ownerId), session.scene)}\n\nBegin the adventure with this premise and lore:\n${loreBlock}\n\n${adventureLore}\n\n${mysteryBlock}`
+    : `${characterBlock(characterFor(session, session.ownerId), session.scene)}\n\nBegin the adventure by describing the starting scene. Use the world of ${getAdventure(session.adventure).world}.\n\n${adventureLore}\n\n${mysteryBlock}`;
 
   const { reply, messages } = await generateResponse(session.llmMessages, openingPrompt);
   session.llmMessages = messages;
@@ -700,10 +708,11 @@ export function publicSession(session: GameSession) {
     name: session.name,
     ownerId: session.ownerId,
     difficulty: session.difficulty,
+    adventure: session.adventure,
     status: session.status,
     players: session.players,
     invited: session.invited,
-    dmName: getDifficulty(session.difficulty).dmName,
+    dmName: getDifficultyForAdventure(session.adventure, session.difficulty).dmName,
     createdAt: session.createdAt,
     updatedAt: session.updatedAt,
     character: session.character,

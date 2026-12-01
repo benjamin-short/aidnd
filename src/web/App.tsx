@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  type Adventure,
   type Character,
   type CharacterCreateInput,
   type Difficulty,
@@ -8,6 +9,7 @@ import {
   type User,
   type SessionSummary,
   getDifficulties,
+  getAdventures,
   getHealth,
   login,
   logout,
@@ -44,12 +46,16 @@ import { GameScreen } from "./components/GameScreen";
 import { MapScreen } from "./components/MapScreen";
 import { toggleAmbient, isAmbientRunning } from "./ambient";
 import { LobbyList } from "./components/LobbyList";
+import { SpriteScene } from "./components/SpriteScene";
+import { postSpritePosition, getSprites, getPresence, type SpriteEntry } from "./clientApi";
 
 type Screen = "lobby" | "game";
 
 export function App() {
   const [health, setHealth] = useState<{ model: string; hasApiKey: boolean } | null>(null);
   const [user, setUser] = useState<User | null>(null);
+  const [adventures, setAdventures] = useState<Adventure[]>([]);
+  const [selectedAdventure, setSelectedAdventure] = useState<Adventure | null>(null);
   const [difficulties, setDifficulties] = useState<Difficulty[]>([]);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [currentId, setCurrentId] = useState<string | null>(null);
@@ -69,6 +75,9 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [showAuth, setShowAuth] = useState(false);
   const [showMap, setShowMap] = useState(false);
+  const [inTavern, setInTavern] = useState(false);
+  const [otherSprites, setOtherSprites] = useState<SpriteEntry[]>([]);
+  const [onlineUsers, setOnlineUsers] = useState<{ userId: string; username: string }[]>([]);
   const [ambientOn, setAmbientOn] = useState(isAmbientRunning());
   const abortRef = useRef<AbortController | null>(null);
   const [streaming, setStreaming] = useState(false);
@@ -85,6 +94,36 @@ export function App() {
   }
 
   useEffect(() => {
+    if (!inTavern || !sessionId) return;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const { sprites } = await getSprites(sessionId);
+        const { online } = await getPresence();
+        const session = await loadSession(sessionId).catch(() => null);
+        if (!cancelled) {
+          setOtherSprites(sprites);
+          setOnlineUsers(online.map((o) => ({ userId: o.userId, username: o.username })));
+          // Exit tavern when the adventure begins
+          if (session?.status === "playing") {
+            setInTavern(false);
+            applySession(session);
+          }
+        }
+      } catch {
+        // ignore — tavern is best-effort
+      }
+    };
+    poll();
+    const t = setInterval(poll, 1200);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inTavern, sessionId]);
+
+  useEffect(() => {
     if (!user) return;
     const tick = () => heartbeat(sessionId).catch(() => undefined);
     tick();
@@ -96,14 +135,35 @@ export function App() {
     getHealth()
       .then((h) => setHealth({ model: h.model, hasApiKey: h.hasApiKey }))
       .catch(() => setHealth(null));
-    getDifficulties()
-      .then((d) => setDifficulties(d.difficulties))
-      .catch(() => setDifficulties([]));
+    getAdventures()
+      .then((d) => {
+        setAdventures(d.adventures);
+        // Default to murder
+        const first = d.adventures[0];
+        setSelectedAdventure(first ?? null);
+        if (first) {
+          getDifficulties(first.id)
+            .then((dd) => setDifficulties(dd.difficulties))
+            .catch(() => setDifficulties([]));
+        }
+      })
+      .catch(() => setAdventures([]));
     me()
       .then(({ user }) => setUser(user))
       .catch(() => setUser(null));
     refreshSessions();
   }, []);
+
+  async function onSelectAdventure(adventure: Adventure) {
+    setSelectedAdventure(adventure);
+    setError(null);
+    try {
+      const d = await getDifficulties(adventure.id);
+      setDifficulties(d.difficulties);
+    } catch {
+      setDifficulties([]);
+    }
+  }
 
   async function refreshRoster() {
     try {
@@ -120,6 +180,8 @@ export function App() {
 
   function applySession(payload: SessionPayload) {
     setSessionId(payload.id);
+    const adventure = payload.adventure ? adventures.find((a) => a.id === payload.adventure) : undefined;
+    if (adventure) setSelectedAdventure(adventure);
     // Pick the current user's own sheet, not the owner's
     const me = user?.id ? payload.characters?.[user.id] : undefined;
     setCharacter(me ?? payload.character);
@@ -177,6 +239,7 @@ export function App() {
     try {
       const payload = await startSession({
         difficulty: diff,
+        adventure: selectedAdventure?.id,
         name: saveName || undefined,
         characterId: createdCharacter?.id,
         character: createdCharacter
@@ -211,6 +274,7 @@ export function App() {
     try {
       await startSession({
         difficulty: diff,
+        adventure: selectedAdventure?.id,
         name: saveName || undefined,
         status: "lobby",
         characterId: createdCharacter?.id,
@@ -254,6 +318,7 @@ export function App() {
           : undefined,
       );
       applySession(payload);
+      setInTavern(true);
       await refreshSessions();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
@@ -274,6 +339,7 @@ export function App() {
           : undefined,
       );
       applySession(payload);
+      setInTavern(true);
       await refreshSessions();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
@@ -506,8 +572,10 @@ export function App() {
     refreshSessions();
   }
 
+  const themeClass = selectedAdventure?.theme.className ?? "theme-murder";
+
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${themeClass}`}>
       <header className="topbar">
         <div>
           <p className="eyebrow">aidnd · Odea</p>
@@ -535,6 +603,33 @@ export function App() {
 
       {showMap ? (
         <MapScreen onClose={() => setShowMap(false)} />
+      ) : inTavern && sessionId ? (
+        <SpriteScene
+          myUserId={user?.id ?? ""}
+          myUsername={user?.username ?? "You"}
+          otherSprites={otherSprites
+            .filter((sp) => sp.userId !== (user?.id ?? ""))
+            .map((sp) => ({
+              userId: sp.userId,
+              x: sp.x,
+              y: sp.y,
+              username: onlineUsers.find((u) => u.userId === sp.userId)?.username ?? "Player",
+            }))}
+          onPositionChange={(x, y) => {
+            if (sessionId) postSpritePosition(sessionId, x, y);
+          }}
+          onInteract={(sprite) => {
+            setMessages((prev) => [
+              ...prev,
+              { role: "assistant", content: `${sprite.username} waves at you.` },
+            ]);
+          }}
+          onLeave={() => {
+            setInTavern(false);
+            // reload the session so any DM replies are visible
+            loadSession(sessionId).then(applySession).catch(() => undefined);
+          }}
+        />
       ) : screen === "lobby" ? (
         <>
           <div className="lobby-grid">
@@ -585,6 +680,9 @@ export function App() {
             />
             <Lobby
               user={user}
+              adventures={adventures}
+              selectedAdventureId={selectedAdventure?.id ?? "murder"}
+              onSelectAdventure={onSelectAdventure}
               difficulties={difficulties}
               sessions={sessions}
               currentId={currentId}

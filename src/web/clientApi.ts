@@ -1,3 +1,27 @@
+export type AdventureTheme = {
+  className: string;
+  icon: string;
+  atmosphere: string;
+};
+
+export type AdventureDifficulty = {
+  id: "friendly" | "neutral" | "hostile";
+  dmName: string;
+  label: string;
+  tagline: string;
+  level: number;
+};
+
+export type Adventure = {
+  id: "murder" | "fog" | "power";
+  title: string;
+  tagline: string;
+  world: string;
+  scene: string;
+  theme: AdventureTheme;
+  difficulties: AdventureDifficulty[];
+};
+
 export type AbilityScores = {
   str: number;
   dex: number;
@@ -78,6 +102,7 @@ export type DiceResult = {
 
 export type SessionPayload = {
   id: string;
+  adventure?: string;
   scene?: string | null;
   diceHistory?: DiceResult[];
   name?: string;
@@ -151,8 +176,14 @@ export function getHealth() {
   return request<{ ok: boolean; model: string; baseUrl: string; hasApiKey: boolean }>("/api/health");
 }
 
-export function getDifficulties() {
-  return request<{ difficulties: Difficulty[] }>("/api/difficulties");
+export function getDifficulties(adventure?: string) {
+  return request<{ difficulties: Difficulty[] }>(
+    `/api/difficulties${adventure ? `?adventure=${encodeURIComponent(adventure)}` : ""}`,
+  );
+}
+
+export function getAdventures() {
+  return request<{ adventures: Adventure[] }>("/api/adventures");
 }
 
 export function me() {
@@ -198,6 +229,7 @@ export function listSessions() {
 
 export function startSession(opts: {
   difficulty?: string;
+  adventure?: string;
   name?: string;
   resume?: string;
   character?: CharacterCreateInput;
@@ -525,4 +557,27 @@ export function discoverClue(sessionId: string, clueId: string) {
     method: "POST",
     body: JSON.stringify({ clueId }),
   });
+}
+
+export type SpriteEntry = {
+  userId: string;
+  x: number;
+  y: number;
+  updatedAt: number;
+};
+
+export function postSpritePosition(sessionId: string, x: number, y: number) {
+  const authToken = getToken();
+  return fetch(`/api/session/${sessionId}/sprite`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+    },
+    body: JSON.stringify({ x, y }),
+  }).catch(() => undefined);
+}
+
+export function getSprites(sessionId: string) {
+  return request<{ sprites: SpriteEntry[] }>(`/api/session/${sessionId}/sprite`);
 }

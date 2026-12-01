@@ -5,6 +5,7 @@ import { buildCharacter, type Character, type CharacterInput } from "./character
 import { abilityMod } from "./tools.js";
 import type { DiceResult } from "./dice.js";
 import type { CombatState } from "./combat.js";
+import type { AdventureId } from "./adventures.js";
 import type { DifficultyId } from "./difficulty.js";
 
 export type SavedMessage = {
@@ -24,6 +25,7 @@ export type SavedSession = {
   name: string;
   ownerId: string | null;
   difficulty: DifficultyId;
+  adventure: AdventureId;
   status: SessionStatus;
   /** userIds of players in this session */
   players: string[];
@@ -81,6 +83,7 @@ export async function loadSession(id: string): Promise<SavedSession | null> {
       name: data.name ?? data.character?.name ?? "Untitled",
       ownerId: data.ownerId ?? null,
       difficulty: data.difficulty ?? "neutral",
+      adventure: data.adventure ?? "murder",
       status: (data.status as SessionStatus) ?? "playing",
       players: data.players ?? [],
       invited: data.invited ?? [],
