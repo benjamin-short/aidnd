@@ -151,13 +151,15 @@ export function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: 
 
 /** Hard-edged dialogue box: dark outline, light border, parchment fill. */
 export function dialogBox(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, fill = "#f0e4c8", border = "#8a6a3a"): void {
-  rect(ctx, x, y, w, h, "#120d0a");
-  rect(ctx, x + PX, y + PX, w - 2 * PX, h - 2 * PX, border);
-  rect(ctx, x + 2 * PX, y + 2 * PX, w - 4 * PX, h - 4 * PX, fill);
-  // clipped corners
-  for (const [cx, cy] of [[x, y], [x + w - PX, y], [x, y + h - PX], [x + w - PX, y + h - PX]] as [number, number][]) {
-    ctx.clearRect(cx, cy, PX, PX);
-  }
+  // Each layer is a "notched" rect (corner pixels left out) so the corners are
+  // clipped without erasing whatever is drawn behind the box.
+  const notched = (ix: number, iy: number, iw: number, ih: number, color: string) => {
+    rect(ctx, ix + PX, iy, iw - 2 * PX, ih, color);
+    rect(ctx, ix, iy + PX, iw, ih - 2 * PX, color);
+  };
+  notched(x, y, w, h, "#120d0a");
+  notched(x + PX, y + PX, w - 2 * PX, h - 2 * PX, border);
+  notched(x + 2 * PX, y + 2 * PX, w - 4 * PX, h - 4 * PX, fill);
 }
 
 // --- baked sprites ---
