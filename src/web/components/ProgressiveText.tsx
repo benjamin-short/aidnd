@@ -27,6 +27,11 @@ type Props = {
 export function stripMarkdown(text: string): string {
   return text
     .replace(/^[ \t]*([-*_]){3,}[ \t]*$/gm, "") // horizontal rules
+    // *stage action* (3+ words) -> its own "(action)" page, wherever it sits in the line
+    .replace(/[ \t]*(?<![*\w])\*([^*\n]*\s[^*\n]*)\*(?![*\w])[ \t]*/g, (m, a: string) => {
+      const t = a.trim();
+      return t.split(/\s+/).length >= 3 ? `\n(${t})\n` : m;
+    })
     .replace(/^[ \t]*#{1,6}[ \t]*/gm, "") // headings
     .replace(/^[ \t]*[-*•][ \t]+/gm, "") // bullet markers
     .replace(/(\*\*|__)(.+?)\1/g, "$2") // bold
@@ -35,10 +40,10 @@ export function stripMarkdown(text: string): string {
     .replace(/`([^`]+)`/g, "$1");
 }
 
-/** Split into reveal chunks: paragraphs first, then sentences for long ones. */
+/** Split into reveal chunks: lines first, then sentences for long ones. */
 export function splitChunks(text: string): string[] {
   const raw = stripMarkdown(text)
-    .split(/\n[ \t]*\n+/)
+    .split(/\n+/) // every line is its own page (NPCs separate action/speech with single newlines)
     .map((p) => p.trim())
     .filter(Boolean);
   // Fold tiny fragments (e.g. a lone "1.") into the following paragraph.
