@@ -28,9 +28,9 @@ export function stripMarkdown(text: string): string {
   return text
     .replace(/^[ \t]*([-*_]){3,}[ \t]*$/gm, "") // horizontal rules
     // *stage action* (3+ words) -> its own "(action)" page, wherever it sits in the line
-    .replace(/[ \t]*(?<![*\w])\*([^*\n]*\s[^*\n]*)\*(?![*\w])[ \t]*/g, (m, a: string) => {
+    .replace(/(^|[^*\w])[ \t]*\*([^*\n]*\s[^*\n]*)\*(?![*\w])[ \t]*/g, (m, pre: string, a: string) => {
       const t = a.trim();
-      return t.split(/\s+/).length >= 3 ? `\n(${t})\n` : m;
+      return t.split(/\s+/).length >= 3 ? `${pre}\n(${t})\n` : m;
     })
     .replace(/^[ \t]*#{1,6}[ \t]*/gm, "") // headings
     .replace(/^[ \t]*[-*•][ \t]+/gm, "") // bullet markers
@@ -60,7 +60,7 @@ export function splitChunks(text: string): string[] {
   for (const p of paragraphs) {
     if (p.length > 420) {
       // model ignored the paragraph rule — break on sentence ends
-      const sentences = p.split(/(?<=\.)\s+/).filter(Boolean);
+      const sentences = p.split(/\.\s+/).map((s, i, arr) => (i < arr.length - 1 ? `${s}.` : s)).filter(Boolean);
       out.push(...(sentences.length > 1 ? sentences : [p]));
     } else {
       out.push(p);
