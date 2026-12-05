@@ -898,18 +898,78 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
 .playfield-chip { position: absolute; top: 0.75rem; left: 0.75rem; padding: 0.4rem 0.7rem; border-radius: 0; background: #120d0a; border: 2px solid #8a6a3a; box-shadow: 0 0 0 2px #120d0a; color: #f0e4c8; font-family: "Press Start 2P", "Courier New", monospace; font-size: 0.55rem; line-height: 1; pointer-events: none; }
 .playfield-error { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; padding: 2rem; }
 
-/* NPC dialogue overlay */
-.npc-dialog-overlay { position: fixed; inset: 0; background: rgba(8, 10, 12, 0.6); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 1rem; }
-.npc-dialog { width: min(520px, 100%); max-height: 80vh; display: flex; flex-direction: column; gap: 0.75rem; padding: 1.25rem; }
+/* NPC dialogue — pixel-art dialog box, bottom-right corner */
+.npc-dialog-overlay { position: fixed; inset: 0; background: rgba(8, 10, 12, 0.25); display: flex; align-items: flex-end; justify-content: flex-end; z-index: 50; padding: 1.25rem; }
+.npc-dialog {
+  width: min(400px, calc(100vw - 2.5rem));
+  max-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.85rem 1rem 0.95rem;
+  font-family: "Press Start 2P", "Courier New", monospace;
+  color: #f0e4c8;
+  background: #241c16;
+  border: 4px solid #8a6a3a;
+  box-shadow: inset 0 0 0 2px #120d0a, inset 0 4px 0 rgba(255, 235, 190, 0.08);
+  /* chunky notched corners like the canvas dialogBox() */
+  clip-path: polygon(
+    0 8px, 8px 8px, 8px 0,
+    calc(100% - 8px) 0, calc(100% - 8px) 8px, 100% 8px,
+    100% calc(100% - 8px), calc(100% - 8px) calc(100% - 8px), calc(100% - 8px) 100%,
+    8px 100%, 8px calc(100% - 8px), 0 calc(100% - 8px)
+  );
+}
 .npc-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
-.npc-dialog-head h3 { margin: 0; }
-.npc-dialog-desc { margin: 0; }
-.npc-dialog-log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; min-height: 120px; max-height: 40vh; padding: 0.5rem; border: 1px solid var(--line); border-radius: 8px; background: rgba(0, 0, 0, 0.15); }
-.npc-line { margin: 0; font-size: 0.9rem; line-height: 1.4; }
-.npc-line.player { color: var(--muted); text-align: right; }
-.npc-line.npc strong { color: var(--accent, #c4a35a); }
-.npc-dialog-form { display: flex; gap: 0.5rem; }
-.npc-dialog-form input { flex: 1; }
+.npc-dialog-head .eyebrow { font-size: 0.4rem; margin: 0 0 0.4rem; color: #b8a070; letter-spacing: 0.08em; }
+.npc-dialog-head h3 { margin: 0; font-size: 0.75rem; line-height: 1.4; color: #e8c050; text-shadow: 2px 2px 0 #120d0a; }
+.npc-dialog-desc { margin: 0; font-family: inherit; font-size: 0.45rem; line-height: 1.7; color: #9a8f7a; }
+.npc-dialog-log {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-height: 84px;
+  max-height: 28vh;
+  padding: 0.65rem;
+  background: #171009;
+  border: 2px solid #5a4630;
+  box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.6);
+}
+.npc-line { margin: 0; font-size: 0.5rem; line-height: 1.8; }
+.npc-line strong { display: inline-block; margin-bottom: 0.2rem; }
+.npc-line.player { color: #9a8f7a; text-align: right; }
+.npc-line.player strong { color: #b8a070; }
+.npc-line.npc strong { color: #e8c050; }
+.npc-dialog-form { display: flex; gap: 0.6rem; }
+.npc-dialog-form input {
+  flex: 1;
+  min-width: 0;
+  font-family: inherit;
+  font-size: 0.55rem;
+  line-height: 1.6;
+  color: #f0e4c8;
+  background: #171009;
+  border: 3px solid #120d0a;
+  border-radius: 0;
+  padding: 0.6rem 0.7rem;
+  box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.55), inset -2px -2px 0 rgba(255, 235, 190, 0.06);
+}
+.npc-dialog-form input:focus { outline: none; border-color: #8a6a3a; }
+.npc-dialog-form input::placeholder { color: #6a5f4c; }
+.npc-dialog .primary,
+.npc-dialog .ghost {
+  font-family: inherit;
+  font-size: 0.55rem;
+  border-radius: 0;
+  border: 3px solid #120d0a;
+  padding: 0.6rem 0.9rem;
+  cursor: pointer;
+}
+.npc-dialog .primary { background: #c4a35a; color: #241c16; box-shadow: inset -2px -2px 0 rgba(0, 0, 0, 0.3), inset 2px 2px 0 rgba(255, 255, 255, 0.35); }
+.npc-dialog .primary:disabled { background: #6a5f4c; color: #9a8f7a; cursor: default; }
+.npc-dialog .ghost { background: #3a2e24; color: #e8d8b8; box-shadow: inset -2px -2px 0 rgba(0, 0, 0, 0.3), inset 2px 2px 0 rgba(255, 255, 255, 0.12); }
+.npc-dialog .error { font-family: inherit; font-size: 0.5rem; line-height: 1.8; color: #e08080; margin: 0; }
 
 /* Landing pages */
 .landing {

@@ -151,6 +151,7 @@ export function SpriteScene({
           onExit={onExit}
           dmName={dmName}
           dmSnark={dmSnark}
+          inputLocked={talkingTo !== null}
         />
       )}
       <div className="sprite-hud">

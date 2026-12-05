@@ -39,6 +39,8 @@ type Props = {
   onExit?: (locationId: string) => void;
   dmName?: string;
   dmSnark?: string;
+  /** Freeze movement + keyboard/click input (e.g. while a text dialog is open). */
+  inputLocked?: boolean;
 };
 
 /**
@@ -60,6 +62,7 @@ export function ScenePlayfield({
   onExit,
   dmName,
   dmSnark,
+  inputLocked = false,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -90,6 +93,7 @@ export function ScenePlayfield({
     onExit,
     dmName,
     dmSnark,
+    inputLocked,
   });
   propsRef.current = {
     layout,
@@ -103,6 +107,7 @@ export function ScenePlayfield({
     onExit,
     dmName,
     dmSnark,
+    inputLocked,
   };
 
   // Make sure the pixel font is ready for canvas text.
@@ -153,6 +158,8 @@ export function ScenePlayfield({
   useEffect(() => {
     const MOVE_KEYS = ["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d", "e", " "];
     const down = (e: KeyboardEvent) => {
+      // While a dialog is open, the player's keys belong to the text input.
+      if (propsRef.current.inputLocked) return;
       const key = e.key.toLowerCase();
       if (!MOVE_KEYS.includes(key)) return;
       e.preventDefault();
@@ -178,6 +185,16 @@ export function ScenePlayfield({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Freeze movement the moment input is locked (drop held keys / walk orders).
+  useEffect(() => {
+    if (inputLocked) {
+      keysRef.current.clear();
+      clickTargetRef.current = null;
+      pendingHotspotRef.current = null;
+      myMovingRef.current = false;
+    }
+  }, [inputLocked]);
+
   // Main loop: physics + draw.
   useEffect(() => {
     let raf = 0;
@@ -189,10 +206,16 @@ export function ScenePlayfield({
       const p = propsRef.current;
       const solids = solidsRef.current;
 
-      // --- movement ---
+      // --- movement (frozen while a dialog is open) ---
       const keys = keysRef.current;
       let dx = 0;
       let dy = 0;
+      if (p.inputLocked) {
+        keys.clear();
+        clickTargetRef.current = null;
+        pendingHotspotRef.current = null;
+        myMovingRef.current = false;
+      }
       if (keys.has("arrowup") || keys.has("w")) dy -= 1;
       if (keys.has("arrowdown") || keys.has("s")) dy += 1;
       if (keys.has("arrowleft") || keys.has("a")) dx -= 1;
@@ -330,6 +353,7 @@ export function ScenePlayfield({
       if (!canvas) return;
       const rect = canvas.getBoundingClientRect();
       const p = propsRef.current;
+      if (p.inputLocked) return; // dialog open: no walk orders
       const vp = viewportSize(p.layout);
       const cam = cameraFor(posRef.current, p.layout);
       const scaleX = vp.width / rect.width;

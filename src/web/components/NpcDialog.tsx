@@ -49,9 +49,6 @@ export function NpcDialog({ npc, sessionId, characterName, onClose }: Props) {
         <p className="muted small npc-dialog-desc">{npc.description}</p>
 
         <div className="npc-dialog-log">
-          {lines.length === 0 && (
-            <p className="muted small">Say something to {npc.name}. They only know what they know.</p>
-          )}
           {lines.map((line, i) => (
             <p key={i} className={`npc-line ${line.role}`}>
               <strong>{line.role === "npc" ? npc.name : "You"}:</strong> {line.text}
