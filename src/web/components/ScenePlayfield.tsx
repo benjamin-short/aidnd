@@ -104,6 +104,11 @@ export function ScenePlayfield({
     dmSnark,
   };
 
+  // Make sure the pixel font is ready for canvas text.
+  useEffect(() => {
+    document.fonts?.load('8px "Press Start 2P"').catch(() => undefined);
+  }, []);
+
   // Rebuild collision + reset position when the location changes.
   useEffect(() => {
     solidsRef.current = buildSolids(layout);
@@ -289,6 +294,7 @@ export function ScenePlayfield({
 
         drawScene(ctx, p.layout, {
           time: now,
+          view: { x: cam.x, y: cam.y, w: vp.width, h: vp.height },
           discoveredClues: p.discoveredClues,
           nearHotspot: nearestHotspot(posRef.current, p.layout.hotspots),
           sprites,

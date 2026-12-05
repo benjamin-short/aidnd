@@ -1,9 +1,21 @@
-import type { SceneLayout, SceneProp, SceneHotspot, SceneExit } from "./clientApi";
+import type { SceneExit, SceneHotspot, SceneLayout } from "./clientApi";
 import type { Vec } from "./sceneEngine";
+import { PX, blitFeet, dialogBox, label, rect, shadow, snap, wrapText } from "./pixel";
+import {
+  DM_STYLE,
+  PLAYER_STYLE,
+  REMOTE_STYLE,
+  characterSprite,
+  npcStyle,
+  walkFrame,
+  type CharStyle,
+} from "./pixelChars";
+import { drawProp, sortY } from "./sceneProps";
+import { getTerrain } from "./sceneTerrain";
 
 /**
- * Canvas rendering for playfields. Everything draws in world coordinates;
- * the caller applies the camera translate before calling drawScene.
+ * Pixel-art scene compositor. Everything draws in world coordinates (the
+ * caller applies the camera translate) and snaps to the PX art-pixel grid.
  */
 
 export type RenderSprite = {
@@ -17,553 +29,258 @@ export type RenderSprite = {
 
 export type DrawState = {
   time: number;
+  /** Visible world rect — used to blit only the visible terrain and clamp UI boxes. */
+  view: { x: number; y: number; w: number; h: number };
   discoveredClues: Set<string>;
   nearHotspot: SceneHotspot | null;
   sprites: RenderSprite[];
   dm?: { x: number; y: number; name: string; snark?: string } | null;
 };
 
-const FLOOR_DEFAULT = "#2a2f28";
-const WALL_DEFAULT = "#1a1f1c";
+export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, state: DrawState): void {
+  ctx.imageSmoothingEnabled = false;
+  const { view, time } = state;
 
-export function drawScene(
-  ctx: CanvasRenderingContext2D,
-  layout: SceneLayout,
-  state: DrawState,
-): void {
-  const { width, height } = layout.size;
-  ctx.fillStyle = "#10141a";
-  ctx.fillRect(0, 0, width, height);
+  // backdrop outside the world (when the viewport exceeds it)
+  ctx.fillStyle = "#0b0e12";
+  ctx.fillRect(view.x, view.y, view.w, view.h);
 
-  drawFloor(ctx, layout);
-  for (const wall of layout.walls) drawWall(ctx, wall);
-  for (const exit of layout.exits) drawExit(ctx, exit, state.time);
+  // baked terrain: blit just the visible slice at 1:1 art pixels
+  const terrain = getTerrain(layout);
+  const sx = Math.max(0, Math.floor(view.x / PX));
+  const sy = Math.max(0, Math.floor(view.y / PX));
+  const sw = Math.min(terrain.width - sx, Math.ceil(view.w / PX) + 1);
+  const sh = Math.min(terrain.height - sy, Math.ceil(view.h / PX) + 1);
+  if (sw > 0 && sh > 0) ctx.drawImage(terrain, sx, sy, sw, sh, sx * PX, sy * PX, sw * PX, sh * PX);
 
-  // Floor-level decor first (rugs etc.), then everything else y-sorted.
-  const floorProps = layout.props.filter((p) => p.solid === false);
-  const standingProps = layout.props.filter((p) => p.solid !== false);
-  for (const p of floorProps) drawProp(ctx, p, state.time);
+  for (const exit of layout.exits) drawExit(ctx, exit, layout, state);
 
-  type DrawItem = { y: number; draw: () => void };
-  const items: DrawItem[] = [];
-  for (const p of standingProps) {
-    items.push({ y: p.y, draw: () => drawProp(ctx, p, state.time) });
+  // floor-level decor first, then everything else depth-sorted by footprint bottom
+  const floorProps = layout.props.filter((p) => p.solid === false && p.kind !== "rug");
+  for (const p of floorProps) drawProp(ctx, p, time);
+
+  type Item = { y: number; draw: () => void };
+  const items: Item[] = [];
+  for (const p of layout.props) {
+    if (p.solid === false) continue;
+    items.push({ y: sortY(p), draw: () => drawProp(ctx, p, time) });
   }
   for (const h of layout.hotspots) {
-    if (h.kind === "npc") {
-      items.push({ y: h.y, draw: () => drawNpc(ctx, h, state.time) });
-    }
+    if (h.kind !== "npc") continue;
+    items.push({
+      y: h.y + 10,
+      draw: () => drawCharacter(ctx, h.x, h.y, h.label, npcStyle(h.refId ?? h.label), false, time, "#d8c8e8"),
+    });
   }
   for (const s of state.sprites) {
-    items.push({ y: s.y, draw: () => drawSprite(ctx, s) });
+    items.push({
+      y: s.y + 10,
+      draw: () => drawCharacter(ctx, s.x, s.y, s.username, s.isMine ? PLAYER_STYLE : REMOTE_STYLE, s.moving, time, s.isMine ? "#f4e4a8" : "#cfeed8"),
+    });
   }
   if (state.dm) {
-    items.push({ y: state.dm.y, draw: () => drawDm(ctx, state.dm!) });
+    const dm = state.dm;
+    items.push({ y: dm.y + 10, draw: () => drawCharacter(ctx, dm.x, dm.y, dm.name, DM_STYLE, false, time, "#d8b8f0") });
   }
   items.sort((a, b) => a.y - b.y);
   for (const item of items) item.draw();
 
-  // Hotspot markers + prompts on top of everything standing.
+  // markers and UI above everything
   for (const h of layout.hotspots) {
     if (h.kind !== "npc") drawHotspotMarker(ctx, h, state);
   }
-  if (state.nearHotspot?.prompt) {
-    drawPrompt(ctx, state.nearHotspot, state.nearHotspot.prompt);
-  }
-  if (state.dm?.snark) {
-    drawSpeechBubble(ctx, state.dm.x + 40, state.dm.y - 96, state.dm.snark);
-  }
+  const mine = state.sprites.find((s) => s.isMine);
+  for (const exit of layout.exits) drawExitLabel(ctx, exit, layout, mine);
+  if (state.nearHotspot?.prompt) drawPrompt(ctx, state.nearHotspot, state);
+  if (state.dm?.snark) drawBubble(ctx, state.dm.x + 24, state.dm.y - 26, state.dm.snark, state.view);
 }
 
-function drawFloor(ctx: CanvasRenderingContext2D, layout: SceneLayout): void {
-  const { width, height } = layout.size;
-  ctx.fillStyle = layout.floor.color ?? FLOOR_DEFAULT;
-  ctx.fillRect(0, 0, width, height);
+// --- characters ---
 
-  const pattern = layout.floor.pattern ?? "none";
-  ctx.lineWidth = 1;
-  if (pattern === "planks") {
-    ctx.strokeStyle = "rgba(0,0,0,0.25)";
-    for (let y = 28; y < height; y += 28) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-      ctx.stroke();
-    }
-  } else if (pattern === "stones" || pattern === "tiles") {
-    const size = pattern === "stones" ? 64 : 48;
-    ctx.strokeStyle = "rgba(0,0,0,0.2)";
-    for (let x = 0; x <= width; x += size) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
-      ctx.stroke();
-    }
-    for (let y = 0; y <= height; y += size) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-      ctx.stroke();
-    }
-  } else if (pattern === "grass") {
-    ctx.fillStyle = "rgba(120,160,90,0.12)";
-    for (let i = 0; i < 240; i++) {
-      const gx = (i * 137.5) % width;
-      const gy = (i * 89.3) % height;
-      ctx.fillRect(gx, gy, 3, 6);
-    }
-  } else if (pattern === "sand") {
-    ctx.fillStyle = "rgba(230,210,160,0.07)";
-    for (let i = 0; i < 320; i++) {
-      const sx = (i * 173.1) % width;
-      const sy = (i * 97.7) % height;
-      ctx.fillRect(sx, sy, 2, 2);
-    }
-  }
-}
-
-function drawWall(ctx: CanvasRenderingContext2D, wall: { x: number; y: number; w: number; h: number; color?: string }): void {
-  ctx.fillStyle = wall.color ?? WALL_DEFAULT;
-  ctx.fillRect(wall.x, wall.y, wall.w, wall.h);
-  ctx.strokeStyle = "rgba(196,163,90,0.18)";
-  ctx.strokeRect(wall.x + 0.5, wall.y + 0.5, wall.w - 1, wall.h - 1);
-}
-
-function drawExit(ctx: CanvasRenderingContext2D, exit: SceneExit, time: number): void {
-  const pulse = 0.55 + Math.sin(time / 400) * 0.25;
-  ctx.fillStyle = `rgba(196,163,90,${0.16 * pulse + 0.1})`;
-  ctx.fillRect(exit.x, exit.y, exit.w, exit.h);
-  ctx.strokeStyle = `rgba(196,163,90,${pulse})`;
-  ctx.lineWidth = 2;
-  ctx.strokeRect(exit.x + 1, exit.y + 1, exit.w - 2, exit.h - 2);
-  ctx.fillStyle = "#e8d8a8";
-  ctx.font = "bold 12px sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText(`→ ${exit.label}`, exit.x + exit.w / 2, exit.y + exit.h / 2 + 4);
-}
-
-function drawProp(ctx: CanvasRenderingContext2D, p: SceneProp, time: number): void {
-  switch (p.kind) {
-    case "rug":
-      drawRug(ctx, p);
-      return;
-    case "table":
-      drawTable(ctx, p);
-      return;
-    case "bar":
-      drawBar(ctx, p);
-      return;
-    case "fireplace":
-      drawFireplace(ctx, p, time);
-      return;
-    case "shelf":
-      drawShelf(ctx, p);
-      return;
-    case "crate":
-      drawCrate(ctx, p);
-      return;
-    case "barrel":
-      drawBarrel(ctx, p);
-      return;
-    case "stall":
-      drawStall(ctx, p);
-      return;
-    case "tree":
-      drawTree(ctx, p);
-      return;
-    case "fountain":
-      drawFountain(ctx, p, time);
-      return;
-    case "lamp":
-      drawLamp(ctx, p, time);
-      return;
-    default:
-      drawGenericRect(ctx, p);
-  }
-}
-
-function drawRug(ctx: CanvasRenderingContext2D, p: SceneProp): void {
-  const w = p.w ?? 200;
-  const h = p.h ?? 120;
-  ctx.fillStyle = p.color ?? "#4a2a2a";
-  ctx.fillRect(p.x - w / 2, p.y - h / 2, w, h);
-  ctx.strokeStyle = "rgba(196,163,90,0.45)";
-  ctx.lineWidth = 3;
-  ctx.strokeRect(p.x - w / 2 + 8, p.y - h / 2 + 8, w - 16, h - 16);
-  ctx.strokeStyle = "rgba(196,163,90,0.25)";
-  ctx.lineWidth = 1;
-  ctx.strokeRect(p.x - w / 2 + 18, p.y - h / 2 + 18, w - 36, h - 36);
-}
-
-function drawTable(ctx: CanvasRenderingContext2D, p: SceneProp): void {
-  const r = p.r ?? 34;
-  ctx.fillStyle = "#3a2e24";
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(196,163,90,0.3)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.fillStyle = "#e8d8a8";
-  ctx.fillRect(p.x - 2, p.y - 3, 4, 6);
-}
-
-function drawBar(ctx: CanvasRenderingContext2D, p: SceneProp): void {
-  const w = p.w ?? 240;
-  const h = p.h ?? 34;
-  ctx.fillStyle = "#4a3a2a";
-  ctx.fillRect(p.x - w / 2, p.y - h / 2, w, h);
-  ctx.fillStyle = "#5a4836";
-  ctx.fillRect(p.x - w / 2, p.y - h / 2, w, 6);
-  ctx.strokeStyle = "rgba(196,163,90,0.4)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(p.x - w / 2, p.y - h / 2, w, h);
-  const bottles = Math.max(2, Math.floor(w / 60));
-  for (let i = 0; i < bottles; i++) {
-    const bx = p.x - w / 2 + 24 + i * ((w - 48) / Math.max(1, bottles - 1));
-    ctx.fillStyle = ["#3a6a5a", "#6a4a3a", "#3a5a7a", "#6a3a5a"][i % 4];
-    ctx.fillRect(bx, p.y - h / 2 - 14, 8, 14);
-  }
-}
-
-function drawFireplace(ctx: CanvasRenderingContext2D, p: SceneProp, time: number): void {
-  const w = p.w ?? 110;
-  const h = p.h ?? 40;
-  ctx.fillStyle = "#2c241c";
-  ctx.fillRect(p.x - w / 2, p.y - h / 2, w, h);
-  ctx.strokeStyle = "rgba(196,163,90,0.3)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(p.x - w / 2, p.y - h / 2, w, h);
-  const flicker = 0.7 + Math.sin(time / 120) * 0.3;
-  ctx.fillStyle = `rgba(255, 140, 50, ${flicker})`;
-  ctx.beginPath();
-  ctx.ellipse(p.x, p.y, w * 0.28, h * 0.35, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = `rgba(255, 220, 100, ${flicker * 0.9})`;
-  ctx.beginPath();
-  ctx.ellipse(p.x, p.y, w * 0.15, h * 0.18, 0, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawShelf(ctx: CanvasRenderingContext2D, p: SceneProp): void {
-  const w = p.w ?? 160;
-  const h = p.h ?? 30;
-  ctx.fillStyle = "#3a2e24";
-  ctx.fillRect(p.x - w / 2, p.y - h / 2, w, h);
-  ctx.strokeStyle = "rgba(196,163,90,0.3)";
-  ctx.strokeRect(p.x - w / 2, p.y - h / 2, w, h);
-  // book spines
-  const colors = ["#6a3a3a", "#3a5a6a", "#5a6a3a", "#6a5a3a"];
-  for (let i = 0; i < Math.floor(w / 14); i++) {
-    ctx.fillStyle = colors[i % colors.length];
-    ctx.fillRect(p.x - w / 2 + 4 + i * 14, p.y - h / 2 + 4, 10, h - 8);
-  }
-}
-
-function drawCrate(ctx: CanvasRenderingContext2D, p: SceneProp): void {
-  const w = p.w ?? 48;
-  const h = p.h ?? 48;
-  ctx.fillStyle = "#4a3a26";
-  ctx.fillRect(p.x - w / 2, p.y - h / 2, w, h);
-  ctx.strokeStyle = "rgba(0,0,0,0.35)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(p.x - w / 2, p.y - h / 2, w, h);
-  ctx.beginPath();
-  ctx.moveTo(p.x - w / 2, p.y - h / 2);
-  ctx.lineTo(p.x + w / 2, p.y + h / 2);
-  ctx.moveTo(p.x + w / 2, p.y - h / 2);
-  ctx.lineTo(p.x - w / 2, p.y + h / 2);
-  ctx.stroke();
-}
-
-function drawBarrel(ctx: CanvasRenderingContext2D, p: SceneProp): void {
-  const r = p.r ?? 20;
-  ctx.fillStyle = "#5a4630";
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(0,0,0,0.35)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, r * 0.6, 0, Math.PI * 2);
-  ctx.stroke();
-}
-
-function drawStall(ctx: CanvasRenderingContext2D, p: SceneProp): void {
-  const w = p.w ?? 180;
-  const h = p.h ?? 100;
-  ctx.fillStyle = "#3a3226";
-  ctx.fillRect(p.x - w / 2, p.y - h / 2, w, h);
-  // striped awning along the top edge
-  const stripes = 6;
-  for (let i = 0; i < stripes; i++) {
-    ctx.fillStyle = i % 2 === 0 ? "#7a4a3a" : "#d8c8a8";
-    ctx.fillRect(p.x - w / 2 + (i * w) / stripes, p.y - h / 2 - 10, w / stripes, 14);
-  }
-  ctx.strokeStyle = "rgba(196,163,90,0.3)";
-  ctx.strokeRect(p.x - w / 2, p.y - h / 2, w, h);
-}
-
-function drawTree(ctx: CanvasRenderingContext2D, p: SceneProp): void {
-  const r = p.r ?? 40;
-  ctx.fillStyle = "#4a3a26";
-  ctx.fillRect(p.x - 5, p.y, 10, r * 0.6);
-  ctx.fillStyle = "#3a5a34";
-  ctx.beginPath();
-  ctx.arc(p.x, p.y - r * 0.2, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "rgba(120,170,100,0.35)";
-  ctx.beginPath();
-  ctx.arc(p.x - r * 0.3, p.y - r * 0.45, r * 0.5, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawFountain(ctx: CanvasRenderingContext2D, p: SceneProp, time: number): void {
-  const r = p.r ?? 60;
-  ctx.fillStyle = "#4a5258";
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(232,239,230,0.3)";
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  const shimmer = 0.5 + Math.sin(time / 300) * 0.2;
-  ctx.fillStyle = `rgba(110,160,190,${shimmer})`;
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, r * 0.66, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = `rgba(190,220,235,${shimmer * 0.8})`;
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, r * 0.2 + Math.sin(time / 200) * 3, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawLamp(ctx: CanvasRenderingContext2D, p: SceneProp, time: number): void {
-  const glow = 0.5 + Math.sin(time / 500 + p.x) * 0.15;
-  const grad = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, 60);
-  grad.addColorStop(0, `rgba(255,220,140,${0.35 * glow})`);
-  grad.addColorStop(1, "rgba(255,220,140,0)");
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.arc(p.x, p.y, 60, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#2c2c24";
-  ctx.fillRect(p.x - 2, p.y - 4, 4, 14);
-  ctx.fillStyle = `rgba(255,225,150,${0.8 + glow * 0.2})`;
-  ctx.beginPath();
-  ctx.arc(p.x, p.y - 8, 5, 0, Math.PI * 2);
-  ctx.fill();
-}
-
-function drawGenericRect(ctx: CanvasRenderingContext2D, p: SceneProp): void {
-  const w = p.w ?? 40;
-  const h = p.h ?? 40;
-  ctx.fillStyle = p.color ?? "#3a4438";
-  ctx.fillRect(p.x - w / 2, p.y - h / 2, w, h);
-  ctx.strokeStyle = "rgba(0,0,0,0.3)";
-  ctx.strokeRect(p.x - w / 2, p.y - h / 2, w, h);
-}
-
-function drawNpc(ctx: CanvasRenderingContext2D, h: SceneHotspot, time: number): void {
-  const bob = Math.sin(time / 600 + h.x) * 1.5;
-  const x = h.x;
-  const y = h.y + bob;
-  // shadow
-  ctx.fillStyle = "rgba(0,0,0,0.35)";
-  ctx.beginPath();
-  ctx.ellipse(x, h.y + 10, 14, 5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // body
-  ctx.fillStyle = "#7a5a8a";
-  ctx.beginPath();
-  ctx.roundRect(x - 12, y - 14, 24, 22, 8);
-  ctx.fill();
-  // head
-  ctx.fillStyle = "#e8d8c0";
-  ctx.beginPath();
-  ctx.arc(x, y - 24, 11, 0, Math.PI * 2);
-  ctx.fill();
-  // eyes
-  ctx.fillStyle = "#1a1f1c";
-  ctx.beginPath();
-  ctx.arc(x - 4, y - 25, 1.6, 0, Math.PI * 2);
-  ctx.arc(x + 4, y - 25, 1.6, 0, Math.PI * 2);
-  ctx.fill();
-  // name
-  ctx.fillStyle = "#d8c8e8";
-  ctx.font = "bold 12px sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText(h.label, x, y - 44);
-}
-
-function drawHotspotMarker(
+function drawCharacter(
   ctx: CanvasRenderingContext2D,
-  h: SceneHotspot,
-  state: DrawState,
+  x: number,
+  y: number,
+  name: string,
+  style: CharStyle,
+  moving: boolean,
+  time: number,
+  nameColor: string,
 ): void {
-  const isClue = h.kind === "clue";
-  const found = isClue && h.refId != null && state.discoveredClues.has(h.refId);
-  const isSign = h.kind === "sign";
-  if (found) {
-    // collected clue: dim check mark
-    ctx.strokeStyle = "rgba(150,190,150,0.6)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(h.x - 6, h.y);
-    ctx.lineTo(h.x - 2, h.y + 5);
-    ctx.lineTo(h.x + 6, h.y - 5);
-    ctx.stroke();
-    return;
-  }
-  if (isSign) {
-    ctx.fillStyle = "#5a4a34";
-    ctx.fillRect(h.x - 2, h.y - 4, 4, 14);
-    ctx.fillStyle = "#8a7a5a";
-    ctx.fillRect(h.x - 12, h.y - 16, 24, 14);
-    ctx.strokeStyle = "rgba(0,0,0,0.4)";
-    ctx.strokeRect(h.x - 12, h.y - 16, 24, 14);
-    return;
-  }
-  // clue: pulsing golden diamond
-  const pulse = 0.6 + Math.sin(state.time / 300 + h.x * 0.1) * 0.4;
-  ctx.save();
-  ctx.translate(h.x, h.y);
-  ctx.rotate(Math.PI / 4);
-  ctx.fillStyle = `rgba(232,200,110,${0.5 + pulse * 0.5})`;
-  const s = 6 + pulse * 2;
-  ctx.fillRect(-s / 2, -s / 2, s, s);
-  ctx.restore();
-  ctx.strokeStyle = `rgba(232,200,110,${pulse * 0.5})`;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(h.x, h.y, 14 + pulse * 4, 0, Math.PI * 2);
-  ctx.stroke();
+  const frame = walkFrame(moving, time);
+  const bob = moving && frame === "a" ? PX : 0;
+  const sprite = characterSprite(style, frame);
+  const feetY = snap(y + 10);
+  const cx = snap(x);
+  shadow(ctx, cx, feetY, 13, 4);
+  blitFeet(ctx, sprite, cx, feetY - bob);
+  label(ctx, name, cx, feetY - sprite.height * PX - 6 - bob, nameColor);
 }
 
-function drawPrompt(ctx: CanvasRenderingContext2D, h: SceneHotspot, prompt: string): void {
-  ctx.font = "12px sans-serif";
-  const text = prompt;
-  const w = Math.min(260, ctx.measureText(text).width + 20);
-  const x = h.x - w / 2;
-  const y = h.y - 70;
-  ctx.fillStyle = "rgba(20,24,22,0.92)";
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, 26, 6);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(196,163,90,0.5)";
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.fillStyle = "#e8efe6";
-  ctx.textAlign = "center";
-  ctx.fillText(text, x + w / 2, y + 17);
+// --- exits ---
+
+type Edge = "top" | "bottom" | "left" | "right";
+
+function exitEdge(e: SceneExit, layout: SceneLayout): Edge {
+  const dTop = e.y;
+  const dBottom = layout.size.height - (e.y + e.h);
+  const dLeft = e.x;
+  const dRight = layout.size.width - (e.x + e.w);
+  const m = Math.min(dTop, dBottom, dLeft, dRight);
+  if (m === dTop) return "top";
+  if (m === dBottom) return "bottom";
+  if (m === dLeft) return "left";
+  return "right";
 }
 
-function drawSprite(ctx: CanvasRenderingContext2D, s: RenderSprite): void {
-  const bob = s.moving ? Math.sin(Date.now() / 90) * 1.5 : 0;
-  const x = s.x;
-  const y = s.y + bob;
-  const color = s.isMine ? "#c4a35a" : "#6ba87a";
-  ctx.fillStyle = "rgba(0,0,0,0.35)";
-  ctx.beginPath();
-  ctx.ellipse(x, s.y + 10, 14, 5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.roundRect(x - 12, y - 14, 24, 22, 8);
-  ctx.fill();
-  ctx.fillStyle = "#e8d8c0";
-  ctx.beginPath();
-  ctx.arc(x, y - 24, 11, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.ellipse(x, y - 32, 12, 6, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#1a1f1c";
-  ctx.beginPath();
-  ctx.arc(x - 4, y - 25, 1.6, 0, Math.PI * 2);
-  ctx.arc(x + 4, y - 25, 1.6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#f0e8d8";
-  ctx.font = "bold 12px sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText(s.username, x, y - 44);
-}
-
-function drawDm(ctx: CanvasRenderingContext2D, dm: { x: number; y: number; name: string }): void {
-  const x = dm.x;
-  const y = dm.y;
-  ctx.fillStyle = "rgba(0,0,0,0.35)";
-  ctx.beginPath();
-  ctx.ellipse(x, y + 10, 14, 5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#6a4a7a";
-  ctx.beginPath();
-  ctx.roundRect(x - 12, y - 14, 24, 22, 8);
-  ctx.fill();
-  ctx.fillStyle = "#e8d8c0";
-  ctx.beginPath();
-  ctx.arc(x, y - 24, 11, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#6a4a7a";
-  ctx.beginPath();
-  ctx.ellipse(x, y - 32, 13, 6, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#1a1f1c";
-  ctx.beginPath();
-  ctx.arc(x - 4, y - 25, 1.6, 0, Math.PI * 2);
-  ctx.arc(x + 4, y - 25, 1.6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#e8efe6";
-  ctx.font = "bold 12px sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText(dm.name, x, y - 44);
-}
-
-function drawSpeechBubble(ctx: CanvasRenderingContext2D, bx: number, by: number, text: string): void {
-  const maxWidth = 200;
-  ctx.font = "12px sans-serif";
-  const words = text.split(" ");
-  const lines: string[] = [];
-  let line = "";
-  for (const word of words) {
-    const test = line ? `${line} ${word}` : word;
-    if (ctx.measureText(test).width > maxWidth) {
-      lines.push(line);
-      line = word;
-    } else {
-      line = test;
+function drawExit(ctx: CanvasRenderingContext2D, e: SceneExit, layout: SceneLayout, state: DrawState): void {
+  const { x, y, w, h } = e;
+  const edge = exitEdge(e, layout);
+  // dark threshold with a warm glow
+  rect(ctx, x, y, w, h, "#07090c");
+  const pulse = Math.floor(state.time / 220) % 2 === 0;
+  ctx.globalAlpha = pulse ? 0.22 : 0.15;
+  rect(ctx, x, y, w, h, "#e8c050");
+  ctx.globalAlpha = 1;
+  // marching dashes along the border
+  const phase = Math.floor(state.time / 160) % 4;
+  for (let i = 0; i < w; i += PX) {
+    if ((i / PX + phase) % 4 < 2) {
+      rect(ctx, x + i, y, PX, PX, "#e8c050");
+      rect(ctx, x + i, y + h - PX, PX, PX, "#e8c050");
     }
   }
-  if (line) lines.push(line);
-  if (lines.length === 0) return;
-
-  const bubbleW = Math.min(maxWidth + 20, 230);
-  const bubbleH = lines.length * 16 + 16;
-  ctx.fillStyle = "#f0e8d8";
-  ctx.beginPath();
-  ctx.roundRect(bx, by, bubbleW, bubbleH, 8);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(0,0,0,0.2)";
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  ctx.fillStyle = "#f0e8d8";
-  ctx.beginPath();
-  ctx.moveTo(bx + 8, by + bubbleH - 2);
-  ctx.lineTo(bx + 2, by + bubbleH + 8);
-  ctx.lineTo(bx + 22, by + bubbleH - 2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = "#1a1f1c";
-  ctx.font = "12px sans-serif";
-  ctx.textAlign = "left";
-  lines.forEach((l, i) => {
-    ctx.fillText(l, bx + 10, by + 14 + i * 16);
-  });
+  for (let i = 0; i < h; i += PX) {
+    if ((i / PX + phase) % 4 < 2) {
+      rect(ctx, x, y + i, PX, PX, "#e8c050");
+      rect(ctx, x + w - PX, y + i, PX, PX, "#e8c050");
+    }
+  }
+  // pixel arrow pointing out of the map
+  const cx = snap(x + w / 2);
+  const cy = snap(y + h / 2);
+  const dir: Record<Edge, [number, number]> = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] };
+  const [dx, dy] = dir[edge];
+  for (let i = 0; i < 4; i++) {
+    const back = (3 - i) * PX;
+    const spread = i * PX;
+    // tip sits farthest along the exit direction; the base is widest
+    if (dx === 0) {
+      rect(ctx, cx - spread, cy + dy * back, spread * 2 + PX, PX, "#f4d878");
+    } else {
+      rect(ctx, cx + dx * back, cy - spread, PX, spread * 2 + PX, "#f4d878");
+    }
+  }
 }
 
-/** Click hit-testing helpers, exported for the component. */
+function drawExitLabel(ctx: CanvasRenderingContext2D, e: SceneExit, layout: SceneLayout, mine: RenderSprite | undefined): void {
+  if (mine && Math.hypot(mine.x - (e.x + e.w / 2), mine.y - (e.y + e.h / 2)) > 220) return;
+  const edge = exitEdge(e, layout);
+  const text = e.label;
+  if (edge === "top") label(ctx, text, e.x + e.w / 2, e.y + e.h + 14, "#f4d878");
+  else if (edge === "bottom") label(ctx, text, e.x + e.w / 2, e.y - 8, "#f4d878");
+  else if (edge === "left") label(ctx, text, e.x + e.w + 8, e.y + e.h / 2 + 4, "#f4d878", "left");
+  else label(ctx, text, e.x - 8, e.y + e.h / 2 + 4, "#f4d878", "right");
+}
+
+// --- hotspot markers ---
+
+function drawHotspotMarker(ctx: CanvasRenderingContext2D, h: SceneHotspot, state: DrawState): void {
+  const x = snap(h.x);
+  const y = snap(h.y);
+  const found = h.kind === "clue" && h.refId != null && state.discoveredClues.has(h.refId);
+
+  if (found) {
+    // collected: little green check
+    const c = "#7ac88a";
+    rect(ctx, x - 6, y, PX, PX, c);
+    rect(ctx, x - 4, y + 2, PX, PX, c);
+    rect(ctx, x - 2, y + 4, PX, PX, c);
+    rect(ctx, x, y + 2, PX, PX, c);
+    rect(ctx, x + 2, y, PX, PX, c);
+    rect(ctx, x + 4, y - 2, PX, PX, c);
+    rect(ctx, x + 6, y - 4, PX, PX, c);
+    return;
+  }
+
+  if (h.kind === "sign") {
+    shadow(ctx, x, y + 12, 8, 3);
+    rect(ctx, x - 2, y - 2, 4, 16, "#3a2a1a");
+    rect(ctx, x - 12, y - 18, 24, 16, "#120d0a");
+    rect(ctx, x - 10, y - 16, 20, 12, "#a88a58");
+    rect(ctx, x - 10, y - 16, 20, PX, "#c8aa78");
+    rect(ctx, x - 6, y - 12, 12, PX, "#5a4020");
+    rect(ctx, x - 6, y - 8, 8, PX, "#5a4020");
+    return;
+  }
+
+  // clue: twinkling four-point star + bobbing
+  const t = Math.floor(state.time / 260) % 4;
+  const bob = t === 1 || t === 2 ? -PX : 0;
+  const by = y + bob;
+  const big = t % 2 === 0;
+  rect(ctx, x - PX, by - PX, PX * 2, PX * 2, "#fff0a0");
+  rect(ctx, x - PX, by - 3 * PX, PX * 2, PX * 2, "#e8c050");
+  rect(ctx, x - PX, by + PX, PX * 2, PX * 2, "#e8c050");
+  rect(ctx, x - 3 * PX, by - PX, PX * 2, PX * 2, "#e8c050");
+  rect(ctx, x + PX, by - PX, PX * 2, PX * 2, "#e8c050");
+  if (big) {
+    rect(ctx, x - PX, by - 5 * PX, PX * 2, PX, "#b88a30");
+    rect(ctx, x - PX, by + 4 * PX, PX * 2, PX, "#b88a30");
+    rect(ctx, x - 5 * PX, by - PX, PX, PX * 2, "#b88a30");
+    rect(ctx, x + 4 * PX, by - PX, PX, PX * 2, "#b88a30");
+  }
+}
+
+// --- prompt + speech bubble ---
+
+function clampX(x: number, w: number, view: DrawState["view"]): number {
+  return Math.max(view.x + 4, Math.min(view.x + view.w - w - 4, x));
+}
+
+function drawPrompt(ctx: CanvasRenderingContext2D, h: SceneHotspot, state: DrawState): void {
+  const maxW = 232;
+  const lines = wrapText(ctx, h.prompt ?? "", maxW);
+  const verb = h.kind === "clue" ? "inspect" : h.kind === "npc" ? "talk" : "read";
+  const hint = `[E] ${verb}`;
+  const widest = Math.max(...lines.map((l) => ctx.measureText(l).width), 0);
+  const w = snap(Math.max(widest, ctx.measureText(hint).width) + 24);
+  const boxH = snap(lines.length * 12 + 12 + 14 + 8);
+  const x = snap(clampX(h.x - w / 2, w, state.view));
+  const y = snap(Math.max(state.view.y + 4, h.y - 84 - boxH + 28));
+  dialogBox(ctx, x, y, w, boxH, "#241c16", "#8a6a3a");
+  ctx.font = `8px "Press Start 2P", "Courier New", monospace`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = "#f0e4c8";
+  lines.forEach((l, i) => ctx.fillText(l, x + 12, y + 20 + i * 12));
+  ctx.fillStyle = "#e8c050";
+  ctx.fillText(hint, x + 12, y + 20 + lines.length * 12 + 6);
+}
+
+function drawBubble(ctx: CanvasRenderingContext2D, bx: number, by: number, text: string, view: DrawState["view"]): void {
+  const lines = wrapText(ctx, text, 190);
+  if (lines.length === 0) return;
+  const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
+  const w = snap(widest + 24);
+  const h = snap(lines.length * 12 + 16);
+  const x = snap(clampX(bx, w, view));
+  // keep clear of the location chip HUD in the top-left corner
+  const y = snap(Math.max(view.y + 40, by - h));
+  dialogBox(ctx, x, y, w, h);
+  // tail
+  rect(ctx, x + 10, y + h, 8, PX, "#120d0a");
+  rect(ctx, x + 12, y + h + PX, 4, PX, "#120d0a");
+  rect(ctx, x + 12, y + h - PX, 4, PX * 2, "#f0e4c8");
+  ctx.font = `8px "Press Start 2P", "Courier New", monospace`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
+  ctx.fillStyle = "#2a1c10";
+  lines.forEach((l, i) => ctx.fillText(l, x + 12, y + 20 + i * 12 - 2));
+}
+
+// --- hit-testing helpers (used by ScenePlayfield) ---
+
 export function hitSprite(sprites: RenderSprite[], x: number, y: number, radius = 24): RenderSprite | null {
   for (const s of sprites) {
     if (Math.hypot(s.x - x, s.y - y) < radius) return s;

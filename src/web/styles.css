@@ -894,8 +894,8 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
 .sprite-hud { display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: 100%; max-width: 800px; }
 .sprite-hint { color: var(--muted); font-size: 0.8rem; }
 .playfield { position: relative; width: 100%; max-width: 800px; }
-.playfield .sprite-canvas { display: block; width: 100%; }
-.playfield-chip { position: absolute; top: 0.75rem; left: 0.75rem; padding: 0.25rem 0.75rem; border-radius: 999px; background: rgba(16, 20, 18, 0.85); border: 1px solid var(--line); color: var(--ink); font-size: 0.8rem; letter-spacing: 0.04em; pointer-events: none; }
+.playfield .sprite-canvas { display: block; width: 100%; image-rendering: crisp-edges; image-rendering: pixelated; }
+.playfield-chip { position: absolute; top: 0.75rem; left: 0.75rem; padding: 0.4rem 0.7rem; border-radius: 0; background: #120d0a; border: 2px solid #8a6a3a; box-shadow: 0 0 0 2px #120d0a; color: #f0e4c8; font-family: "Press Start 2P", "Courier New", monospace; font-size: 0.55rem; line-height: 1; pointer-events: none; }
 .playfield-error { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; padding: 2rem; }
 
 /* Landing pages */

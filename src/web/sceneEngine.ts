@@ -1,4 +1,5 @@
 import type { SceneLayout, SceneProp, SceneHotspot, SceneExit } from "./clientApi";
+import { PX } from "./pixel";
 
 /**
  * Pure playfield logic: collision, movement, camera and hotspot/exit queries.
@@ -85,9 +86,11 @@ export function viewportSize(layout: SceneLayout): Size {
 /** Camera top-left so the player stays centered, clamped to world bounds. */
 export function cameraFor(pos: Vec, layout: SceneLayout): Vec {
   const vp = viewportSize(layout);
+  // Snapped to the art-pixel grid so terrain/sprites never shimmer while scrolling.
+  const clampSnap = (v: number, max: number) => Math.max(0, Math.min(max, Math.round(v / PX) * PX));
   return {
-    x: Math.max(0, Math.min(layout.size.width - vp.width, pos.x - vp.width / 2)),
-    y: Math.max(0, Math.min(layout.size.height - vp.height, pos.y - vp.height / 2)),
+    x: clampSnap(pos.x - vp.width / 2, layout.size.width - vp.width),
+    y: clampSnap(pos.y - vp.height / 2, layout.size.height - vp.height),
   };
 }
 
