@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { sendMessageStream, talkToNpc, type PublicWorldNpc } from "../clientApi";
+import { ProgressiveText } from "./ProgressiveText";
 
 type Props = {
   /** "npc" = in-character NPC dialogue; "narrator" = talk to the DM. */
@@ -10,12 +11,17 @@ type Props = {
   dmName?: string;
   sessionId?: string | null;
   characterName?: string;
+  /**
+   * Render as a band inside the play screen (Pokémon style) instead of a
+   * floating overlay: the map stays visible above the dialog box.
+   */
+  inline?: boolean;
   onClose: () => void;
 };
 
 type Line = { role: "npc" | "player"; text: string };
 
-export function NpcDialog({ mode, npc, dmName, sessionId, characterName, onClose }: Props) {
+export function NpcDialog({ mode, npc, dmName, sessionId, characterName, inline = false, onClose }: Props) {
   const [lines, setLines] = useState<Line[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -79,11 +85,14 @@ export function NpcDialog({ mode, npc, dmName, sessionId, characterName, onClose
     onClose();
   };
 
-  return (
-    <div className="npc-dialog-overlay" onClick={close}>
-      <div className="npc-dialog-wrap" onClick={(e) => e.stopPropagation()}>
-        <div className="npc-bubble-tail" aria-hidden="true" />
-        <div className="npc-dialog panel" role="dialog" aria-label={`${subtitle}: ${title}`}>
+  const wide = mode === "narrator";
+
+  const dialog = (
+        <div
+          className={`npc-dialog panel${inline ? " inline-band" : wide ? " narrator-wide" : ""}`}
+          role="dialog"
+          aria-label={`${subtitle}: ${title}`}
+        >
           <header className="npc-dialog-head">
             <div>
               <p className="eyebrow">{subtitle}</p>
@@ -96,12 +105,27 @@ export function NpcDialog({ mode, npc, dmName, sessionId, characterName, onClose
           {description && <p className="muted small npc-dialog-desc">{description}</p>}
 
           <div className="npc-dialog-log" aria-live="polite">
-            {lines.map((line, i) => (
-              <p key={i} className={`npc-line ${line.role}`}>
-                <strong>{line.role === "npc" ? title : "You"}:</strong>{" "}
-                {line.text || (busy ? "…" : "")}
-              </p>
-            ))}
+            {lines.map((line, i) =>
+              line.role === "player" ? (
+                <p key={i} className="npc-line player">
+                  <strong>You:</strong> {line.text}
+                </p>
+              ) : (
+                <div key={i} className="npc-line npc">
+                  <strong>{title}:</strong>{" "}
+                  {line.text === "" ? (
+                    busy ? "…" : ""
+                  ) : (
+                    <ProgressiveText
+                      text={line.text}
+                      streaming={busy && i === lines.length - 1}
+                      instant={i !== lines.length - 1}
+                      replace
+                    />
+                  )}
+                </div>
+              ),
+            )}
           </div>
 
           {error && <p className="error">{error}</p>}
@@ -126,6 +150,16 @@ export function NpcDialog({ mode, npc, dmName, sessionId, characterName, onClose
             </button>
           </form>
         </div>
+  );
+
+  // Pokémon style: the band lives inside the play screen, map stays visible.
+  if (inline) return dialog;
+
+  return (
+    <div className={`npc-dialog-overlay${wide ? " narrator-mode" : ""}`} onClick={close}>
+      <div className="npc-dialog-wrap" onClick={(e) => e.stopPropagation()}>
+        {!wide && <div className="npc-bubble-tail" aria-hidden="true" />}
+        {dialog}
       </div>
     </div>
   );

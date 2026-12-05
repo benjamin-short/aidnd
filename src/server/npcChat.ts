@@ -120,6 +120,7 @@ export function npcSystemPrompt(npc: NpcIdentity, playerCharName?: string): stri
     "",
     "STAY IN CHARACTER. You are the NPC, never the Dungeon Master. Do not narrate the scene, resolve dice, or control the player.",
     "Keep it short — one to three sentences of spoken dialogue, optionally with a brief action in *asterisks*.",
+    "Break an action and a line of speech onto separate lines when you use both.",
     "",
     "You KNOW these things and may mention them if the conversation turns there:",
     knows,

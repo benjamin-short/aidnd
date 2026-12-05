@@ -23,11 +23,23 @@ export function getClient(): OpenAI {
   return client;
 }
 
+/**
+ * Pacing rules for the pixel-RPG dialog box: the UI reveals replies paragraph
+ * by paragraph behind a continue arrow, so the model must write in short
+ * paragraphs rather than walls of text.
+ */
+export const DIALOG_FORMAT_RULES = `Dialog formatting (this is a pixel-art RPG text box revealed paragraph by paragraph):
+- Write in short paragraphs of one to two sentences, each separated by a blank line. Hard cap: never more than two sentences in a paragraph — more to say means a new paragraph.
+- Pace the scene with line breaks: one beat (action, description, or line of dialogue) per paragraph.
+- Put spoken dialogue on its own line, in quotes.
+- Plain text only: no markdown (**, *, #, -) — the dialog box renders raw text.
+- Never write a wall of text. At most four paragraphs per reply unless the player explicitly asks for more.`;
+
 export function systemPromptFor(difficultyId: DifficultyId = "neutral", adventureId: AdventureId = "murder"): string {
   // Adventure-specific prompts take precedence; fall back to the generic one
   const adventure = getDifficultyForAdventure(adventureId, difficultyId);
-  if (adventure) return adventure.systemPrompt;
-  return getDifficulty(difficultyId).systemPrompt;
+  const base = adventure ? adventure.systemPrompt : getDifficulty(difficultyId).systemPrompt;
+  return `${base}\n\n${DIALOG_FORMAT_RULES}`;
 }
 
 export function createMessageHistory(

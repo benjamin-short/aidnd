@@ -218,8 +218,58 @@ input {
 .chat-panel {
   display: flex;
   flex-direction: column;
-  min-height: 60vh;
+  min-height: 0;
   overflow: hidden;
+}
+
+/* Wide pixel-RPG dialog box across the bottom of the screen */
+.dialog-box {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  background: #171009;
+  border: 3px solid #8a6a3a;
+  box-shadow: inset 0 0 0 2px #120d0a;
+  clip-path: polygon(
+    0 8px, 8px 8px, 8px 0,
+    calc(100% - 8px) 0, calc(100% - 8px) 8px, 100% 8px,
+    100% calc(100% - 8px), calc(100% - 8px) calc(100% - 8px), calc(100% - 8px) 100%,
+    8px 100%, 8px calc(100% - 8px), 0 calc(100% - 8px)
+  );
+}
+.dialog-box .messages { max-height: 34vh; }
+.dialog-box .bubble { max-width: 100%; border-radius: 0; border-width: 2px; }
+.dialog-box .bubble.assistant { background: #241c16; border-color: #5a4630; }
+.dialog-box .bubble.user { background: #1d1712; border-color: #3a2e24; }
+.dialog-box .bubble header,
+.dialog-box .bubble-body { font-family: "Press Start 2P", "Courier New", monospace; }
+.dialog-box .bubble header { font-size: 0.5rem; }
+.dialog-box .bubble-body,
+.dialog-box .progressive-para { font-size: 0.55rem; line-height: 1.9; }
+.dialog-box .composer { border-top: 2px solid #5a4630; background: #120d0a; }
+.dialog-box .composer input { border-radius: 0; border: 2px solid #120d0a; background: #241c16; font-family: "Press Start 2P", "Courier New", monospace; font-size: 0.55rem; }
+
+/* Paragraph-by-paragraph reveal with a continue arrow */
+.progressive-text { display: flex; flex-direction: column; }
+/* fixed-height page box: one paragraph at a time, replaced on continue */
+.progressive-body-fixed { height: 6.4em; overflow-y: auto; }
+.progressive-para { margin: 0 0 0.7em; white-space: pre-wrap; }
+.progressive-para:last-child { margin-bottom: 0; }
+.continue-arrow {
+  align-self: flex-end;
+  margin-top: 0.5rem;
+  padding: 0.2rem 0.5rem;
+  background: none;
+  border: none;
+  color: #e8c050;
+  font-size: 0.7rem;
+  line-height: 1;
+  cursor: pointer;
+  animation: arrow-blink 1s steps(2, jump-none) infinite;
+}
+.continue-arrow:hover { color: #fff0a0; }
+@keyframes arrow-blink {
+  50% { opacity: 0.25; }
 }
 
 .messages {
@@ -894,13 +944,21 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
 .sprite-hud { display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: 100%; max-width: 800px; }
 .sprite-hud-actions { display: flex; align-items: center; gap: 0.5rem; }
 .sprite-hint { color: var(--muted); font-size: 0.8rem; }
-.playfield { position: relative; width: 100%; max-width: 800px; }
-.playfield .sprite-canvas { display: block; width: 100%; image-rendering: crisp-edges; image-rendering: pixelated; }
+.playfield { position: relative; width: 100%; max-width: 800px; flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.playfield .sprite-canvas { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; image-rendering: crisp-edges; image-rendering: pixelated; }
 .playfield-chip { position: absolute; top: 0.75rem; left: 0.75rem; padding: 0.4rem 0.7rem; border-radius: 0; background: #120d0a; border: 2px solid #8a6a3a; box-shadow: 0 0 0 2px #120d0a; color: #f0e4c8; font-family: "Press Start 2P", "Courier New", monospace; font-size: 0.55rem; line-height: 1; pointer-events: none; }
 .playfield-error { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; padding: 2rem; }
 
 /* NPC/narrator dialogue — pixel-art speech bubble, bottom-right corner */
 .npc-dialog-overlay { position: fixed; inset: 0; background: rgba(8, 10, 12, 0.25); display: flex; align-items: flex-end; justify-content: flex-end; z-index: 50; padding: 1.25rem; }
+/* narrator mode: one wide box across the bottom instead of a corner bubble */
+.npc-dialog-overlay.narrator-mode { justify-content: stretch; background: rgba(8, 10, 12, 0.35); }
+.npc-dialog-overlay.narrator-mode .npc-dialog-wrap { width: 100%; }
+.npc-dialog.narrator-wide { width: 100%; max-height: 46vh; }
+.npc-dialog.narrator-wide .npc-dialog-log { max-height: 30vh; }
+/* inline band inside the play screen (map stays visible above it) */
+.npc-dialog.inline-band { width: 100%; max-width: 800px; max-height: none; min-height: 0; }
+.npc-dialog.inline-band .npc-dialog-log { max-height: 22vh; }
 .npc-dialog-wrap { position: relative; display: flex; }
 /* stepped pixel tail pointing up out of the bubble */
 .npc-bubble-tail { position: absolute; top: -13px; right: 44px; width: 28px; height: 14px; pointer-events: none; }

@@ -72,9 +72,10 @@ export function GameScreen({
   const inCombat = Boolean(combat?.active);
 
   return (
-    <main className="layout">
-      <CharacterPanel character={character} combat={combat} />
-      <section className="panel chat-panel">
+    <>
+      <main className="layout">
+        <CharacterPanel character={character} combat={combat} />
+        <section className="panel chat-panel">
         <div className="action-bar">
           {!inCombat ? (
             <>
@@ -142,25 +143,6 @@ export function GameScreen({
         {sessionId && onSceneChange && (
           <SceneBar scene={scene ?? null} onChange={onSceneChange} disabled={busy} />
         )}
-        <Messages messages={messages} busy={busy} currentUserId={currentUserId} />
-        <form className="composer" onSubmit={submit}>
-          <input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder={`What do you do next?  (${dmName} is watching)`}
-            disabled={busy}
-            autoComplete="off"
-          />
-          {streaming ? (
-            <button type="button" className="action damage" onClick={onCancel}>
-              Cancel
-            </button>
-          ) : (
-            <button type="submit" className="primary" disabled={busy || !input.trim()}>
-              Send
-            </button>
-          )}
-        </form>
         {showDice && sessionId && onRoll && (
           <DicePanel
             history={diceHistory ?? []}
@@ -180,7 +162,31 @@ export function GameScreen({
           />
         )}
         {error && <p className="error">{error}</p>}
+        </section>
+      </main>
+
+      {/* Wide pixel-RPG dialog box across the bottom of the screen */}
+      <section className="dialog-box">
+        <Messages messages={messages} busy={busy} currentUserId={currentUserId} />
+        <form className="composer" onSubmit={submit}>
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder={`What do you do next?  (${dmName} is watching)`}
+            disabled={busy}
+            autoComplete="off"
+          />
+          {streaming ? (
+            <button type="button" className="action damage" onClick={onCancel}>
+              Cancel
+            </button>
+          ) : (
+            <button type="submit" className="primary" disabled={busy || !input.trim()}>
+              Send
+            </button>
+          )}
+        </form>
       </section>
-    </main>
+    </>
   );
 }

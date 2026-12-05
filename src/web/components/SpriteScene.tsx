@@ -121,24 +121,6 @@ export function SpriteScene({
 
   return (
     <div className="sprite-scene">
-      {talkingTo && (
-        <NpcDialog
-          mode="npc"
-          npc={talkingTo}
-          sessionId={sessionId}
-          characterName={characterName}
-          onClose={() => setTalkingTo(null)}
-        />
-      )}
-      {narratorOpen && !talkingTo && (
-        <NpcDialog
-          mode="narrator"
-          dmName={dmName}
-          sessionId={sessionId}
-          characterName={characterName}
-          onClose={() => setNarratorOpen(false)}
-        />
-      )}
       {loadError ? (
         <div className="panel playfield-error">
           <p className="error">{loadError}</p>
@@ -172,6 +154,26 @@ export function SpriteScene({
           dmName={dmName}
           dmSnark={dmSnark}
           inputLocked={dialogOpen}
+        />
+      )}
+      {talkingTo && (
+        <NpcDialog
+          inline
+          mode="npc"
+          npc={talkingTo}
+          sessionId={sessionId}
+          characterName={characterName}
+          onClose={() => setTalkingTo(null)}
+        />
+      )}
+      {narratorOpen && !talkingTo && (
+        <NpcDialog
+          inline
+          mode="narrator"
+          dmName={dmName}
+          sessionId={sessionId}
+          characterName={characterName}
+          onClose={() => setNarratorOpen(false)}
         />
       )}
       <div className="sprite-hud">
