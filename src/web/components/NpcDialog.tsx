@@ -60,7 +60,15 @@ export function NpcDialog({ mode, npc, dmName, sessionId, characterName, onClose
         );
       }
     } catch (e: unknown) {
-      if (!closedRef.current) setError(e instanceof Error ? e.message : String(e));
+      if (!closedRef.current) {
+        // drop an empty half-streamed narrator line so the log stays clean
+        setLines((prev) =>
+          prev[prev.length - 1]?.role === "npc" && prev[prev.length - 1].text === ""
+            ? prev.slice(0, -1)
+            : prev,
+        );
+        setError(e instanceof Error ? e.message : String(e));
+      }
     } finally {
       if (!closedRef.current) setBusy(false);
     }
