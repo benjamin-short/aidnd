@@ -643,6 +643,8 @@ export function App() {
         <SpriteScene
           myUserId={user?.id ?? ""}
           myUsername={user?.username ?? "You"}
+          sessionId={sessionId}
+          characterName={character?.name}
           locationId={scene ?? "twisted-tea-kettle"}
           otherSprites={otherSprites
             .filter((sp) => sp.userId !== (user?.id ?? ""))

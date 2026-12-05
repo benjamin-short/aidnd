@@ -37,6 +37,13 @@ export function createMessageHistory(
   return [{ role: "system", content: systemPromptFor(difficultyId, adventureId) }];
 }
 
+/** Extra params every completion shares (e.g. disabling reasoning). */
+function completionExtras(): Record<string, unknown> {
+  return config.omlx.disableThinking
+    ? { chat_template_kwargs: { enable_thinking: false } }
+    : {};
+}
+
 export async function sampleReply(
   messages: ChatMessage[],
   model = config.omlx.model,
@@ -45,10 +52,14 @@ export async function sampleReply(
   const response = await openai.chat.completions.create({
     model,
     messages: messages as ChatCompletionMessageParam[],
+    ...completionExtras(),
   });
 
   const choice = response.choices?.[0];
-  const content = choice?.message?.content;
+  const message = choice?.message;
+  // Reasoning models may leave `content` empty; fall back to the trace rather
+  // than failing the turn outright.
+  const content = message?.content ?? (message as { reasoning_content?: string } | undefined)?.reasoning_content;
   if (typeof content === "string" && content.length > 0) {
     return content;
   }
@@ -85,15 +96,27 @@ export async function streamReply(
     model,
     messages: next as ChatCompletionMessageParam[],
     stream: true,
+    ...completionExtras(),
   });
 
   let reply = "";
+  let reasoning = "";
   for await (const chunk of stream) {
-    const delta = chunk.choices?.[0]?.delta?.content;
-    if (typeof delta === "string" && delta.length > 0) {
-      reply += delta;
-      onChunk(delta);
+    const delta = chunk.choices?.[0]?.delta as
+      | { content?: string; reasoning_content?: string }
+      | undefined;
+    const text = delta?.content;
+    if (typeof text === "string" && text.length > 0) {
+      reply += text;
+      onChunk(text);
     }
+    if (!reply && typeof delta?.reasoning_content === "string") reasoning += delta.reasoning_content;
+  }
+
+  // Some reasoning models stream only a trace; use it rather than erroring.
+  if (!reply && reasoning) {
+    reply = reasoning;
+    onChunk(reply);
   }
 
   if (reply.length === 0) {

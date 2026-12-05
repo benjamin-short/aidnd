@@ -8,6 +8,7 @@
 import { loadWorld, publicWorld } from "../src/server/world.js";
 import { loadMystery, publicMystery } from "../src/server/mystery.js";
 import { loadSceneLayout, publicSceneLayout, type SceneLayout } from "../src/server/sceneLayout.js";
+import { loadNpc, npcLeaksSecret, npcSystemPrompt, type NpcIdentity } from "../src/server/npcChat.js";
 
 const failures: string[] = [];
 
@@ -108,6 +109,35 @@ if (tavern) {
       }
     }
   }
+}
+
+// NPC dialogue: the system prompt is secret-bounded, and the leak guard
+// catches a reply that names something the NPC must not know.
+const innkeeper = await loadNpc("innkeeper");
+check("innkeeper npc not found", innkeeper !== null);
+if (innkeeper) {
+  const prompt = npcSystemPrompt(innkeeper, "Hero");
+  // the prompt must include the knows/doesNotKnow lists and forbid leaking
+  check("npc prompt omits knows", prompt.includes(innkeeper.knows[0] ?? ""));
+  check("npc prompt omits doesNotKnow", prompt.includes(innkeeper.doesNotKnow[0] ?? ""));
+  check("npc prompt lacks stay-in-character", prompt.includes("STAY IN CHARACTER"));
+  // the leak guard flags a reply that names a forbidden fact
+  const secret = innkeeper.doesNotKnow[0] ?? "";
+  if (secret) {
+    check("npc leak guard misses a secret", npcLeaksSecret(innkeeper, `Tell me about ${secret}.`) !== null);
+    check("npc leak guard false-positives", npcLeaksSecret(innkeeper, "The night was quiet and the ale was good.") === null);
+  }
+  // a crafted NPC identity exercises the guard independent of data files
+  const synthetic: NpcIdentity = {
+    id: "synthetic",
+    name: "Synthetic",
+    type: "npc",
+    location: "test",
+    description: "test",
+    knows: [],
+    doesNotKnow: ["the ledger page name"],
+  };
+  check("synthetic leak guard misses", npcLeaksSecret(synthetic, "The ledger page name is everything.") !== null);
 }
 
 if (failures.length) {

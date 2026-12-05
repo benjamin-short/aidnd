@@ -743,6 +743,14 @@ export function getSceneLayout(locationId: string) {
   return request<{ layout: SceneLayout }>(`/api/scenes/${encodeURIComponent(locationId)}/layout`);
 }
 
+/** Talk to an NPC in-character. Returns the NPC's dialogue line. */
+export function talkToNpc(npcId: string, message: string, sessionId?: string, characterName?: string) {
+  return request<{ reply: string; npcId: string; npcName: string }>(`/api/npcs/${encodeURIComponent(npcId)}/talk`, {
+    method: "POST",
+    body: JSON.stringify({ message, sessionId, characterName }),
+  });
+}
+
 // --- admin / map builder ---
 export function getAdminWorld() {
   return request<WorldData>("/api/admin/world");

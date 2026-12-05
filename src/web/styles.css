@@ -898,6 +898,19 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
 .playfield-chip { position: absolute; top: 0.75rem; left: 0.75rem; padding: 0.4rem 0.7rem; border-radius: 0; background: #120d0a; border: 2px solid #8a6a3a; box-shadow: 0 0 0 2px #120d0a; color: #f0e4c8; font-family: "Press Start 2P", "Courier New", monospace; font-size: 0.55rem; line-height: 1; pointer-events: none; }
 .playfield-error { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; padding: 2rem; }
 
+/* NPC dialogue overlay */
+.npc-dialog-overlay { position: fixed; inset: 0; background: rgba(8, 10, 12, 0.6); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 1rem; }
+.npc-dialog { width: min(520px, 100%); max-height: 80vh; display: flex; flex-direction: column; gap: 0.75rem; padding: 1.25rem; }
+.npc-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.npc-dialog-head h3 { margin: 0; }
+.npc-dialog-desc { margin: 0; }
+.npc-dialog-log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; min-height: 120px; max-height: 40vh; padding: 0.5rem; border: 1px solid var(--line); border-radius: 8px; background: rgba(0, 0, 0, 0.15); }
+.npc-line { margin: 0; font-size: 0.9rem; line-height: 1.4; }
+.npc-line.player { color: var(--muted); text-align: right; }
+.npc-line.npc strong { color: var(--accent, #c4a35a); }
+.npc-dialog-form { display: flex; gap: 0.5rem; }
+.npc-dialog-form input { flex: 1; }
+
 /* Landing pages */
 .landing {
   flex: 1;

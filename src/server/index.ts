@@ -36,6 +36,7 @@ import { listMysteries, formatMysteryForPlayer, loadMystery, publicMystery } fro
 import { heartbeat, getOnline, setSession as setPresenceSession } from "./presence.js";
 import { setSpritePosition, getSpritePositions } from "./spritePresence.js";
 import { loadSceneLayout, publicSceneLayout } from "./sceneLayout.js";
+import { talkToNpc } from "./npcChat.js";
 import { findUserByUsername } from "./auth.js";
 import { getAdventure, ADVENTURES } from "./adventures.js";
 import { loadWorld, publicWorld } from "./world.js";
@@ -394,6 +395,30 @@ app.get("/api/scenes/:locationId/layout", async (c) => {
   const layout = await loadSceneLayout(c.req.param("locationId"));
   if (!layout) return c.json({ error: "No layout for this location" }, 404);
   return c.json({ layout: publicSceneLayout(layout) });
+});
+
+// --- talk to an NPC (in-character LLM dialogue, secret-bounded) ---
+app.post("/api/npcs/:id/talk", async (c) => {
+  const user = await optionalUser(c);
+  if (!user) return c.json({ error: "Sign in to talk to NPCs" }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  const message = typeof body?.message === "string" ? body.message.trim() : "";
+  if (!message) return c.json({ error: "message required" }, 400);
+  if (message.length > 2000) return c.json({ error: "message too long" }, 400);
+  try {
+    const sessionId = typeof body?.sessionId === "string" ? body.sessionId : undefined;
+    const result = await talkToNpc(
+      c.req.param("id"),
+      message,
+      typeof body?.characterName === "string" ? body.characterName : undefined,
+      sessionId,
+    );
+    return c.json(result);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const status = msg.includes("Unknown NPC") ? 404 : 500;
+    return c.json({ error: msg }, status);
+  }
 });
 
 // --- sessions ---

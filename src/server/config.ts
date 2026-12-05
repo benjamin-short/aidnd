@@ -21,6 +21,13 @@ export const config = {
     baseUrl: process.env.OMLX_BASE_URL ?? "http://127.0.0.1:6969/v1",
     model: process.env.OMLX_MODEL ?? "Inkling 2 Mini",
     timeoutMs: Number(process.env.OMLX_TIMEOUT_MS ?? 600_000),
+    /**
+     * Reasoning models (Qwen3.x) burn the token budget on chain-of-thought and
+     * return an empty `content` for short roleplay replies. This disables that
+     * via chat_template_kwargs.enable_thinking; non-reasoning models ignore it.
+     */
+    disableThinking:
+      (process.env.OMLX_DISABLE_THINKING ?? "true").toLowerCase() !== "false",
   },
   isProd: process.env.NODE_ENV === "production",
 } as const;

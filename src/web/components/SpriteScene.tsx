@@ -7,6 +7,7 @@ import {
   type SceneLayout,
 } from "../clientApi";
 import { ScenePlayfield, type RemoteSprite } from "./ScenePlayfield";
+import { NpcDialog } from "./NpcDialog";
 
 export type Sprite = {
   userId: string;
@@ -31,6 +32,10 @@ type Props = {
   onLeave: () => void;
   dmName?: string;
   dmSnark?: string;
+  /** Session id, used to scope NPC conversation history. */
+  sessionId?: string | null;
+  /** Player character name, passed to the NPC for in-character address. */
+  characterName?: string;
 };
 
 // World NPC descriptions are global and static during a session — fetch once.
@@ -68,10 +73,13 @@ export function SpriteScene({
   onLeave,
   dmName,
   dmSnark,
+  sessionId,
+  characterName,
 }: Props) {
   const [layout, setLayout] = useState<SceneLayout | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [npcs, setNpcs] = useState<Map<string, PublicWorldNpc>>(new Map());
+  const [talkingTo, setTalkingTo] = useState<PublicWorldNpc | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -93,11 +101,25 @@ export function SpriteScene({
   }, [locationId]);
 
   const handleNpc = (hotspot: SceneHotspot) => {
-    onNpc?.(hotspot, hotspot.refId ? npcs.get(hotspot.refId) ?? null : null);
+    const npc = hotspot.refId ? npcs.get(hotspot.refId) ?? null : null;
+    if (npc) {
+      // Open an in-character dialogue with the NPC.
+      setTalkingTo(npc);
+    } else {
+      onNpc?.(hotspot, null);
+    }
   };
 
   return (
     <div className="sprite-scene">
+      {talkingTo && (
+        <NpcDialog
+          npc={talkingTo}
+          sessionId={sessionId}
+          characterName={characterName}
+          onClose={() => setTalkingTo(null)}
+        />
+      )}
       {loadError ? (
         <div className="panel playfield-error">
           <p className="error">{loadError}</p>
