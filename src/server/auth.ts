@@ -14,7 +14,52 @@ export type User = {
   admin?: boolean;
 };
 
-const sessions = new Map<string, string>(); // token -> userId
+/** token hash -> { userId, expires }. Persisted so dev restarts don't log everyone out. */
+type StoredSession = { userId: string; expires: number };
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const sessions = new Map<string, StoredSession>();
+let sessionsLoaded: Promise<void> | null = null;
+
+function hashToken(token: string): string {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+function sessionsFile(): string {
+  // No ".json" suffix: findUserByUsername only reads *.json files in this dir.
+  return path.join(config.dataDir, "users", ".sessions");
+}
+
+function loadSessions(): Promise<void> {
+  sessionsLoaded ??= (async () => {
+    try {
+      const raw = JSON.parse(await fs.readFile(sessionsFile(), "utf8")) as Record<string, StoredSession>;
+      const now = Date.now();
+      for (const [h, v] of Object.entries(raw)) {
+        if (v && typeof v.userId === "string" && v.expires > now) sessions.set(h, v);
+      }
+    } catch {
+      // no file yet / unreadable: start empty
+    }
+  })();
+  return sessionsLoaded;
+}
+
+async function saveSessions(): Promise<void> {
+  try {
+    await ensureUsersDir();
+    await fs.writeFile(sessionsFile(), JSON.stringify(Object.fromEntries(sessions)), { encoding: "utf8", mode: 0o600 });
+  } catch (err) {
+    console.warn("could not persist sessions:", err instanceof Error ? err.message : err);
+  }
+}
+
+async function issueToken(userId: string): Promise<string> {
+  await loadSessions();
+  const token = crypto.randomBytes(32).toString("hex");
+  sessions.set(hashToken(token), { userId, expires: Date.now() + SESSION_TTL_MS });
+  await saveSessions();
+  return token;
+}
 
 function usersDir(): string {
   return path.join(config.dataDir, "users");
@@ -94,8 +139,7 @@ export async function registerUser(username: string, password: string): Promise<
     admin: config.adminUsers.includes(trimmedName.toLowerCase()),
   };
   await writeUserFile(user);
-  const token = crypto.randomBytes(32).toString("hex");
-  sessions.set(token, user.id);
+  const token = await issueToken(user.id);
   return { user, token };
 }
 
@@ -108,20 +152,27 @@ export async function loginUser(username: string, password: string): Promise<{ u
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
     throw new Error("Invalid username or password.");
   }
-  const token = crypto.randomBytes(32).toString("hex");
-  sessions.set(token, user.id);
+  const token = await issueToken(user.id);
   return { user, token };
 }
 
 export async function authenticateTokenAsync(token: string | undefined | null): Promise<User | null> {
   if (!token) return null;
-  const userId = sessions.get(token);
-  if (!userId) return null;
-  const user = await readUserFile(userId);
+  await loadSessions();
+  const entry = sessions.get(hashToken(token));
+  if (!entry) return null;
+  if (entry.expires <= Date.now()) {
+    sessions.delete(hashToken(token));
+    return null;
+  }
+  const user = await readUserFile(entry.userId);
   if (!user) return null;
   return await ensureAdminFromEnv(user);
 }
 
 export function logoutToken(token: string): void {
-  sessions.delete(token);
+  void loadSessions().then(() => {
+    sessions.delete(hashToken(token));
+    return saveSessions();
+  });
 }

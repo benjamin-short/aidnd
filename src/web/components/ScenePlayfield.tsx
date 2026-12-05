@@ -332,7 +332,7 @@ export function ScenePlayfield({
             time: now,
             view: { x: cam.x, y: cam.y, w: vp.width, h: vp.height },
             discoveredClues: p.discoveredClues,
-            nearHotspot: nearestHotspot(posRef.current, p.layout.hotspots),
+            nearHotspot: p.inputLocked ? null : nearestHotspot(posRef.current, p.layout.hotspots),
             sprites,
             dm: p.layout.dm && p.dmName ? { x: p.layout.dm.x, y: p.layout.dm.y, name: p.dmName, snark: p.dmSnark } : null,
           });

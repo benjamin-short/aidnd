@@ -86,6 +86,7 @@ export function NpcDialog({ mode, npc, dmName, sessionId, characterName, inline 
   };
 
   const wide = mode === "narrator";
+  const current = lines[lines.length - 1];
 
   const dialog = (
         <div
@@ -102,29 +103,32 @@ export function NpcDialog({ mode, npc, dmName, sessionId, characterName, inline 
               Close
             </button>
           </header>
-          {description && <p className="muted small npc-dialog-desc">{description}</p>}
 
+          {/* One fixed-size text window: shows only the current page, like a handheld RPG. */}
           <div className="npc-dialog-log" aria-live="polite">
-            {lines.map((line, i) =>
-              line.role === "player" ? (
-                <p key={i} className="npc-line player">
-                  <strong>You:</strong> {line.text}
-                </p>
-              ) : (
-                <div key={i} className="npc-line npc">
-                  <strong>{title}:</strong>{" "}
-                  {line.text === "" ? (
-                    busy ? "…" : ""
-                  ) : (
-                    <ProgressiveText
-                      text={line.text}
-                      streaming={busy && i === lines.length - 1}
-                      instant={i !== lines.length - 1}
-                      replace
-                    />
-                  )}
-                </div>
-              ),
+            {!current ? (
+              description ? <p className="npc-line narration">{description}</p> : null
+            ) : current.role === "player" ? (
+              <div className="npc-line player">
+                <strong>You</strong>
+                <p>{current.text}</p>
+                {busy && <span className="npc-wait">…</span>}
+              </div>
+            ) : (
+              <div className="npc-line npc">
+                <strong>{title}</strong>
+                {current.text === "" ? (
+                  <span className="npc-wait">…</span>
+                ) : (
+                  <ProgressiveText
+                    key={lines.length}
+                    text={current.text}
+                    streaming={busy}
+                    replace
+                    advanceOnEnter
+                  />
+                )}
+              </div>
             )}
           </div>
 

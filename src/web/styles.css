@@ -958,7 +958,17 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
 .npc-dialog.narrator-wide .npc-dialog-log { max-height: 30vh; }
 /* inline band inside the play screen (map stays visible above it) */
 .npc-dialog.inline-band { width: 100%; max-width: 800px; max-height: none; min-height: 0; }
-.npc-dialog.inline-band .npc-dialog-log { max-height: 22vh; }
+/* the text window is a fixed size: it never grows or scrolls as the talk goes on */
+.npc-dialog.inline-band .npc-dialog-log { position: relative; height: 9.4rem; min-height: 9.4rem; max-height: 9.4rem; overflow: hidden; padding: 0.75rem 1rem; }
+.npc-dialog-log .npc-line { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 0.6rem; line-height: 2; }
+.npc-dialog-log .npc-line strong { margin-bottom: 0.35rem; font-size: 0.5rem; letter-spacing: 0.06em; }
+.npc-dialog-log .npc-line p { margin: 0; }
+.npc-dialog-log .npc-line.narration { color: #b8a070; font-style: normal; }
+.npc-dialog-log .progressive-text { flex: 1; min-height: 0; }
+.npc-dialog-log .progressive-body-fixed { height: auto; flex: 1; min-height: 0; overflow: hidden; }
+.npc-dialog-log .progressive-para { margin: 0; font-size: 0.6rem; line-height: 2; }
+.npc-dialog-log .continue-arrow { position: absolute; right: 0.9rem; bottom: 0.5rem; margin: 0; }
+.npc-wait { color: #e8c050; animation: arrow-blink 1s steps(2, jump-none) infinite; }
 .npc-dialog-wrap { position: relative; display: flex; }
 /* stepped pixel tail pointing up out of the bubble */
 .npc-bubble-tail { position: absolute; top: -13px; right: 44px; width: 28px; height: 14px; pointer-events: none; }
@@ -1015,7 +1025,7 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
 }
 .npc-line { margin: 0; font-size: 0.5rem; line-height: 1.8; }
 .npc-line strong { display: inline-block; margin-bottom: 0.2rem; }
-.npc-line.player { color: #9a8f7a; text-align: right; }
+.npc-line.player { color: #cfc2a0; }
 .npc-line.player strong { color: #b8a070; }
 .npc-line.npc strong { color: #e8c050; }
 .npc-dialog-form { display: flex; gap: 0.6rem; }

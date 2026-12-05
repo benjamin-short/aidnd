@@ -19,6 +19,8 @@ type Props = {
    * replaces the text with the next chunk instead of appending.
    */
   replace?: boolean;
+  /** Enter (with nothing typed) also advances, like pressing A. */
+  advanceOnEnter?: boolean;
   /** How long a chunk lingers before the arrow appears. */
   dwellMs?: number;
 };
@@ -69,7 +71,7 @@ export function splitChunks(text: string): string[] {
   return out.length > 0 ? out : text.trim() ? [text.trim()] : [];
 }
 
-export function ProgressiveText({ text, streaming = false, instant = false, replace = false, dwellMs = 700 }: Props) {
+export function ProgressiveText({ text, streaming = false, instant = false, replace = false, advanceOnEnter = false, dwellMs = 700 }: Props) {
   const chunks = useMemo(() => splitChunks(text), [text]);
   const [shown, setShown] = useState(1);
   const [arrowReady, setArrowReady] = useState(false);
@@ -99,6 +101,20 @@ export function ProgressiveText({ text, streaming = false, instant = false, repl
   const showArrow = !instant && !streaming && arrowReady && hasMore;
 
   const pageMode = replace && !instant;
+
+  // Enter on an empty input turns the page; a typed message still sends.
+  useEffect(() => {
+    if (!advanceOnEnter || !showArrow) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Enter") return;
+      const t = e.target;
+      if (t instanceof HTMLInputElement && t.value.trim()) return;
+      e.preventDefault();
+      setShown((s) => Math.min(s + 1, chunks.length));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [advanceOnEnter, showArrow, chunks.length]);
 
   return (
     <div className={`progressive-text${pageMode ? " progressive-replace" : ""}`}>

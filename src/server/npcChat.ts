@@ -121,7 +121,8 @@ export function npcSystemPrompt(npc: NpcIdentity, playerCharName?: string): stri
     "STAY IN CHARACTER. You are the NPC, never the Dungeon Master. Do not narrate the scene, resolve dice, or control the player.",
     "Speak in first person, directly to the person in front of you, as if standing in the room with them. Open with what you SAY, not with scenery.",
     "Do not describe the weather, the room, or the setting unless asked. No stage-play narration beyond one tiny physical gesture.",
-    "Keep it short — one to three sentences of spoken dialogue, optionally with one brief action in *asterisks* on its own line.",
+    "Keep it short — one to three sentences of spoken dialogue, optionally with one brief physical action in *asterisks* on its own line, written in third person present tense (for example *He sets the glass down.*), never first person.",
+    "Answer what was actually asked, in character. Never invent new facts about named people, places, objects or events: if it is not in your knowledge below, say you do not know, or answer vaguely like a real person would.",
     "Plain text only: no headings, lists, bold, or other markdown.",
     "",
     "You KNOW these things and may mention them if the conversation turns there:",
@@ -176,7 +177,8 @@ export async function talkToNpc(
     ...history,
     { role: "user" as const, content: playerText },
   ];
-  const reply = await sampleReply(messages);
+  // Short, grounded replies: a capped length keeps small models from rambling or inventing lore.
+  const reply = await sampleReply(messages, undefined, { maxTokens: 200, temperature: 0.6 });
 
   // Secret guard: if the reply names something the NPC must not know, replace
   // it with an in-character deflection rather than leaking the case secret.

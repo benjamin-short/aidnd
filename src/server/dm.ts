@@ -59,11 +59,14 @@ function completionExtras(): Record<string, unknown> {
 export async function sampleReply(
   messages: ChatMessage[],
   model = config.omlx.model,
+  opts: { maxTokens?: number; temperature?: number } = {},
 ): Promise<string> {
   const openai = getClient();
   const response = await openai.chat.completions.create({
     model,
     messages: messages as ChatCompletionMessageParam[],
+    ...(opts.maxTokens ? { max_tokens: opts.maxTokens } : {}),
+    ...(opts.temperature != null ? { temperature: opts.temperature } : {}),
     ...completionExtras(),
   });
 
