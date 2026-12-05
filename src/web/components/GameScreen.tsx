@@ -5,7 +5,7 @@ import { SceneBar } from "./SceneBar";
 import type { Character, CombatState, UiMessage } from "../clientApi";
 
 import { CharacterPanel } from "./CharacterPanel";
-import { Messages } from "./Messages";
+import { DmBox, Messages } from "./Messages";
 
 export function GameScreen({
   character,
@@ -70,6 +70,13 @@ export function GameScreen({
   }
 
   const inCombat = Boolean(combat?.active);
+
+  // The DM's newest reply lives in the fixed dialog window (paged, Pokémon style).
+  // Everything before it is the scrollable transcript. If the player has spoken
+  // since, the window waits (ellipsis) for the DM's answer.
+  const lastIdx = messages.length - 1;
+  const dmReply = lastIdx >= 0 && messages[lastIdx]!.role === "assistant" ? messages[lastIdx]! : null;
+  const transcript = dmReply ? messages.slice(0, lastIdx) : messages;
 
   return (
     <>
@@ -162,12 +169,13 @@ export function GameScreen({
           />
         )}
         {error && <p className="error">{error}</p>}
+        <Messages messages={transcript} busy={busy} currentUserId={currentUserId} dmName={dmName} />
         </section>
       </main>
 
       {/* Wide pixel-RPG dialog box across the bottom of the screen */}
       <section className="dialog-box">
-        <Messages messages={messages} busy={busy} currentUserId={currentUserId} />
+        <DmBox message={dmReply} messageKey={lastIdx} busy={busy} streaming={Boolean(streaming)} dmName={dmName} />
         <form className="composer" onSubmit={submit}>
           <input
             value={input}

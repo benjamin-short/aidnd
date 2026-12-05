@@ -130,6 +130,7 @@ input {
 
 .character-panel {
   padding: 1.1rem 1.15rem 1.25rem;
+  overflow-y: auto;
 }
 
 .character-panel h2 {
@@ -237,17 +238,18 @@ input {
     8px 100%, 8px calc(100% - 8px), 0 calc(100% - 8px)
   );
 }
-.dialog-box .messages { max-height: 34vh; }
-.dialog-box .bubble { max-width: 100%; border-radius: 0; border-width: 2px; }
-.dialog-box .bubble.assistant { background: #241c16; border-color: #5a4630; }
-.dialog-box .bubble.user { background: #1d1712; border-color: #3a2e24; }
-.dialog-box .bubble header,
-.dialog-box .bubble-body { font-family: "Press Start 2P", "Courier New", monospace; }
-.dialog-box .bubble header { font-size: 0.5rem; }
-.dialog-box .bubble-body,
-.dialog-box .progressive-para { font-size: 0.55rem; line-height: 1.9; }
-.dialog-box .composer { border-top: 2px solid #5a4630; background: #120d0a; }
-.dialog-box .composer input { border-radius: 0; border: 2px solid #120d0a; background: #241c16; font-family: "Press Start 2P", "Courier New", monospace; font-size: 0.55rem; }
+/* the DM window shares the NPC dialog's fixed-size text window styling */
+.dialog-box .dialog-window { margin: 0.75rem 0.75rem 0; font-family: "Press Start 2P", "Courier New", monospace; color: #f0e4c8; }
+.npc-dialog-log .narration { color: #b8a070; }
+.dialog-box .composer { border-top: 0; background: transparent; padding: 0.75rem; }
+.dialog-box .composer input { border-radius: 0; border: 3px solid #120d0a; background: #171009; font-family: "Press Start 2P", "Courier New", monospace; font-size: 0.55rem; }
+.dialog-box .composer input:focus { border-color: #8a6a3a; box-shadow: none; }
+.dialog-box .composer .primary { border-radius: 0; font-family: "Press Start 2P", "Courier New", monospace; font-size: 0.55rem; }
+.dialog-chip { align-self: flex-start; margin-bottom: 0.35rem; padding: 0.15rem 0.5rem; border: 2px solid #5a4630; color: #e8c050; font-size: 0.45rem; line-height: 1.6; }
+.transcript-empty { margin: auto; }
+/* the transcript fills the panel; the panel has a bounded height so it scrolls internally */
+main.layout { flex: none; height: clamp(26rem, 58vh, 44rem); }
+.chat-panel .messages { flex: 1; min-height: 0; max-height: none; }
 
 /* Paragraph-by-paragraph reveal with a continue arrow */
 .progressive-text { display: flex; flex-direction: column; }
@@ -816,6 +818,7 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
   .topbar h1 { font-size: 1.35rem; }
   .topbar-meta { width: 100%; justify-content: space-between; }
   .layout { grid-template-columns: 1fr; gap: 0.75rem; }
+  main.layout { height: auto; }
   .character-panel { order: 2; }
   .chat-panel { order: 1; min-height: 70vh; }
   .stat-grid { grid-template-columns: repeat(3, 1fr); }
@@ -959,7 +962,8 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
 /* inline band inside the play screen (map stays visible above it) */
 .npc-dialog.inline-band { width: 100%; max-width: 800px; max-height: none; min-height: 0; }
 /* the text window is a fixed size: it never grows or scrolls as the talk goes on */
-.npc-dialog.inline-band .npc-dialog-log { position: relative; height: 9.4rem; min-height: 9.4rem; max-height: 9.4rem; overflow: hidden; padding: 0.75rem 1rem; }
+.npc-dialog.inline-band .npc-dialog-log,
+.dialog-box .npc-dialog-log { position: relative; height: 9.4rem; min-height: 9.4rem; max-height: 9.4rem; overflow: hidden; padding: 0.75rem 1rem; }
 .npc-dialog-log .npc-line { flex: 1; min-height: 0; display: flex; flex-direction: column; font-size: 0.6rem; line-height: 2; }
 .npc-dialog-log .npc-line strong { margin-bottom: 0.35rem; font-size: 0.5rem; letter-spacing: 0.06em; }
 .npc-dialog-log .npc-line p { margin: 0; }

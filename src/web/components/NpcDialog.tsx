@@ -51,7 +51,7 @@ export function NpcDialog({ mode, npc, dmName, sessionId, characterName, inline 
         if (!sessionId) throw new Error("No active session to narrate to.");
         // Stream the narrator's reply into a live line.
         setLines((prev) => [...prev, { role: "npc", text: "" }]);
-        await sendMessageStream(
+        const payload = await sendMessageStream(
           sessionId,
           message,
           (chunk) => {
@@ -64,6 +64,16 @@ export function NpcDialog({ mode, npc, dmName, sessionId, characterName, inline 
             });
           },
         );
+        // The saved reply is authoritative (the server trims a cut-off tail).
+        const saved = [...(payload.messages ?? [])].reverse().find((m) => m.role === "assistant")?.content;
+        if (saved && !closedRef.current) {
+          setLines((prev) => {
+            const next = [...prev];
+            const last = next[next.length - 1];
+            if (last && last.role === "npc") next[next.length - 1] = { ...last, text: saved };
+            return next;
+          });
+        }
       }
     } catch (e: unknown) {
       if (!closedRef.current) {
