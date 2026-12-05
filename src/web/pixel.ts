@@ -166,6 +166,11 @@ export function dialogBox(ctx: CanvasRenderingContext2D, x: number, y: number, w
 
 const spriteCache = new Map<string, HTMLCanvasElement>();
 
+/** Look up an already-baked sprite without constructing its rows. */
+export function cachedSprite(key: string): HTMLCanvasElement | undefined {
+  return spriteCache.get(key);
+}
+
 /** Bake ASCII art rows into a 1px-per-char canvas. Missing palette keys are transparent. */
 export function bakeSprite(key: string, rows: string[], palette: Record<string, string>): HTMLCanvasElement {
   const hit = spriteCache.get(key);

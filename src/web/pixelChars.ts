@@ -1,4 +1,4 @@
-import { bakeSprite, hash, shade } from "./pixel";
+import { bakeSprite, cachedSprite, hash, shade } from "./pixel";
 
 /**
  * Character sprites: 12 art-pixels wide, built from head / face / body / leg
@@ -77,6 +77,8 @@ const LEGS: Record<WalkFrame, string[]> = {
 export function characterSprite(style: CharStyle, frame: WalkFrame = "idle"): HTMLCanvasElement {
   const kind = style.hatKind ?? "cap";
   const key = `char|${kind}|${style.beard ? 1 : 0}|${style.hat}|${style.tunic}|${style.skin ?? ""}|${frame}`;
+  const hit = cachedSprite(key); // hot path: called per character per frame
+  if (hit) return hit;
   const rows = [...HATS[kind], ...(style.beard ? FACE_BEARD : FACE), ...BODY, ...LEGS[frame]];
   return bakeSprite(key, rows, {
     o: "#17121c",
