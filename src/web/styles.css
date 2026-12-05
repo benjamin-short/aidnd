@@ -247,9 +247,9 @@ input {
 .dialog-box .composer .primary { border-radius: 0; font-family: "Press Start 2P", "Courier New", monospace; font-size: 0.55rem; }
 .dialog-chip { align-self: flex-start; margin-bottom: 0.35rem; padding: 0.15rem 0.5rem; border: 2px solid #5a4630; color: #e8c050; font-size: 0.45rem; line-height: 1.6; }
 .transcript-empty { margin: auto; }
-/* the transcript fills the panel; the panel has a bounded height so it scrolls internally */
-main.layout { flex: none; height: clamp(26rem, 58vh, 44rem); }
-.chat-panel .messages { flex: 1; min-height: 0; max-height: none; }
+/* the transcript grows with the story, then scrolls inside the panel */
+main.layout { flex: none; }
+.chat-panel .messages { flex: 1; min-height: 9rem; max-height: min(46vh, 34rem); }
 
 /* Paragraph-by-paragraph reveal with a continue arrow */
 .progressive-text { display: flex; flex-direction: column; }
@@ -818,7 +818,6 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
   .topbar h1 { font-size: 1.35rem; }
   .topbar-meta { width: 100%; justify-content: space-between; }
   .layout { grid-template-columns: 1fr; gap: 0.75rem; }
-  main.layout { height: auto; }
   .character-panel { order: 2; }
   .chat-panel { order: 1; min-height: 70vh; }
   .stat-grid { grid-template-columns: repeat(3, 1fr); }
