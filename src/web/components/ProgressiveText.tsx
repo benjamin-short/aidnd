@@ -30,7 +30,8 @@ export function stripMarkdown(text: string): string {
     .replace(/^[ \t]*#{1,6}[ \t]*/gm, "") // headings
     .replace(/^[ \t]*[-*•][ \t]+/gm, "") // bullet markers
     .replace(/(\*\*|__)(.+?)\1/g, "$2") // bold
-    .replace(/(^|[\s(])[*_]([^*_\n]+)[*_](?=[\s).,!?;:]|$)/g, "$1$2") // italics
+    // italics: markers must hug the text, so "2 * 3 * 4" and snake_case survive
+    .replace(/(^|[\s(])[*_]([^\s*_](?:[^*_\n]*[^\s*_])?)[*_](?=[\s).,!?;:]|$)/g, "$1$2")
     .replace(/`([^`]+)`/g, "$1");
 }
 
