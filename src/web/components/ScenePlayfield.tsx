@@ -36,6 +36,8 @@ type Props = {
   /** alreadyFound = the clue was discovered before this interaction */
   onInteractClue?: (hotspot: SceneHotspot, alreadyFound: boolean) => void;
   onInteractSign?: (hotspot: SceneHotspot) => void;
+  /** Interact key pressed with nothing in reach — e.g. open the narrator dialog. */
+  onInteractNothing?: () => void;
   onExit?: (locationId: string) => void;
   dmName?: string;
   dmSnark?: string;
@@ -59,6 +61,7 @@ export function ScenePlayfield({
   onInteractNpc,
   onInteractClue,
   onInteractSign,
+  onInteractNothing,
   onExit,
   dmName,
   dmSnark,
@@ -90,6 +93,7 @@ export function ScenePlayfield({
     onInteractNpc,
     onInteractClue,
     onInteractSign,
+    onInteractNothing,
     onExit,
     dmName,
     dmSnark,
@@ -104,6 +108,7 @@ export function ScenePlayfield({
     onInteractNpc,
     onInteractClue,
     onInteractSign,
+    onInteractNothing,
     onExit,
     dmName,
     dmSnark,
@@ -168,6 +173,7 @@ export function ScenePlayfield({
         // Interact with whatever is in reach, right now.
         const near = nearestHotspot(posRef.current, propsRef.current.layout.hotspots);
         if (near) interact(near);
+        else propsRef.current.onInteractNothing?.();
       } else {
         clickTargetRef.current = null;
         pendingHotspotRef.current = null;

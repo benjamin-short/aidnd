@@ -80,6 +80,7 @@ export function SpriteScene({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [npcs, setNpcs] = useState<Map<string, PublicWorldNpc>>(new Map());
   const [talkingTo, setTalkingTo] = useState<PublicWorldNpc | null>(null);
+  const [narratorOpen, setNarratorOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -104,20 +105,38 @@ export function SpriteScene({
     const npc = hotspot.refId ? npcs.get(hotspot.refId) ?? null : null;
     if (npc) {
       // Open an in-character dialogue with the NPC.
+      setNarratorOpen(false);
       setTalkingTo(npc);
     } else {
       onNpc?.(hotspot, null);
     }
   };
 
+  const openNarrator = () => {
+    setTalkingTo(null);
+    setNarratorOpen(true);
+  };
+
+  const dialogOpen = talkingTo !== null || narratorOpen;
+
   return (
     <div className="sprite-scene">
       {talkingTo && (
         <NpcDialog
+          mode="npc"
           npc={talkingTo}
           sessionId={sessionId}
           characterName={characterName}
           onClose={() => setTalkingTo(null)}
+        />
+      )}
+      {narratorOpen && !talkingTo && (
+        <NpcDialog
+          mode="narrator"
+          dmName={dmName}
+          sessionId={sessionId}
+          characterName={characterName}
+          onClose={() => setNarratorOpen(false)}
         />
       )}
       {loadError ? (
@@ -148,19 +167,25 @@ export function SpriteScene({
           onInteractNpc={handleNpc}
           onInteractClue={onClue}
           onInteractSign={(hotspot) => onNpc?.(hotspot, null)}
+          onInteractNothing={openNarrator}
           onExit={onExit}
           dmName={dmName}
           dmSnark={dmSnark}
-          inputLocked={talkingTo !== null}
+          inputLocked={dialogOpen}
         />
       )}
       <div className="sprite-hud">
         <span className="sprite-hint">
           WASD / arrows or click to move · E / click to interact · walk into a glowing door to travel
         </span>
-        <button type="button" className="primary" onClick={onLeave}>
-          Leave &amp; enter chat
-        </button>
+        <div className="sprite-hud-actions">
+          <button type="button" className="ghost small-btn" onClick={openNarrator} disabled={dialogOpen}>
+            💬 Talk to narrator
+          </button>
+          <button type="button" className="primary" onClick={onLeave} disabled={dialogOpen}>
+            Leave &amp; enter chat
+          </button>
+        </div>
       </div>
     </div>
   );

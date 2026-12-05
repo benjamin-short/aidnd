@@ -47,8 +47,51 @@ export async function loadNpc(id: string): Promise<NpcIdentity | null> {
       notes: n.notes ? String(n.notes) : undefined,
     };
   } catch {
+    // Fall back to mystery NPCs so every story NPC is talkable even without
+    // a dedicated world file.
+    return loadMysteryNpc(safe);
+  }
+}
+
+/**
+ * Mystery NPCs (data/story/mysteries/*.json npcs[]) as a fallback identity.
+ * They have no knows list of their own; unrevealed case secrets become
+ * doesNotKnow so the leak guard still protects them.
+ */
+async function loadMysteryNpc(id: string): Promise<NpcIdentity | null> {
+  const dir = path.join(config.dataDir, "story", "mysteries");
+  let files: string[] = [];
+  try {
+    files = await fs.readdir(dir);
+  } catch {
     return null;
   }
+  for (const f of files.filter((x) => x.endsWith(".json"))) {
+    try {
+      const m = JSON.parse(await fs.readFile(path.join(dir, f), "utf8")) as {
+        npcs?: { id?: string; name?: string; role?: string; location?: string; description?: string; disposition?: string }[];
+        secrets?: { description?: string; revealToPlayer?: boolean }[];
+      };
+      const n = (m.npcs ?? []).find((x) => x.id === id);
+      if (!n) continue;
+      const secrets = (m.secrets ?? [])
+        .filter((s) => s.revealToPlayer === false && typeof s.description === "string")
+        .map((s) => s.description as string);
+      return {
+        id,
+        name: String(n.name ?? id),
+        type: String(n.role ?? "npc"),
+        location: String(n.location ?? ""),
+        description: String(n.description ?? ""),
+        disposition: n.disposition ? String(n.disposition) : undefined,
+        knows: [],
+        doesNotKnow: secrets,
+      };
+    } catch {
+      // skip malformed mystery files
+    }
+  }
+  return null;
 }
 
 function styleFor(disposition: string | undefined): string {

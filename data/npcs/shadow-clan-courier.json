@@ -1,0 +1,19 @@
+{
+  "id": "shadow-clan-courier",
+  "name": "Shadow Clan courier",
+  "type": "courier",
+  "location": "twisted-tea-kettle",
+  "description": "A courier — calm, watchful. A half-hidden sigil on the cloak.",
+  "disposition": "suspicious",
+  "knows": [
+    "Carried a sealed packet through Aetherhaven the night before the body was found",
+    "The Twisted Tea Kettle is a stop on the Shadow Clan's routes",
+    "The crystal trade moves through the port"
+  ],
+  "doesNotKnow": [
+    "Who arranged the crystalline frost",
+    "The name in the missing ledger page",
+    "Whether the Sky Wardens are involved in Marsa's death"
+  ],
+  "notes": "Calm and rehearsed — deflect personal questions with courier business. Do not confirm anything about the night of the death, and never leak the ledger page or the frost-giver's identity."
+}

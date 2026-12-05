@@ -892,14 +892,33 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
 .sprite-scene { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0.75rem; padding: 1rem; min-height: 0; overflow-y: auto; }
 .sprite-canvas { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 16px; background: #1a1f1c; cursor: pointer; box-shadow: var(--shadow); }
 .sprite-hud { display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: 100%; max-width: 800px; }
+.sprite-hud-actions { display: flex; align-items: center; gap: 0.5rem; }
 .sprite-hint { color: var(--muted); font-size: 0.8rem; }
 .playfield { position: relative; width: 100%; max-width: 800px; }
 .playfield .sprite-canvas { display: block; width: 100%; image-rendering: crisp-edges; image-rendering: pixelated; }
 .playfield-chip { position: absolute; top: 0.75rem; left: 0.75rem; padding: 0.4rem 0.7rem; border-radius: 0; background: #120d0a; border: 2px solid #8a6a3a; box-shadow: 0 0 0 2px #120d0a; color: #f0e4c8; font-family: "Press Start 2P", "Courier New", monospace; font-size: 0.55rem; line-height: 1; pointer-events: none; }
 .playfield-error { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; padding: 2rem; }
 
-/* NPC dialogue — pixel-art dialog box, bottom-right corner */
+/* NPC/narrator dialogue — pixel-art speech bubble, bottom-right corner */
 .npc-dialog-overlay { position: fixed; inset: 0; background: rgba(8, 10, 12, 0.25); display: flex; align-items: flex-end; justify-content: flex-end; z-index: 50; padding: 1.25rem; }
+.npc-dialog-wrap { position: relative; display: flex; }
+/* stepped pixel tail pointing up out of the bubble */
+.npc-bubble-tail { position: absolute; top: -13px; right: 44px; width: 28px; height: 14px; pointer-events: none; }
+.npc-bubble-tail::before,
+.npc-bubble-tail::after { content: ""; position: absolute; }
+.npc-bubble-tail::before {
+  inset: 0;
+  background: #8a6a3a;
+  clip-path: polygon(10px 0, 18px 0, 18px 4px, 22px 4px, 22px 8px, 26px 8px, 26px 14px, 2px 14px, 2px 8px, 6px 8px, 6px 4px, 10px 4px);
+}
+.npc-bubble-tail::after {
+  left: 4px;
+  top: 4px;
+  width: 20px;
+  height: 10px;
+  background: #241c16;
+  clip-path: polygon(6px 0, 14px 0, 14px 3px, 17px 3px, 17px 10px, 3px 10px, 3px 3px, 6px 3px);
+}
 .npc-dialog {
   width: min(400px, calc(100vw - 2.5rem));
   max-height: 60vh;
