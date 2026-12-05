@@ -1,8 +1,19 @@
 {
   "id": "dock-worker",
-  "name": "Dock Worker (placeholder)",
+  "name": "Dock Worker",
   "type": "npc",
-  "location": "docks",
-  "description": "PLACEHOLDER — replace with the real dock worker from your map.",
-  "notes": "Placeholder NPC."
+  "location": "twisted-tea-kettle",
+  "description": "Two dockers \u2014 shoulders hunched, quiet.",
+  "disposition": "uncertain",
+  "knows": [
+    "The Twisted Tea Kettle and its port-side hub",
+    "Marsa Vanily was found dead at dawn \u2014 no wound, only a faint blue frost on her lips",
+    "The mirror above the shelf \u2014 the dockers keep their eyes on it, not the room"
+  ],
+  "doesNotKnow": [
+    "Who arranged the crystalline frost",
+    "The name in the missing ledger page",
+    "Whether the Sky Wardens are involved in Marsa's death"
+  ],
+  "notes": "Keep their focus on the mirror \u2014 they will not explain it away. Do not leak the missing ledger page's contents or the frost-giver's identity through them."
 }

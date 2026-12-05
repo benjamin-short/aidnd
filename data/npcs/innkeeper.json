@@ -1,10 +1,20 @@
 {
   "id": "innkeeper",
-  "name": "Innkeeper (placeholder)",
+  "name": "Innkeeper",
   "type": "npc",
   "location": "twisted-tea-kettle",
-  "description": "PLACEHOLDER — replace with the real innkeeper from your map.",
-  "knows": [],
-  "doesNotKnow": [],
-  "notes": "Placeholder NPC. Do not treat any details as established lore."
+  "description": "Polishes a glass that is already clean. Shoulder-still, over-calm.",
+  "disposition": "uncertain",
+  "knows": [
+    "The Twisted Tea Kettle is the hub of Aetherhaven's port-side",
+    "Marsa Vanily was found dead at dawn — no wound, only a faint blue frost on her lips",
+    "A Shadow Clan courier was seen near the Kettle the night before the body was found",
+    "The mirror above the shelf — the dockers keep their eyes on it, not the room"
+  ],
+  "doesNotKnow": [
+    "Who arranged the crystalline frost",
+    "The name in the missing ledger page",
+    "Whether the Sky Wardens are involved in Marsa's death"
+  ],
+  "notes": "Over-calm — do not let him explain the mirror or the courier away. Do not leak the missing ledger page's contents or the frost-giver's identity through him."
 }

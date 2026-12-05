@@ -4,4 +4,4 @@
 - **Attack** = d20 + attackBonus. Success narrative vs AC implied by lore; do not invent stats.
 - **Damage** = damageDice + STR mod (optional, keep simple).
 - Ability mod = floor((score - 10) / 2).
-- HP cannot go below 0 in code; Duke narrates consequences.
+- HP cannot go below 0 in code; the DM narrates consequences.

@@ -32,12 +32,12 @@ import {
   discoverClue,
   remember,
 } from "./sessions.js";
-import { listMysteries, formatMysteryForPlayer, loadMystery } from "./mystery.js";
+import { listMysteries, formatMysteryForPlayer, loadMystery, publicMystery } from "./mystery.js";
 import { heartbeat, getOnline, setSession as setPresenceSession } from "./presence.js";
 import { setSpritePosition, getSpritePositions } from "./spritePresence.js";
 import { findUserByUsername } from "./auth.js";
 import { getAdventure, ADVENTURES } from "./adventures.js";
-import { loadWorld, hubLocation } from "./world.js";
+import { loadWorld, publicWorld } from "./world.js";
 import { adminRoutes } from "./admin.js";
 import { getDifficultyForAdventure } from "./adventures.js";
 import {
@@ -162,18 +162,20 @@ app.post("/api/auth/logout", (c) => {
 // --- world / maps ---
 app.get("/api/world", async (c) => {
   const world = await loadWorld();
-  return c.json(world);
+  return c.json(publicWorld(world));
 });
 
 app.get("/api/world/:mapId", async (c) => {
   const world = await loadWorld();
-  const map = world.maps.find((m) => m.id === c.req.param("mapId"));
+  const pub = publicWorld(world);
+  const map = pub.maps.find((m) => m.id === c.req.param("mapId"));
   if (!map) return c.json({ error: "Map not found" }, 404);
+  const hub = map.locations.find((l) => l.id === map.hub) ?? null;
   return c.json({
     map,
-    hub: hubLocation(map),
-    npcs: world.npcs.filter((n) => n.location === map.hub || map.locations.some((l) => l.id === n.location)),
-    items: world.items.filter((i) => map.locations.some((l) => l.id === i.location)),
+    hub,
+    npcs: pub.npcs.filter((n) => n.location === map.hub || map.locations.some((l) => l.id === n.location)),
+    items: pub.items.filter((i) => map.locations.some((l) => l.id === i.location)),
   });
 });
 
@@ -345,11 +347,16 @@ app.get("/api/mysteries", async (c) => {
 app.get("/api/mysteries/:id", async (c) => {
   const mystery = await loadMystery(c.req.param("id"));
   if (!mystery) return c.json({ error: "Mystery not found" }, 404);
+  const user = await optionalUser(c);
   const sessionId = c.req.query("session");
   const session = sessionId ? await loadOrRemember(sessionId) : undefined;
+  if (sessionId && !session) return c.json({ error: "Session not found" }, 404);
+  if (session && !isPlayer(session, user?.id ?? null)) {
+    return c.json({ error: "Not a player in this session" }, 403);
+  }
   const known = (session?.flags ?? []).filter((f) => f.startsWith("clue:")).map((f) => f.slice(5));
   return c.json({
-    mystery,
+    mystery: publicMystery(mystery, known),
     knownClues: known,
     playerView: formatMysteryForPlayer(mystery, known),
   });

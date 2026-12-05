@@ -2,7 +2,7 @@
   "name": "aidnd",
   "version": "0.2.0",
   "private": true,
-  "description": "AI Dungeon Master for Odea — TypeScript web app via local oMLX",
+  "description": "AI Dungeon Master for Odea \u2014 TypeScript web app via local oMLX",
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -n server,web -c blue,green \"npm:dev:server\" \"npm:dev:web\"",
@@ -10,10 +10,13 @@
     "dev:web": "vite",
     "build": "tsc -p tsconfig.server.json --noEmit && vite build",
     "start": "NODE_ENV=production tsx src/server/index.ts",
-    "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.web.json --noEmit"
+    "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "test": "npm run typecheck && npm run check:data && npm run test:projections && npm run build",
+    "check:data": "node scripts/check-data.mjs",
+    "test:projections": "tsx scripts/test-projections.ts"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12.0"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

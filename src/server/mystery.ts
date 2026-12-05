@@ -93,7 +93,7 @@ export function formatMysteryContext(
   for (const c of known) {
     lines.push(`  - ${c.name}: ${c.description}`);
   }
-  lines.push("", "Unknown clues (do NOT reveal these until the player discovers them):");
+  lines.push("", "Unknown clues — SECRETS. Do NOT reveal, narrate, hint, or describe these in your opening or any scene — not as dialogue, not as scene dressing, not as a feeling in the room — until the player discovers them. The player must discover these themselves:");
   for (const c of unknown) {
     lines.push(`  - ${c.name}: ${c.description}`);
   }
@@ -101,11 +101,68 @@ export function formatMysteryContext(
   for (const n of mystery.npcs) {
     lines.push(`  - ${n.name} (${n.role}, ${n.location}): ${n.description} [${n.disposition}]`);
   }
-  lines.push("", "Secrets the DM knows (do NOT contradict; reveal only via clue discovery):");
+  lines.push("", "Secrets the DM knows — SECRETS. Do NOT contradict these, and never state or imply them to the player:");
   for (const s of mystery.secrets) {
     lines.push(`  - ${s.description}`);
   }
   return lines.join("\n");
+}
+
+export type PublicMysteryClue = {
+  id: string;
+  name: string;
+  location: string;
+  found: boolean;
+  /** Only present once the player has discovered the clue. */
+  description?: string;
+  tags?: string[];
+};
+
+export type PublicMystery = {
+  id: string;
+  title: string;
+  location: string;
+  status: string;
+  summary: string;
+  clues: PublicMysteryClue[];
+  npcs: MysteryNpc[];
+  /** Secrets the player is meant to know (revealToPlayer: true). */
+  secrets: { id: string; description: string }[];
+};
+
+/**
+ * Player-safe projection: no secrets marked revealToPlayer: false, and no clue
+ * descriptions (or tags) for undiscovered clues. The DM-side view
+ * (formatMysteryContext) still receives everything.
+ */
+export function publicMystery(mystery: Mystery, knownClueIds: string[]): PublicMystery {
+  const known = new Set(knownClueIds);
+  return {
+    id: mystery.id,
+    title: mystery.title,
+    location: mystery.location,
+    status: mystery.status,
+    summary: mystery.summary,
+    clues: mystery.clues.map((c) => ({
+      id: c.id,
+      name: c.name,
+      location: c.location,
+      found: known.has(c.id),
+      description: known.has(c.id) ? c.description : undefined,
+      tags: known.has(c.id) ? c.tags : [],
+    })),
+    npcs: mystery.npcs.map((n) => ({
+      id: n.id,
+      name: n.name,
+      role: n.role,
+      location: n.location,
+      description: n.description,
+      disposition: n.disposition,
+    })),
+    secrets: mystery.secrets
+      .filter((s) => s.revealToPlayer === true)
+      .map((s) => ({ id: s.id, description: s.description })),
+  };
 }
 
 /** Player-facing summary — only what the player has discovered. */
@@ -114,10 +171,12 @@ export function formatMysteryForPlayer(
   knownClueIds: string[],
 ): string {
   const known = mystery.clues.filter((c) => knownClueIds.includes(c.id));
+  const revealed = mystery.secrets.filter((s) => s.revealToPlayer === true);
   return [
     `Mystery: ${mystery.title}`,
     `Status: ${mystery.status}`,
     `Clues known: ${known.length}/${mystery.clues.length}`,
     ...known.map((c) => `  - ${c.name}`),
+    ...(revealed.length ? ["", "Known to you:", ...revealed.map((s) => `  - ${s.description}`)] : []),
   ].join("\n");
 }

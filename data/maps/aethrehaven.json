@@ -2,7 +2,7 @@
   "id": "aethrehaven",
   "name": "Aetherhaven",
   "type": "city",
-  "description": "Placeholder city map — the real city content is yours to add. This file is the source of truth for locations, connections, and the hub. Do not treat placeholder names or notes as established lore.",
+  "description": "The port-hub of Odea \u2014 a crooked tavern-strung city where the crystal trade moves through the streets. Opening scene of The Murder of Marsa Vanily.",
   "hub": "twisted-tea-kettle",
   "locations": [
     {
@@ -12,8 +12,8 @@
       "hub": true,
       "x": 0.5,
       "y": 0.5,
-      "description": "Hub. Crooked tavern. Placeholder description — add the real one from your map.",
-      "notes": "Hub location. Placeholder: mark any NPC, item, or lore added here as established only once you confirm it.",
+      "description": "A crooked tavern in the port-hub of Aetherhaven. Rain beads on stained glass. Locals whisper that Marsa Vanily, a minor noble and crystal merchant, was found dead at dawn \u2014 no wound, only a faint blue frost on her lips.",
+      "notes": "The crooked tavern in the port-hub of Aetherhaven \u2014 the opening scene of the case.",
       "links": [
         "market-square",
         "docks"
@@ -21,30 +21,49 @@
     },
     {
       "id": "market-square",
-      "name": "Market Square (placeholder)",
+      "name": "Market Square",
       "type": "plaza",
       "hub": false,
       "x": 0.72,
       "y": 0.35,
-      "description": "PLACEHOLDER — replace with the real Market Square from your drawn map.",
-      "notes": "Placeholder.",
+      "description": "The bustling square at the heart of Aetherhaven, where goods and rumors move through the streets.",
+      "notes": "The city's open square \u2014 a place to watch what moves through Aetherhaven.",
       "links": [
         "twisted-tea-kettle"
       ]
     },
     {
       "id": "docks",
-      "name": "Docks (placeholder)",
+      "name": "The Docks",
       "type": "port",
       "hub": false,
       "x": 0.28,
       "y": 0.7,
-      "description": "PLACEHOLDER — replace with the real Docks from your drawn map.",
-      "notes": "Placeholder.",
+      "description": "The dockside of Aetherhaven, where the city's trade moves.",
+      "notes": "The docks of Aetherhaven \u2014 the port where the city's trade moves.",
       "links": [
         "twisted-tea-kettle"
       ]
     }
   ],
-  "scenes": []
+  "scenes": [
+    {
+      "id": "the-twisted-tea-kettle",
+      "location": "twisted-tea-kettle",
+      "name": "The Twisted Tea Kettle",
+      "type": "scene",
+      "description": "A crooked tavern in the port-hub of Aetherhaven. Rain beads on stained glass.",
+      "importance": "Marsa Vanily was found dead at dawn \u2014 no wound, faint blue frost on her lips. A Shadow Clan courier was seen near the Kettle the night before.",
+      "order": 1
+    },
+    {
+      "id": "the-docks",
+      "location": "docks",
+      "name": "The Docks",
+      "type": "scene",
+      "description": "The dockside of Aetherhaven, where the city's trade moves.",
+      "importance": "The docks of Aetherhaven \u2014 the port where the city's trade moves.",
+      "order": 1
+    }
+  ]
 }

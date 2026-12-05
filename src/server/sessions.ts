@@ -749,7 +749,14 @@ export function publicSession(session: GameSession) {
     combat: session.combat
       ? {
           active: session.combat.active,
-          monster: session.combat.monster,
+          monster: {
+            name: session.combat.monster.name,
+            hp: session.combat.monster.hp,
+            maxHp: session.combat.monster.maxHp,
+            ac: session.combat.monster.ac,
+            attackBonus: session.combat.monster.attackBonus,
+            damageDice: session.combat.monster.damageDice,
+          },
           round: session.combat.round,
           initiative: session.combat.initiative,
           defending: session.combat.defending,

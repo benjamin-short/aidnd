@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import type { WorldData, WorldMap } from "../clientApi";
+import type { PublicWorld, PublicWorldMap } from "../clientApi";
 import { getWorld } from "../clientApi";
 
-function MapSvg({ map, selected, onSelect }: { map: WorldMap; selected: string | null; onSelect: (id: string) => void }) {
+function MapSvg({ map, selected, onSelect }: { map: PublicWorldMap; selected: string | null; onSelect: (id: string) => void }) {
   const locationById = useMemo(() => new Map(map.locations.map((l) => [l.id, l])), [map.locations]);
 
   return (
@@ -72,7 +72,7 @@ function MapSvg({ map, selected, onSelect }: { map: WorldMap; selected: string |
 }
 
 export function MapScreen({ onClose }: { onClose: () => void }) {
-  const [world, setWorld] = useState<WorldData | null>(null);
+  const [world, setWorld] = useState<PublicWorld | null>(null);
   const [mapId, setMapId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

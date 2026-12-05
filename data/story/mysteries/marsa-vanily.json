@@ -8,37 +8,57 @@
     {
       "id": "frost",
       "name": "Frost on the lips",
-      "description": "No blood. Faint blue frost — crystalline cold, like crystal veins leaking into flesh.",
+      "description": "No blood. Faint blue frost \u2014 crystalline cold, like crystal veins leaking into flesh.",
       "location": "twisted-tea-kettle",
-      "tags": ["frost", "death", "evidence"]
+      "tags": [
+        "frost",
+        "death",
+        "evidence"
+      ]
     },
     {
       "id": "ledger-page",
       "name": "Missing ledger page",
-      "description": "One page torn/removed from Marsa's slim ledger — it held who trusted her and what the crystal trade was hiding.",
+      "description": "One page torn/removed from Marsa's slim ledger \u2014 it held who trusted her and what the crystal trade was hiding.",
       "location": "twisted-tea-kettle",
-      "tags": ["ledger", "evidence", "crystal-trade"]
+      "tags": [
+        "ledger",
+        "evidence",
+        "crystal-trade"
+      ]
     },
     {
       "id": "courier",
       "name": "Shadow Clan courier",
       "description": "Shadow Clan courier seen near the Kettle the night before. Half-hidden sigil. Calm that seems rehearsed.",
       "location": "twisted-tea-kettle",
-      "tags": ["courier", "shadow-clan", "suspect"]
+      "tags": [
+        "courier",
+        "shadow-clan",
+        "suspect"
+      ]
     },
     {
       "id": "sky-wardens",
       "name": "Sky Wardens want silence",
       "description": "The Sky Wardens prefer the case vague. They know something.",
       "location": "aethrehaven",
-      "tags": ["sky-wardens", "factions", "cover-up"]
+      "tags": [
+        "sky-wardens",
+        "factions",
+        "cover-up"
+      ]
     },
     {
       "id": "mirror",
       "name": "Mirror above the shelf",
       "description": "Dockers keep their eyes on the mirror above the shelf, not the room. The mirror feels like it is looking back.",
       "location": "twisted-tea-kettle",
-      "tags": ["mirror", "odd", "evidence"]
+      "tags": [
+        "mirror",
+        "odd",
+        "evidence"
+      ]
     }
   ],
   "npcs": [
@@ -54,8 +74,8 @@
       "id": "dock-worker",
       "name": "Dock Worker",
       "role": "laborer",
-      "location": "docks",
-      "description": "Two dockers keep their eyes on the mirror above the shelf.",
+      "location": "twisted-tea-kettle",
+      "description": "Two dockers \u2014 shoulders hunched, quiet.",
       "disposition": "uncertain"
     },
     {
@@ -63,7 +83,7 @@
       "name": "Shadow Clan courier",
       "role": "courier",
       "location": "twisted-tea-kettle",
-      "description": "Half-hidden sigil. Cup slowly turned in fingers. Calm that seems rehearsed.",
+      "description": "A courier \u2014 calm, watchful.",
       "disposition": "suspicious"
     }
   ],
@@ -85,7 +105,7 @@
     },
     {
       "id": "ledger-name",
-      "description": "The missing ledger page contains the name of the person who arranged the frost — do not invent a different answer.",
+      "description": "The missing ledger page contains the name of the person who arranged the frost \u2014 do not invent a different answer.",
       "revealToPlayer": false
     }
   ]

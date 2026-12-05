@@ -18,7 +18,6 @@ export function GameScreen({
   sessionId,
   streaming,
   onCancel,
-  knownClues,
   onDiscover,
   scene,
   onSceneChange,
@@ -44,7 +43,6 @@ export function GameScreen({
   sessionId?: string | null;
   streaming?: boolean;
   onCancel?: () => void;
-  knownClues?: string[];
   onDiscover?: (payload: unknown) => void;
   scene?: string | null;
   onSceneChange?: (sceneId: string) => void;
@@ -174,7 +172,6 @@ export function GameScreen({
         {showCase && sessionId && (
           <CasePanel
             sessionId={sessionId}
-            knownClues={knownClues ?? []}
             busy={busy}
             onDiscovered={(payload) => {
               onDiscover?.(payload);

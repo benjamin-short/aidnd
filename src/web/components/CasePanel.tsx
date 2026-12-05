@@ -1,40 +1,53 @@
 import { useEffect, useState } from "react";
-import type { Mystery, MysteryClue } from "../clientApi";
+import type { PublicMystery, PublicMysteryClue } from "../clientApi";
 import { getMystery, discoverClue } from "../clientApi";
 
 export function CasePanel({
   sessionId,
-  knownClues,
   busy,
   onDiscovered,
   onClose,
 }: {
   sessionId: string;
-  knownClues: string[];
   busy: boolean;
   onDiscovered: (payload: unknown) => void;
   onClose: () => void;
 }) {
-  const [mystery, setMystery] = useState<Mystery | null>(null);
+  const [mystery, setMystery] = useState<PublicMystery | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pendingClue, setPendingClue] = useState<string | null>(null);
 
-  useEffect(() => {
-    getMystery("marsa-vanily", sessionId)
-      .then((d) => setMystery(d.mystery))
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
-  }, [sessionId]);
-
-  async function handleDiscover(clue: MysteryClue) {
-    setError(null);
+  async function reloadMystery() {
     try {
-      const payload = await discoverClue(sessionId, clue.id);
-      onDiscovered(payload);
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : String(e));
+      const d = await getMystery("marsa-vanily", sessionId);
+      setMystery(d.mystery);
+    } catch {
+      // keep the previous render on a transient refetch failure
     }
   }
 
-  const known = new Set(knownClues);
+  useEffect(() => {
+    reloadMystery();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId]);
+
+  async function handleDiscover(clue: PublicMysteryClue) {
+    if (pendingClue) return; // ignore double-submits
+    setError(null);
+    setPendingClue(clue.id);
+    try {
+      const payload = await discoverClue(sessionId, clue.id);
+      onDiscovered(payload);
+      // Refetch so the newly discovered clue's description/tags appear
+      await reloadMystery();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPendingClue(null);
+    }
+  }
+
+  const foundCount = mystery?.clues.filter((c) => c.found).length ?? 0;
 
   return (
     <div className="case-panel">
@@ -59,12 +72,12 @@ export function CasePanel({
           </p>
           <div className="case-progress">
             <span className="muted small">
-              Clues found: {knownClues.length} / {mystery.clues.length}
+              Clues found: {foundCount} / {mystery.clues.length}
             </span>
             <div className="case-progress-bar">
               <div
                 className="case-progress-fill"
-                style={{ width: `${(knownClues.length / Math.max(1, mystery.clues.length)) * 100}%` }}
+                style={{ width: `${(foundCount / Math.max(1, mystery.clues.length)) * 100}%` }}
               />
             </div>
           </div>
@@ -72,7 +85,7 @@ export function CasePanel({
           <h4>Clues</h4>
           <ul className="case-clues">
             {mystery.clues.map((clue) => {
-              const found = known.has(clue.id);
+              const found = clue.found;
               return (
                 <li key={clue.id} className={`case-clue ${found ? "found" : ""}`}>
                   <div className="case-clue-head">
@@ -88,9 +101,9 @@ export function CasePanel({
                         type="button"
                         className="ghost small-btn"
                         onClick={() => handleDiscover(clue)}
-                        disabled={busy}
+                        disabled={busy || pendingClue !== null}
                       >
-                        Discover
+                        {pendingClue === clue.id ? "…" : "Discover"}
                       </button>
                     </>
                   )}

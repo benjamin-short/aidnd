@@ -455,12 +455,63 @@ export type WorldData = {
   rules: { name: string; content: string }[];
 };
 
+/** Player-safe projections — no DM-only fields. */
+export type PublicWorldLocation = {
+  id: string;
+  name: string;
+  type: string;
+  hub?: boolean;
+  x: number;
+  y: number;
+  description: string;
+  notes?: string;
+  links: string[];
+};
+
+export type PublicWorldMap = {
+  id: string;
+  name: string;
+  type: string;
+  description: string;
+  hub: string | null;
+  locations: PublicWorldLocation[];
+};
+
+export type PublicWorldNpc = {
+  id: string;
+  name: string;
+  type: string;
+  location: string;
+  description: string;
+  disposition?: string;
+};
+
+export type PublicWorldItem = {
+  id: string;
+  name: string;
+  type: string;
+  location: string;
+  description: string;
+};
+
+export type PublicWorld = {
+  maps: PublicWorldMap[];
+  npcs: PublicWorldNpc[];
+  items: PublicWorldItem[];
+  rules: { name: string; content: string }[];
+};
+
 export function getWorld() {
-  return request<WorldData>("/api/world");
+  return request<PublicWorld>("/api/world");
 }
 
 export function getMap(mapId: string) {
-  return request<{ map: WorldMap; hub: WorldLocation | null; npcs: WorldNpc[]; items: WorldItem[] }>(`/api/world/${mapId}`);
+  return request<{
+    map: PublicWorldMap;
+    hub: WorldLocation | null;
+    npcs: PublicWorldNpc[];
+    items: PublicWorldItem[];
+  }>(`/api/world/${mapId}`);
 }
 
 export type PresenceEntry = {
@@ -562,8 +613,28 @@ export type Mystery = {
   secrets: { id: string; description: string; revealToPlayer: boolean }[];
 };
 
+export type PublicMysteryClue = {
+  id: string;
+  name: string;
+  location: string;
+  found: boolean;
+  description?: string;
+  tags?: string[];
+};
+
+export type PublicMystery = {
+  id: string;
+  title: string;
+  location: string;
+  status: string;
+  summary: string;
+  clues: PublicMysteryClue[];
+  npcs: MysteryNpc[];
+  secrets: { id: string; description: string }[];
+};
+
 export function getMystery(id: string, sessionId?: string) {
-  return request<{ mystery: Mystery; knownClues: string[]; playerView: string }>(
+  return request<{ mystery: PublicMystery; knownClues: string[]; playerView: string }>(
     `/api/mysteries/${id}${sessionId ? `?session=${encodeURIComponent(sessionId)}` : ""}`,
   );
 }

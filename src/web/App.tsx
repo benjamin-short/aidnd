@@ -70,7 +70,6 @@ export function App() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [combat, setCombat] = useState<SessionPayload["combat"]>(null);
-  const [knownClues, setKnownClues] = useState<string[]>([]);
   const [scene, setScene] = useState<string | null>(null);
   const [diceHistory, setDiceHistory] = useState<SessionPayload["diceHistory"]>([]);
   const [dmName, setDmName] = useState("Duke");
@@ -195,7 +194,6 @@ export function App() {
     setCharacter(me ?? payload.character);
     setMessages(payload.messages);
     setCombat(payload.combat ?? null);
-    setKnownClues(payload.knownClues ?? payload.flags?.filter((f) => f.startsWith("clue:")).map((f) => f.slice(5)) ?? []);
     setScene(payload.scene ?? null);
     setDiceHistory(payload.diceHistory ?? []);
     setDmName(payload.dmName ?? "Duke");
@@ -748,7 +746,6 @@ export function App() {
           sessionId={sessionId}
           streaming={streaming}
           onCancel={cancelInFlight}
-          knownClues={knownClues}
           onDiscover={onDiscover}
           onSend={onSend}
           onAction={onAction}

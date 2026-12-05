@@ -157,6 +157,95 @@ export async function loadWorld(): Promise<WorldData> {
   return { maps, npcs, items, rules };
 }
 
+export type PublicWorldLocation = {
+  id: string;
+  name: string;
+  type: string;
+  hub?: boolean;
+  x: number;
+  y: number;
+  description: string;
+  notes?: string;
+  links: string[];
+};
+
+export type PublicWorldMap = {
+  id: string;
+  name: string;
+  type: string;
+  description: string;
+  hub: string | null;
+  locations: PublicWorldLocation[];
+};
+
+export type PublicWorldNpc = {
+  id: string;
+  name: string;
+  type: string;
+  location: string;
+  description: string;
+  disposition?: string;
+};
+
+export type PublicWorldItem = {
+  id: string;
+  name: string;
+  type: string;
+  location: string;
+  description: string;
+};
+
+export type PublicWorld = {
+  maps: PublicWorldMap[];
+  npcs: PublicWorldNpc[];
+  items: PublicWorldItem[];
+  rules: { name: string; content: string }[];
+};
+
+/**
+ * Player-safe projection of the world: drops DM-only fields (scene importance,
+ * NPC knows/doesNotKnow/notes, item notes, scene objects) so the browser never
+ * receives unrevealed case facts.
+ */
+export function publicWorld(world: WorldData): PublicWorld {
+  return {
+    maps: world.maps.map((m) => ({
+      id: m.id,
+      name: m.name,
+      type: m.type,
+      description: m.description,
+      hub: m.hub,
+      locations: m.locations.map((l) => ({
+        id: l.id,
+        name: l.name,
+        type: l.type,
+        hub: l.hub,
+        x: l.x,
+        y: l.y,
+        description: l.description,
+        notes: l.notes,
+        links: l.links,
+      })),
+    })),
+    npcs: world.npcs.map((n) => ({
+      id: n.id,
+      name: n.name,
+      type: n.type,
+      location: n.location,
+      description: n.description,
+      disposition: n.disposition,
+    })),
+    items: world.items.map((i) => ({
+      id: i.id,
+      name: i.name,
+      type: i.type,
+      location: i.location,
+      description: i.description,
+    })),
+    rules: world.rules,
+  };
+}
+
 export function hubLocation(map: WorldMap): WorldLocation | null {
   if (!map.hub) return null;
   return map.locations.find((l) => l.id === map.hub) ?? null;

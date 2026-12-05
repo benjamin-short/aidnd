@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { WorldMap } from "../clientApi";
+import type { PublicWorldMap } from "../clientApi";
 import { getWorld } from "../clientApi";
 
 export function SceneBar({
@@ -11,7 +11,7 @@ export function SceneBar({
   onChange: (sceneId: string) => void;
   disabled: boolean;
 }) {
-  const [maps, setMaps] = useState<WorldMap[]>([]);
+  const [maps, setMaps] = useState<PublicWorldMap[]>([]);
 
   useEffect(() => {
     getWorld()

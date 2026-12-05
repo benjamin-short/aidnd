@@ -1,8 +1,8 @@
 {
   "id": "travelers-pack",
-  "name": "Traveler's Pack (placeholder)",
+  "name": "Traveler's Pack",
   "type": "item",
   "location": "twisted-tea-kettle",
-  "description": "PLACEHOLDER — replace with a real item from your map/world.",
-  "notes": "Placeholder item."
+  "description": "A practical traveler's pack.",
+  "notes": "A common pack of travel gear. Do not invent extra contents beyond what the character sheet establishes."
 }
