@@ -34,12 +34,16 @@ type Props = {
 };
 
 // World NPC descriptions are global and static during a session — fetch once.
+// Failures are not cached so a transient error can retry on the next mount.
 let worldNpcsCache: Promise<Map<string, PublicWorldNpc>> | null = null;
 function worldNpcs(): Promise<Map<string, PublicWorldNpc>> {
   if (!worldNpcsCache) {
     worldNpcsCache = getWorld()
       .then((w) => new Map(w.npcs.map((n) => [n.id, n])))
-      .catch(() => new Map<string, PublicWorldNpc>());
+      .catch((e: unknown) => {
+        worldNpcsCache = null; // allow retry later
+        throw e;
+      });
   }
   return worldNpcsCache;
 }

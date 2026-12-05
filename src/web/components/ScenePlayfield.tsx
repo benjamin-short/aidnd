@@ -71,6 +71,7 @@ export function ScenePlayfield({
   const solidsRef = useRef<Solid[]>([]);
   const remoteRef = useRef<Map<string, { x: number; y: number; tx: number; ty: number; username: string }>>(new Map());
   const lastSyncRef = useRef(0);
+  const lastSentRef = useRef({ x: 0, y: 0, at: 0 });
   const lastExitRef = useRef<{ id: string; at: number } | null>(null);
   const graceUntilRef = useRef(0);
   const myMovingRef = useRef(false);
@@ -111,6 +112,7 @@ export function ScenePlayfield({
     pendingHotspotRef.current = null;
     lastExitRef.current = null;
     graceUntilRef.current = Date.now() + 700;
+    lastSentRef.current = { x: 0, y: 0, at: 0 };
   }, [layout]);
 
   // Sync remote sprite targets.
@@ -240,10 +242,16 @@ export function ScenePlayfield({
         s.y += (s.ty - s.y) * lerp;
       }
 
-      // --- throttled position sync ---
+      // --- throttled position sync (on change, with a slow idle heartbeat) ---
       if (p.onPositionChange && now - lastSyncRef.current > 300) {
-        lastSyncRef.current = now;
-        p.onPositionChange(posRef.current.x, posRef.current.y, p.layout.id);
+        const moved =
+          Math.abs(posRef.current.x - lastSentRef.current.x) > 0.5 ||
+          Math.abs(posRef.current.y - lastSentRef.current.y) > 0.5;
+        if (moved || now - lastSentRef.current.at > 2000) {
+          lastSyncRef.current = now;
+          lastSentRef.current = { x: posRef.current.x, y: posRef.current.y, at: now };
+          p.onPositionChange(posRef.current.x, posRef.current.y, p.layout.id);
+        }
       }
 
       // --- draw ---
