@@ -92,7 +92,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
   const mine = state.sprites.find((s) => s.isMine);
   for (const exit of layout.exits) drawExitLabel(ctx, exit, layout, mine);
   if (state.nearHotspot?.prompt) drawPrompt(ctx, state.nearHotspot, state);
-  if (state.dm?.snark) drawBubble(ctx, state.dm.x + 24, state.dm.y - 26, state.dm.snark, state.view);
+  // only while the DM is actually on screen (otherwise the bubble floats at the view edge)
+  const dmVisible =
+    state.dm != null &&
+    state.dm.x > view.x - 40 &&
+    state.dm.x < view.x + view.w + 40 &&
+    state.dm.y > view.y - 20 &&
+    state.dm.y < view.y + view.h + 40;
+  if (state.dm?.snark && dmVisible) drawBubble(ctx, state.dm.x + 24, state.dm.y - 26, state.dm.snark, state.view);
 }
 
 // --- characters ---

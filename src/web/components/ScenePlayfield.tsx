@@ -70,6 +70,7 @@ export function ScenePlayfield({
   const pendingHotspotRef = useRef<SceneHotspot | null>(null);
   const solidsRef = useRef<Solid[]>([]);
   const remoteRef = useRef<Map<string, { x: number; y: number; tx: number; ty: number; username: string }>>(new Map());
+  const drawErrorLoggedRef = useRef(false);
   const lastSyncRef = useRef(0);
   const lastSentRef = useRef({ x: 0, y: 0, at: 0 });
   const lastExitRef = useRef<{ id: string; at: number } | null>(null);
@@ -269,8 +270,13 @@ export function ScenePlayfield({
           canvas.height = vp.height;
         }
         const cam = cameraFor(posRef.current, p.layout);
-        ctx.save();
+        // Start every frame from a known-clean context so a failed frame (or a
+        // hot-reload mid-frame) can never leak a transform/alpha into the next.
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = "source-over";
         ctx.clearRect(0, 0, vp.width, vp.height);
+        ctx.save();
         ctx.translate(-cam.x, -cam.y);
 
         const sprites: RenderSprite[] = [
@@ -292,15 +298,23 @@ export function ScenePlayfield({
           })),
         ];
 
-        drawScene(ctx, p.layout, {
-          time: now,
-          view: { x: cam.x, y: cam.y, w: vp.width, h: vp.height },
-          discoveredClues: p.discoveredClues,
-          nearHotspot: nearestHotspot(posRef.current, p.layout.hotspots),
-          sprites,
-          dm: p.layout.dm && p.dmName ? { x: p.layout.dm.x, y: p.layout.dm.y, name: p.dmName, snark: p.dmSnark } : null,
-        });
-        ctx.restore();
+        try {
+          drawScene(ctx, p.layout, {
+            time: now,
+            view: { x: cam.x, y: cam.y, w: vp.width, h: vp.height },
+            discoveredClues: p.discoveredClues,
+            nearHotspot: nearestHotspot(posRef.current, p.layout.hotspots),
+            sprites,
+            dm: p.layout.dm && p.dmName ? { x: p.layout.dm.x, y: p.layout.dm.y, name: p.dmName, snark: p.dmSnark } : null,
+          });
+        } catch (err) {
+          if (!drawErrorLoggedRef.current) {
+            drawErrorLoggedRef.current = true;
+            console.error("Playfield draw failed", err);
+          }
+        } finally {
+          ctx.restore();
+        }
       }
 
       raf = requestAnimationFrame(step);
