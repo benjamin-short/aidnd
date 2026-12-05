@@ -232,12 +232,20 @@ function parseLayout(raw: Record<string, unknown>): SceneLayout | null {
   };
 }
 
-const cache = new Map<string, SceneLayout | null>();
+/** Parsed layouts, keyed by location, with the file mtime they were read at. */
+const cache = new Map<string, { layout: SceneLayout | null; mtimeMs: number }>();
 
 export async function loadSceneLayout(locationId: string): Promise<SceneLayout | null> {
-  const cached = cache.get(locationId);
-  if (cached !== undefined) return cached;
   const file = path.join(config.dataDir, "scenes", `${locationId}.json`);
+  // Re-read when the file changes on disk so layout edits show up without a restart.
+  let mtimeMs = -1;
+  try {
+    mtimeMs = (await fs.stat(file)).mtimeMs;
+  } catch {
+    // missing file: handled below
+  }
+  const cached = cache.get(locationId);
+  if (cached && cached.mtimeMs === mtimeMs) return cached.layout;
   let layout: SceneLayout | null = null;
   try {
     const raw = await fs.readFile(file, "utf8");
@@ -249,7 +257,7 @@ export async function loadSceneLayout(locationId: string): Promise<SceneLayout |
   } catch {
     layout = null;
   }
-  cache.set(locationId, layout);
+  cache.set(locationId, { layout, mtimeMs });
   return layout;
 }
 

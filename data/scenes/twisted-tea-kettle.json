@@ -2,7 +2,7 @@
   "id": "twisted-tea-kettle",
   "name": "The Twisted Tea Kettle",
   "size": { "width": 1280, "height": 832 },
-  "viewport": { "width": 800, "height": 520 },
+  "viewport": { "width": 960, "height": 624 },
   "spawn": { "x": 640, "y": 320 },
   "dm": { "x": 350, "y": 196 },
   "floor": { "color": "#2a2f28", "pattern": "planks" },

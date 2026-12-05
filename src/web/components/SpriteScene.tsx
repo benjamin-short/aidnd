@@ -8,6 +8,7 @@ import {
 } from "../clientApi";
 import { ScenePlayfield, type RemoteSprite } from "./ScenePlayfield";
 import { NpcDialog } from "./NpcDialog";
+import { NoticeDialog } from "./NoticeDialog";
 
 export type Sprite = {
   userId: string;
@@ -27,7 +28,11 @@ type Props = {
   onPositionChange: (x: number, y: number, locationId: string) => void;
   onInteract: (sprite: Sprite) => void;
   onNpc?: (hotspot: SceneHotspot, npc: PublicWorldNpc | null) => void;
-  onClue?: (hotspot: SceneHotspot, alreadyFound: boolean) => void;
+  /** May resolve to the narration to show in the scene (e.g. the clue write-up). */
+  onClue?: (
+    hotspot: SceneHotspot,
+    alreadyFound: boolean,
+  ) => Promise<{ text: string; chip?: string } | void> | void;
   onExit?: (locationId: string) => void;
   onLeave: () => void;
   dmName?: string;
@@ -81,6 +86,8 @@ export function SpriteScene({
   const [npcs, setNpcs] = useState<Map<string, PublicWorldNpc>>(new Map());
   const [talkingTo, setTalkingTo] = useState<PublicWorldNpc | null>(null);
   const [narratorOpen, setNarratorOpen] = useState(false);
+  /** In-scene read-only message (clue found, sign, wave) shown in the dialog band. */
+  const [notice, setNotice] = useState<{ title: string; eyebrow: string; text: string; chip?: string; busy: boolean } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -106,18 +113,53 @@ export function SpriteScene({
     if (npc) {
       // Open an in-character dialogue with the NPC.
       setNarratorOpen(false);
+      setNotice(null);
       setTalkingTo(npc);
     } else {
       onNpc?.(hotspot, null);
+      setNotice({ title: hotspot.label, eyebrow: "npc", text: hotspot.prompt ?? "They have nothing to say.", busy: false });
     }
+  };
+
+  const handleSign = (hotspot: SceneHotspot) => {
+    onNpc?.(hotspot, null);
+    setNotice({ title: hotspot.label, eyebrow: "sign", text: hotspot.prompt ?? "Nothing new here.", busy: false });
+  };
+
+  const handleClue = async (hotspot: SceneHotspot, alreadyFound: boolean) => {
+    // Show the narrator composing right away — discovery makes an LLM call.
+    setNotice({ title: hotspot.label, eyebrow: alreadyFound ? "already noted" : "clue", text: "", busy: true });
+    try {
+      const res = await onClue?.(hotspot, alreadyFound);
+      setNotice({
+        title: hotspot.label,
+        eyebrow: alreadyFound ? "already noted" : "clue",
+        text: (res && res.text) || hotspot.prompt || "Nothing more to see.",
+        chip: res?.chip,
+        busy: false,
+      });
+    } catch (e: unknown) {
+      setNotice({
+        title: hotspot.label,
+        eyebrow: "clue",
+        text: e instanceof Error ? e.message : "Something went wrong.",
+        busy: false,
+      });
+    }
+  };
+
+  const handleWave = (sprite: Sprite) => {
+    onInteract(sprite);
+    setNotice({ title: sprite.username ?? "Player", eyebrow: "adventurer", text: `${sprite.username ?? "Someone"} waves at you.`, busy: false });
   };
 
   const openNarrator = () => {
     setTalkingTo(null);
+    setNotice(null);
     setNarratorOpen(true);
   };
 
-  const dialogOpen = talkingTo !== null || narratorOpen;
+  const dialogOpen = talkingTo !== null || narratorOpen || notice !== null;
 
   return (
     <div className="sprite-scene">
@@ -144,11 +186,11 @@ export function SpriteScene({
           discoveredClues={discoveredClues}
           onPositionChange={onPositionChange}
           onInteractSprite={(sprite) =>
-            onInteract({ userId: sprite.userId, x: sprite.x, y: sprite.y, username: sprite.username })
+            handleWave({ userId: sprite.userId, x: sprite.x, y: sprite.y, username: sprite.username })
           }
           onInteractNpc={handleNpc}
-          onInteractClue={onClue}
-          onInteractSign={(hotspot) => onNpc?.(hotspot, null)}
+          onInteractClue={(h, found) => void handleClue(h, found)}
+          onInteractSign={handleSign}
           onInteractNothing={openNarrator}
           onExit={onExit}
           dmName={dmName}
@@ -164,6 +206,16 @@ export function SpriteScene({
           sessionId={sessionId}
           characterName={characterName}
           onClose={() => setTalkingTo(null)}
+        />
+      )}
+      {notice && !talkingTo && !narratorOpen && (
+        <NoticeDialog
+          title={notice.title}
+          eyebrow={notice.eyebrow}
+          text={notice.text}
+          chip={notice.chip}
+          busy={notice.busy}
+          onClose={() => setNotice(null)}
         />
       )}
       {narratorOpen && !talkingTo && (

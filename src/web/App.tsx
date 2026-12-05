@@ -110,6 +110,7 @@ export function App() {
   useEffect(() => {
     if (!inTavern || !sessionId) return;
     let cancelled = false;
+    let prevStatus: string | undefined;
     const poll = async () => {
       try {
         const { sprites } = await getSprites(sessionId);
@@ -118,11 +119,13 @@ export function App() {
         if (!cancelled) {
           setOtherSprites(sprites);
           setOnlineUsers(online.map((o) => ({ userId: o.userId, username: o.username })));
-          // Exit tavern when the adventure begins
-          if (session?.status === "playing") {
+          // Leave the tavern only at the moment the adventure begins (lobby -> playing),
+          // so a player who walks back in from chat is not thrown straight out again.
+          if (prevStatus === "lobby" && session?.status === "playing") {
             setInTavern(false);
             applySession(session);
           }
+          if (session?.status) prevStatus = session.status;
         }
       } catch {
         // ignore — tavern is best-effort
@@ -674,19 +677,21 @@ export function App() {
           onClue={async (hotspot, alreadyFound) => {
             if (!hotspot.refId) return;
             if (alreadyFound) {
-              setMessages((prev) => [
-                ...prev,
-                { role: "assistant", content: `You already noted "${hotspot.label}" in your case file.` },
-              ]);
-              return;
+              const text = `You already noted "${hotspot.label}" in your case file.`;
+              setMessages((prev) => [...prev, { role: "assistant", content: text }]);
+              return { text };
             }
             setError(null);
             setBusy(true);
             try {
               const payload = await discoverClue(sessionId, hotspot.refId);
               applySession(payload);
+              // Hand the narration back so the scene can show it right where the player is.
+              const last = [...(payload.messages ?? [])].reverse().find((m) => m.role === "assistant");
+              return last ? { text: last.content, chip: last.chip } : undefined;
             } catch (err: unknown) {
               setError(err instanceof Error ? err.message : String(err));
+              throw err;
             } finally {
               setBusy(false);
             }
@@ -802,6 +807,7 @@ export function App() {
           onExport={onExport}
           onCombatEnd={onCombatEnd}
           onExit={onExitToLobby}
+          onEnterScene={() => setInTavern(true)}
         />
       ) : (
         <div className="empty-state">

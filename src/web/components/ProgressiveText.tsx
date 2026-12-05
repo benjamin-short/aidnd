@@ -21,6 +21,8 @@ type Props = {
   replace?: boolean;
   /** Enter (with nothing typed) also advances, like pressing A. */
   advanceOnEnter?: boolean;
+  /** With advanceOnEnter: Enter on the final page calls this (e.g. close the dialog). */
+  onDone?: () => void;
   /** How long a chunk lingers before the arrow appears. */
   dwellMs?: number;
 };
@@ -71,7 +73,7 @@ export function splitChunks(text: string): string[] {
   return out.length > 0 ? out : text.trim() ? [text.trim()] : [];
 }
 
-export function ProgressiveText({ text, streaming = false, instant = false, replace = false, advanceOnEnter = false, dwellMs = 700 }: Props) {
+export function ProgressiveText({ text, streaming = false, instant = false, replace = false, advanceOnEnter = false, onDone, dwellMs = 700 }: Props) {
   const chunks = useMemo(() => splitChunks(text), [text]);
   const [shown, setShown] = useState(1);
   const [arrowReady, setArrowReady] = useState(false);
@@ -102,19 +104,23 @@ export function ProgressiveText({ text, streaming = false, instant = false, repl
 
   const pageMode = replace && !instant;
 
-  // Enter on an empty input turns the page; a typed message still sends.
+  // Enter on an empty input turns the page; on the last page it can finish the dialog.
+  // A typed message still sends.
   useEffect(() => {
-    if (!advanceOnEnter || !showArrow) return;
+    if (!advanceOnEnter) return;
+    const canFinish = Boolean(onDone) && !hasMore && !streaming && !instant && arrowReady;
+    if (!showArrow && !canFinish) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Enter") return;
+      if (e.key !== "Enter" || e.repeat) return;
       const t = e.target;
       if (t instanceof HTMLInputElement && t.value.trim()) return;
       e.preventDefault();
-      setShown((s) => Math.min(s + 1, chunks.length));
+      if (showArrow) setShown((s) => Math.min(s + 1, chunks.length));
+      else onDone?.();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [advanceOnEnter, showArrow, chunks.length]);
+  }, [advanceOnEnter, onDone, showArrow, arrowReady, hasMore, streaming, instant, chunks.length]);
 
   return (
     <div className={`progressive-text${pageMode ? " progressive-replace" : ""}`}>

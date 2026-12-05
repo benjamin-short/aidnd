@@ -2,7 +2,7 @@
   "id": "market-square",
   "name": "Market Square",
   "size": { "width": 1600, "height": 1000 },
-  "viewport": { "width": 800, "height": 520 },
+  "viewport": { "width": 960, "height": 624 },
   "spawn": { "x": 800, "y": 900 },
   "floor": { "color": "#333a33", "pattern": "stones" },
   "walls": [],

@@ -2,7 +2,7 @@
   "id": "docks",
   "name": "The Docks",
   "size": { "width": 1600, "height": 1000 },
-  "viewport": { "width": 800, "height": 520 },
+  "viewport": { "width": 960, "height": 624 },
   "spawn": { "x": 800, "y": 130 },
   "floor": { "color": "#3a352a", "pattern": "sand" },
   "walls": [

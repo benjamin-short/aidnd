@@ -32,6 +32,7 @@ export function GameScreen({
   onCombatDefend,
   onCombatEnd,
   onExit,
+  onEnterScene,
 }: {
   character: Character;
   combat: CombatState;
@@ -57,6 +58,8 @@ export function GameScreen({
   onCombatDefend: () => void;
   onCombatEnd: () => void;
   onExit: () => void;
+  /** Walk back into the pixel-art scene from the text view. */
+  onEnterScene?: () => void;
 }) {
   const [input, setInput] = useState("");
   const [showCase, setShowCase] = useState(false);
@@ -141,6 +144,11 @@ export function GameScreen({
           {sessionId && onRoll && (
             <button type="button" className="action ghost" onClick={() => setShowDice((v) => !v)} disabled={busy}>
               {showDice ? "Hide dice" : "Dice"}
+            </button>
+          )}
+          {onEnterScene && sessionId && (
+            <button type="button" className="action check" onClick={onEnterScene} disabled={busy}>
+              🗺 Scene
             </button>
           )}
           <button type="button" className="action ghost" onClick={onExit} disabled={busy}>
