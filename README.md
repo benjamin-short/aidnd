@@ -46,8 +46,33 @@ data/
   story/        premise + dossier + clues
   rules/        dice rules
   lore/         extra lore
+  maps/         world maps (locations, links, scenes)
+  scenes/       walkable playfields (sprite maps per location)
+  npcs/         world NPCs
 archive/python/ former Python prototype
 ```
+
+## Sprite playfields
+
+The lobby tavern is a walkable, data-driven playfield — the same engine will
+carry players around the map to collect clues.
+
+- `data/scenes/<locationId>.json` defines one location: world `size` (may
+  exceed the `viewport` — the camera follows the player), `spawn`, walls,
+  props (tables, bar, fireplace, crates, trees, …), `hotspots`
+  (`npc` / `clue` / `sign`) and `exits` to other locations.
+- Layouts are served by `GET /api/scenes/:locationId/layout` through a strict
+  field-whitelist projection (`publicSceneLayout`) — layout files must never
+  contain clue descriptions or DM secrets; `scripts/check-data.mjs` and
+  `scripts/test-projections.ts` enforce this.
+- Walking into a clue hotspot discovers it through the existing
+  `POST /api/session/:id/discover` flow; exits move the session scene via
+  `POST /api/session/:id/scene`.
+- Multiplayer positions are tracked per scene
+  (`POST/GET /api/session/:id/sprite`, `?scene=` filter).
+- Engine: `src/web/sceneEngine.ts` (collision/camera/hotspots),
+  `src/web/sceneRender.ts` (canvas drawing),
+  `src/web/components/ScenePlayfield.tsx` (loop + input).
 
 ## Notes
 

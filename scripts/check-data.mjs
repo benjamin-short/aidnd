@@ -108,11 +108,91 @@ for (const entry of fs.existsSync(rulesDir) ? fs.readdirSync(rulesDir) : []) {
 }
 
 // --- mysteries (clue locations should be location ids, not map ids) ---
+const mysteryClueIds = new Set();
+const mysteryNpcIds = new Set();
+const caseSecrets = []; // strings that must never appear in player-facing data
 for (const file of listJson(path.join(dataDir, "story", "mysteries"))) {
   const m = readJson(file);
   if (!m) continue;
   for (const clue of Array.isArray(m.clues) ? m.clues : []) {
     if (!locationIds.has(clue.location)) warnings.push(`${file}: clue "${clue.id}" location "${clue.location}" is not a known location id`);
+    mysteryClueIds.add(clue.id);
+    if (isString(clue.description)) caseSecrets.push(clue.description);
+  }
+  for (const n of Array.isArray(m.npcs) ? m.npcs : []) mysteryNpcIds.add(n.id);
+  for (const s of Array.isArray(m.secrets) ? m.secrets : []) {
+    if (isString(s.description)) caseSecrets.push(s.description);
+  }
+}
+
+// --- npc ids (for scene hotspot refs) ---
+const worldNpcIds = new Set();
+for (const file of listJson(path.join(dataDir, "npcs"))) {
+  const npc = readJson(file);
+  if (npc && isString(npc.id)) worldNpcIds.add(npc.id);
+}
+
+// --- scene layouts (walkable playfields) ---
+const PROP_KINDS = new Set(["rect", "circle", "ellipse", "table", "rug", "fireplace", "bar", "shelf", "crate", "barrel", "stall", "tree", "fountain", "lamp"]);
+const HOTSPOT_KINDS = new Set(["npc", "clue", "sign"]);
+const FLOOR_PATTERNS = new Set(["planks", "stones", "tiles", "grass", "sand", "none"]);
+
+function leaksSecret(where, text) {
+  if (!isString(text)) return;
+  for (const secret of caseSecrets) {
+    if (secret && text.includes(secret)) {
+      errors.push(`${where}: player-facing text contains a case secret ("${secret.slice(0, 40)}…")`);
+    }
+  }
+}
+
+for (const file of listJson(path.join(dataDir, "scenes"))) {
+  const layout = readJson(file);
+  if (!layout) continue;
+  const locId = path.basename(file, ".json");
+  if (layout.id !== locId) errors.push(`${file}: layout id "${layout.id}" does not match file name "${locId}"`);
+  if (!locationIds.has(layout.id)) errors.push(`${file}: layout "${locId}" is not a known location id`);
+
+  const size = layout.size ?? {};
+  if (typeof size.width !== "number" || size.width <= 0) errors.push(`${file}: size.width must be a positive number`);
+  if (typeof size.height !== "number" || size.height <= 0) errors.push(`${file}: size.height must be a positive number`);
+
+  const floorPattern = layout.floor?.pattern;
+  if (floorPattern !== undefined && !FLOOR_PATTERNS.has(floorPattern)) {
+    errors.push(`${file}: floor.pattern "${floorPattern}" is not a known pattern`);
+  }
+
+  for (const wall of Array.isArray(layout.walls) ? layout.walls : []) {
+    for (const key of ["x", "y", "w", "h"]) {
+      if (typeof wall[key] !== "number") errors.push(`${file}: wall "${wall.id ?? "?"}" ${key} must be a number`);
+    }
+  }
+
+  for (const prop of Array.isArray(layout.props) ? layout.props : []) {
+    if (!PROP_KINDS.has(prop.kind)) errors.push(`${file}: prop "${prop.id}" has unknown kind "${prop.kind}"`);
+    if (typeof prop.x !== "number" || typeof prop.y !== "number") errors.push(`${file}: prop "${prop.id}" needs numeric x/y`);
+    leaksSecret(`${file}: prop "${prop.id}" label`, prop.label);
+  }
+
+  for (const h of Array.isArray(layout.hotspots) ? layout.hotspots : []) {
+    if (!HOTSPOT_KINDS.has(h.kind)) errors.push(`${file}: hotspot "${h.id}" has unknown kind "${h.kind}"`);
+    if (typeof h.x !== "number" || typeof h.y !== "number") errors.push(`${file}: hotspot "${h.id}" needs numeric x/y`);
+    if (h.kind === "clue" && !mysteryClueIds.has(h.refId)) {
+      errors.push(`${file}: clue hotspot "${h.id}" references unknown clue "${h.refId}"`);
+    }
+    if (h.kind === "npc" && h.refId && !worldNpcIds.has(h.refId) && !mysteryNpcIds.has(h.refId)) {
+      errors.push(`${file}: npc hotspot "${h.id}" references unknown npc "${h.refId}"`);
+    }
+    leaksSecret(`${file}: hotspot "${h.id}" label`, h.label);
+    leaksSecret(`${file}: hotspot "${h.id}" prompt`, h.prompt);
+  }
+
+  for (const e of Array.isArray(layout.exits) ? layout.exits : []) {
+    if (!locationIds.has(e.to)) errors.push(`${file}: exit "${e.id}" leads to unknown location "${e.to}"`);
+    for (const key of ["x", "y", "w", "h"]) {
+      if (typeof e[key] !== "number") errors.push(`${file}: exit "${e.id}" ${key} must be a number`);
+    }
+    leaksSecret(`${file}: exit "${e.id}" label`, e.label);
   }
 }
 

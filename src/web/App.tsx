@@ -52,7 +52,13 @@ import { toggleAmbient, isAmbientRunning } from "./ambient";
 import { LobbyList } from "./components/LobbyList";
 import { SpriteScene } from "./components/SpriteScene";
 import { MapBuilder } from "./components/MapBuilder";
-import { postSpritePosition, getSprites, getPresence, type SpriteEntry } from "./clientApi";
+import {
+  postSpritePosition,
+  getSprites,
+  getPresence,
+  discoverClue,
+  type SpriteEntry,
+} from "./clientApi";
 
 type Screen = "lobby" | "game";
 
@@ -84,6 +90,7 @@ export function App() {
   const [showMap, setShowMap] = useState(false);
   const [inTavern, setInTavern] = useState(false);
   const [otherSprites, setOtherSprites] = useState<SpriteEntry[]>([]);
+  const [knownClues, setKnownClues] = useState<string[]>([]);
   const [onlineUsers, setOnlineUsers] = useState<{ userId: string; username: string }[]>([]);
   const [ambientOn, setAmbientOn] = useState(isAmbientRunning());
   const abortRef = useRef<AbortController | null>(null);
@@ -195,6 +202,7 @@ export function App() {
     setMessages(payload.messages);
     setCombat(payload.combat ?? null);
     setScene(payload.scene ?? null);
+    setKnownClues(payload.knownClues ?? []);
     setDiceHistory(payload.diceHistory ?? []);
     setDmName(payload.dmName ?? "Duke");
     setSelectedDifficulty(payload.difficulty ?? "neutral");
@@ -635,22 +643,54 @@ export function App() {
         <SpriteScene
           myUserId={user?.id ?? ""}
           myUsername={user?.username ?? "You"}
+          locationId={scene ?? "twisted-tea-kettle"}
           otherSprites={otherSprites
             .filter((sp) => sp.userId !== (user?.id ?? ""))
+            .filter((sp) => sp.scene === (scene ?? "twisted-tea-kettle"))
             .map((sp) => ({
               userId: sp.userId,
               x: sp.x,
               y: sp.y,
               username: onlineUsers.find((u) => u.userId === sp.userId)?.username ?? "Player",
             }))}
-          onPositionChange={(x, y) => {
-            if (sessionId) postSpritePosition(sessionId, x, y);
+          discoveredClues={knownClues}
+          onPositionChange={(x, y, location) => {
+            postSpritePosition(sessionId, x, y, location);
           }}
           onInteract={(sprite) => {
             setMessages((prev) => [
               ...prev,
               { role: "assistant", content: `${sprite.username} waves at you.` },
             ]);
+          }}
+          onNpc={(hotspot, npc) => {
+            const line = npc
+              ? `${npc.name}: "${npc.description}"`
+              : `${hotspot.label} — ${hotspot.prompt ?? "nothing new here."}`;
+            setMessages((prev) => [...prev, { role: "assistant", content: line }]);
+          }}
+          onClue={async (hotspot, alreadyFound) => {
+            if (!hotspot.refId) return;
+            if (alreadyFound) {
+              setMessages((prev) => [
+                ...prev,
+                { role: "assistant", content: `You already noted "${hotspot.label}" in your case file.` },
+              ]);
+              return;
+            }
+            setError(null);
+            setBusy(true);
+            try {
+              const payload = await discoverClue(sessionId, hotspot.refId);
+              applySession(payload);
+            } catch (err: unknown) {
+              setError(err instanceof Error ? err.message : String(err));
+            } finally {
+              setBusy(false);
+            }
+          }}
+          onExit={(to) => {
+            onSceneChange(to);
           }}
           onLeave={() => {
             setInTavern(false);

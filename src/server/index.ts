@@ -35,6 +35,7 @@ import {
 import { listMysteries, formatMysteryForPlayer, loadMystery, publicMystery } from "./mystery.js";
 import { heartbeat, getOnline, setSession as setPresenceSession } from "./presence.js";
 import { setSpritePosition, getSpritePositions } from "./spritePresence.js";
+import { loadSceneLayout, publicSceneLayout } from "./sceneLayout.js";
 import { findUserByUsername } from "./auth.js";
 import { getAdventure, ADVENTURES } from "./adventures.js";
 import { loadWorld, publicWorld } from "./world.js";
@@ -372,7 +373,8 @@ app.post("/api/session/:id/sprite", async (c) => {
   if (!Number.isFinite(x) || !Number.isFinite(y)) {
     return c.json({ error: "x and y required" }, 400);
   }
-  setSpritePosition(c.req.param("id"), user.id, x, y);
+  const scene = typeof body?.scene === "string" && body.scene ? body.scene : "default";
+  setSpritePosition(c.req.param("id"), user.id, x, y, scene);
   return c.json({ ok: true });
 });
 
@@ -383,7 +385,15 @@ app.get("/api/session/:id/sprite", async (c) => {
   if (!isPlayer(session, user?.id ?? null)) {
     return c.json({ error: "Not a player in this session" }, 403);
   }
-  return c.json({ sprites: getSpritePositions(session.id) });
+  const scene = c.req.query("scene");
+  return c.json({ sprites: getSpritePositions(session.id, scene || undefined) });
+});
+
+// --- scene layouts (walkable playfields) ---
+app.get("/api/scenes/:locationId/layout", async (c) => {
+  const layout = await loadSceneLayout(c.req.param("locationId"));
+  if (!layout) return c.json({ error: "No layout for this location" }, 404);
+  return c.json({ layout: publicSceneLayout(layout) });
 });
 
 // --- sessions ---

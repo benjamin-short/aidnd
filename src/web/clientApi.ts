@@ -650,10 +650,11 @@ export type SpriteEntry = {
   userId: string;
   x: number;
   y: number;
+  scene: string;
   updatedAt: number;
 };
 
-export function postSpritePosition(sessionId: string, x: number, y: number) {
+export function postSpritePosition(sessionId: string, x: number, y: number, scene?: string) {
   const authToken = getToken();
   return fetch(`/api/session/${sessionId}/sprite`, {
     method: "POST",
@@ -661,12 +662,85 @@ export function postSpritePosition(sessionId: string, x: number, y: number) {
       "Content-Type": "application/json",
       ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
     },
-    body: JSON.stringify({ x, y }),
+    body: JSON.stringify({ x, y, ...(scene ? { scene } : {}) }),
   }).catch(() => undefined);
 }
 
-export function getSprites(sessionId: string) {
-  return request<{ sprites: SpriteEntry[] }>(`/api/session/${sessionId}/sprite`);
+export function getSprites(sessionId: string, scene?: string) {
+  return request<{ sprites: SpriteEntry[] }>(
+    `/api/session/${sessionId}/sprite${scene ? `?scene=${encodeURIComponent(scene)}` : ""}`,
+  );
+}
+
+// --- scene layouts (walkable playfields) ---
+export type SceneWall = { x: number; y: number; w: number; h: number; color?: string };
+
+export type ScenePropKind =
+  | "rect"
+  | "circle"
+  | "ellipse"
+  | "table"
+  | "rug"
+  | "fireplace"
+  | "bar"
+  | "shelf"
+  | "crate"
+  | "barrel"
+  | "stall"
+  | "tree"
+  | "fountain"
+  | "lamp";
+
+export type SceneProp = {
+  id: string;
+  kind: ScenePropKind;
+  x: number;
+  y: number;
+  w?: number;
+  h?: number;
+  r?: number;
+  color?: string;
+  solid?: boolean;
+  label?: string;
+};
+
+export type SceneHotspot = {
+  id: string;
+  kind: "npc" | "clue" | "sign";
+  refId?: string;
+  x: number;
+  y: number;
+  radius?: number;
+  label: string;
+  prompt?: string;
+};
+
+export type SceneExit = {
+  id: string;
+  to: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+};
+
+export type SceneLayout = {
+  id: string;
+  name: string;
+  size: { width: number; height: number };
+  viewport?: { width: number; height: number };
+  spawn?: { x: number; y: number };
+  dm?: { x: number; y: number };
+  floor: { color?: string; pattern?: "planks" | "stones" | "tiles" | "grass" | "sand" | "none" };
+  walls: SceneWall[];
+  props: SceneProp[];
+  hotspots: SceneHotspot[];
+  exits: SceneExit[];
+};
+
+export function getSceneLayout(locationId: string) {
+  return request<{ layout: SceneLayout }>(`/api/scenes/${encodeURIComponent(locationId)}/layout`);
 }
 
 // --- admin / map builder ---

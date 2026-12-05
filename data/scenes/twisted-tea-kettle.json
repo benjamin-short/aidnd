@@ -1,0 +1,107 @@
+{
+  "id": "twisted-tea-kettle",
+  "name": "The Twisted Tea Kettle",
+  "size": { "width": 1280, "height": 832 },
+  "viewport": { "width": 800, "height": 520 },
+  "spawn": { "x": 640, "y": 320 },
+  "dm": { "x": 350, "y": 196 },
+  "floor": { "color": "#2a2f28", "pattern": "planks" },
+  "walls": [
+    { "x": 0, "y": 0, "w": 560, "h": 24 },
+    { "x": 720, "y": 0, "w": 560, "h": 24 },
+    { "x": 0, "y": 808, "w": 1280, "h": 24 },
+    { "x": 0, "y": 0, "w": 24, "h": 832 },
+    { "x": 1256, "y": 0, "w": 24, "h": 832 }
+  ],
+  "props": [
+    { "id": "bar", "kind": "bar", "x": 350, "y": 250, "w": 360, "h": 60, "label": "The bar" },
+    { "id": "fireplace", "kind": "fireplace", "x": 1060, "y": 210, "w": 170, "h": 70, "label": "The fireplace" },
+    { "id": "shelf", "kind": "shelf", "x": 920, "y": 56, "w": 220, "h": 40, "label": "The shelf" },
+    { "id": "rug", "kind": "rug", "x": 600, "y": 560, "w": 280, "h": 160, "solid": false },
+    { "id": "table-1", "kind": "table", "x": 440, "y": 480, "r": 44 },
+    { "id": "table-2", "kind": "table", "x": 780, "y": 480, "r": 44 },
+    { "id": "table-3", "kind": "table", "x": 440, "y": 660, "r": 38 },
+    { "id": "table-4", "kind": "table", "x": 780, "y": 660, "r": 38 },
+    { "id": "barrel-1", "kind": "barrel", "x": 110, "y": 700, "r": 22 },
+    { "id": "barrel-2", "kind": "barrel", "x": 160, "y": 748, "r": 18 },
+    { "id": "crate-1", "kind": "crate", "x": 1160, "y": 720, "w": 52, "h": 52 },
+    { "id": "lamp-1", "kind": "lamp", "x": 200, "y": 120, "r": 10 },
+    { "id": "lamp-2", "kind": "lamp", "x": 1100, "y": 560, "r": 10 }
+  ],
+  "hotspots": [
+    {
+      "id": "npc-innkeeper",
+      "kind": "npc",
+      "refId": "innkeeper",
+      "x": 220,
+      "y": 170,
+      "radius": 56,
+      "label": "Innkeeper",
+      "prompt": "The innkeeper polishes a glass that is already clean."
+    },
+    {
+      "id": "npc-dock-worker",
+      "kind": "npc",
+      "refId": "dock-worker",
+      "x": 980,
+      "y": 540,
+      "radius": 56,
+      "label": "Dock Worker",
+      "prompt": "A docker sits hunched over a cold cup."
+    },
+    {
+      "id": "npc-courier",
+      "kind": "npc",
+      "refId": "shadow-clan-courier",
+      "x": 1140,
+      "y": 380,
+      "radius": 56,
+      "label": "Shadow Clan courier",
+      "prompt": "A courier in a half-hidden sigil cloak watches the room."
+    },
+    {
+      "id": "clue-frost",
+      "kind": "clue",
+      "refId": "frost",
+      "x": 500,
+      "y": 520,
+      "radius": 48,
+      "label": "An abandoned glass",
+      "prompt": "This glass is colder than it should be."
+    },
+    {
+      "id": "clue-ledger",
+      "kind": "clue",
+      "refId": "ledger-page",
+      "x": 780,
+      "y": 716,
+      "radius": 48,
+      "label": "A loose floorboard",
+      "prompt": "One floorboard here sits slightly loose."
+    },
+    {
+      "id": "clue-mirror",
+      "kind": "clue",
+      "refId": "mirror",
+      "x": 920,
+      "y": 108,
+      "radius": 48,
+      "label": "The mirror",
+      "prompt": "The mirror above the shelf hangs very straight."
+    },
+    {
+      "id": "clue-courier-tracks",
+      "kind": "clue",
+      "refId": "courier",
+      "x": 640,
+      "y": 70,
+      "radius": 48,
+      "label": "Boot prints",
+      "prompt": "Mud tracks mar the clean floor near the door."
+    }
+  ],
+  "exits": [
+    { "id": "exit-door", "to": "market-square", "x": 576, "y": 0, "w": 128, "h": 30, "label": "Market Square" },
+    { "id": "exit-docks", "to": "docks", "x": 0, "y": 380, "w": 30, "h": 110, "label": "The Docks" }
+  ]
+}

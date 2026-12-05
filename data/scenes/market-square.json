@@ -1,0 +1,47 @@
+{
+  "id": "market-square",
+  "name": "Market Square",
+  "size": { "width": 1600, "height": 1000 },
+  "viewport": { "width": 800, "height": 520 },
+  "spawn": { "x": 800, "y": 900 },
+  "floor": { "color": "#333a33", "pattern": "stones" },
+  "walls": [],
+  "props": [
+    { "id": "fountain", "kind": "fountain", "x": 800, "y": 500, "r": 70, "label": "The fountain" },
+    { "id": "stall-1", "kind": "stall", "x": 400, "y": 300, "w": 190, "h": 110, "label": "A goods stall" },
+    { "id": "stall-2", "kind": "stall", "x": 1200, "y": 300, "w": 190, "h": 110, "label": "A goods stall" },
+    { "id": "stall-3", "kind": "stall", "x": 400, "y": 700, "w": 190, "h": 110, "label": "A goods stall" },
+    { "id": "stall-4", "kind": "stall", "x": 1200, "y": 700, "w": 190, "h": 110, "label": "A goods stall" },
+    { "id": "tree-1", "kind": "tree", "x": 140, "y": 140, "r": 42 },
+    { "id": "tree-2", "kind": "tree", "x": 1460, "y": 140, "r": 42 },
+    { "id": "tree-3", "kind": "tree", "x": 140, "y": 860, "r": 42 },
+    { "id": "tree-4", "kind": "tree", "x": 1460, "y": 860, "r": 42 },
+    { "id": "notice-board", "kind": "shelf", "x": 800, "y": 120, "w": 130, "h": 24, "label": "The notice board" },
+    { "id": "lamp-1", "kind": "lamp", "x": 560, "y": 500, "r": 10 },
+    { "id": "lamp-2", "kind": "lamp", "x": 1040, "y": 500, "r": 10 }
+  ],
+  "hotspots": [
+    {
+      "id": "clue-sky-wardens",
+      "kind": "clue",
+      "refId": "sky-wardens",
+      "x": 800,
+      "y": 170,
+      "radius": 52,
+      "label": "The notice board",
+      "prompt": "A fresh poster flaps at the corner of the notice board."
+    },
+    {
+      "id": "sign-wells",
+      "kind": "sign",
+      "x": 800,
+      "y": 590,
+      "radius": 48,
+      "label": "The fountain",
+      "prompt": "The fountain water runs faintly blue tonight."
+    }
+  ],
+  "exits": [
+    { "id": "exit-tavern", "to": "twisted-tea-kettle", "x": 736, "y": 970, "w": 128, "h": 30, "label": "The Twisted Tea Kettle" }
+  ]
+}

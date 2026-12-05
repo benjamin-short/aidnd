@@ -7,6 +7,7 @@
  */
 import { loadWorld, publicWorld } from "../src/server/world.js";
 import { loadMystery, publicMystery } from "../src/server/mystery.js";
+import { loadSceneLayout, publicSceneLayout, type SceneLayout } from "../src/server/sceneLayout.js";
 
 const failures: string[] = [];
 
@@ -67,6 +68,46 @@ if (mystery) {
   const allKnown = mystery.clues.map((c) => c.id);
   const pubAll = publicMystery(mystery, allKnown);
   check("known clue loses its description", pubAll.clues.every((c) => c.description !== undefined));
+}
+
+// scene layouts: whitelist projection strips unknown (DM-only) fields, and
+// clue hotspot text never contains unrevealed clue descriptions or secrets
+const tavern = await loadSceneLayout("twisted-tea-kettle");
+check("tavern layout not found", tavern !== null);
+if (tavern) {
+  const pubLayout = publicSceneLayout(tavern);
+  check("layout projection drops id", pubLayout.id === tavern.id);
+  check("layout projection drops name", pubLayout.name === tavern.name);
+
+  // smuggle DM-only fields into the layout — the projection must drop them
+  const dirty = {
+    ...tavern,
+    notes: "the killer is the courier",
+    hotspots: tavern.hotspots.map((h) => ({ ...h, dmNote: "secret" })),
+  } as SceneLayout;
+  const pubDirty = publicSceneLayout(dirty);
+  check("layout projection leaks top-level extra fields", !("notes" in (pubDirty as Record<string, unknown>)));
+  check(
+    "layout projection leaks hotspot extra fields",
+    pubDirty.hotspots.every((h) => !("dmNote" in (h as Record<string, unknown>))),
+  );
+
+  // clue hotspot labels/prompts must not quote clue descriptions or secrets
+  if (mystery) {
+    const forbidden = [
+      ...mystery.clues.map((c) => c.description),
+      ...mystery.secrets.map((s) => s.description),
+    ];
+    for (const h of pubLayout.hotspots) {
+      for (const text of [h.label, h.prompt]) {
+        if (!text) continue;
+        check(
+          `hotspot "${h.id}" leaks case text`,
+          forbidden.every((f) => !f || !text.includes(f)),
+        );
+      }
+    }
+  }
 }
 
 if (failures.length) {

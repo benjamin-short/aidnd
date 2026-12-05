@@ -1,0 +1,370 @@
+import { useCallback, useEffect, useRef } from "react";
+import type { SceneLayout, SceneHotspot } from "../clientApi";
+import {
+  MOVE_SPEED,
+  buildSolids,
+  cameraFor,
+  exitAt,
+  hotspotRadius,
+  moveWithCollision,
+  nearestHotspot,
+  spawnPoint,
+  approachPoint,
+  viewportSize,
+  type Solid,
+  type Vec,
+} from "../sceneEngine";
+import { drawScene, hitSprite, inRect, type RenderSprite } from "../sceneRender";
+
+export type RemoteSprite = {
+  userId: string;
+  x: number;
+  y: number;
+  username: string;
+};
+
+type Props = {
+  layout: SceneLayout;
+  myUserId: string;
+  myUsername: string;
+  remoteSprites: RemoteSprite[];
+  discoveredClues?: string[];
+  /** Throttled position sync (world coords + the location we're standing in) */
+  onPositionChange?: (x: number, y: number, locationId: string) => void;
+  onInteractSprite?: (sprite: RemoteSprite) => void;
+  onInteractNpc?: (hotspot: SceneHotspot) => void;
+  /** alreadyFound = the clue was discovered before this interaction */
+  onInteractClue?: (hotspot: SceneHotspot, alreadyFound: boolean) => void;
+  onInteractSign?: (hotspot: SceneHotspot) => void;
+  onExit?: (locationId: string) => void;
+  dmName?: string;
+  dmSnark?: string;
+};
+
+/**
+ * Data-driven walkable playfield. Movement, collision, camera and hotspot
+ * interaction are all driven by the SceneLayout — no location-specific code
+ * lives here. Logic lives in sceneEngine.ts, drawing in sceneRender.ts.
+ */
+export function ScenePlayfield({
+  layout,
+  myUserId,
+  myUsername,
+  remoteSprites,
+  discoveredClues,
+  onPositionChange,
+  onInteractSprite,
+  onInteractNpc,
+  onInteractClue,
+  onInteractSign,
+  onExit,
+  dmName,
+  dmSnark,
+}: Props) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  // Live mutable state — the rAF loop reads these; React never re-renders per frame.
+  const posRef = useRef<Vec>(spawnPoint(layout));
+  const keysRef = useRef<Set<string>>(new Set());
+  const clickTargetRef = useRef<Vec | null>(null);
+  const pendingHotspotRef = useRef<SceneHotspot | null>(null);
+  const solidsRef = useRef<Solid[]>([]);
+  const remoteRef = useRef<Map<string, { x: number; y: number; tx: number; ty: number; username: string }>>(new Map());
+  const lastSyncRef = useRef(0);
+  const lastExitRef = useRef<{ id: string; at: number } | null>(null);
+  const graceUntilRef = useRef(0);
+  const myMovingRef = useRef(false);
+
+  // Latest props for the loop without re-subscribing rAF.
+  const propsRef = useRef({
+    layout,
+    remoteSprites,
+    discoveredClues: new Set(discoveredClues ?? []),
+    onPositionChange,
+    onInteractSprite,
+    onInteractNpc,
+    onInteractClue,
+    onInteractSign,
+    onExit,
+    dmName,
+    dmSnark,
+  });
+  propsRef.current = {
+    layout,
+    remoteSprites,
+    discoveredClues: new Set(discoveredClues ?? []),
+    onPositionChange,
+    onInteractSprite,
+    onInteractNpc,
+    onInteractClue,
+    onInteractSign,
+    onExit,
+    dmName,
+    dmSnark,
+  };
+
+  // Rebuild collision + reset position when the location changes.
+  useEffect(() => {
+    solidsRef.current = buildSolids(layout);
+    posRef.current = spawnPoint(layout);
+    clickTargetRef.current = null;
+    pendingHotspotRef.current = null;
+    lastExitRef.current = null;
+    graceUntilRef.current = Date.now() + 700;
+  }, [layout]);
+
+  // Sync remote sprite targets.
+  useEffect(() => {
+    const map = remoteRef.current;
+    const seen = new Set<string>();
+    for (const s of remoteSprites) {
+      seen.add(s.userId);
+      const existing = map.get(s.userId);
+      if (existing) {
+        existing.tx = s.x;
+        existing.ty = s.y;
+        existing.username = s.username;
+      } else {
+        map.set(s.userId, { x: s.x, y: s.y, tx: s.x, ty: s.y, username: s.username });
+      }
+    }
+    for (const id of map.keys()) {
+      if (!seen.has(id)) map.delete(id);
+    }
+  }, [remoteSprites]);
+
+  const interact = useCallback((h: SceneHotspot) => {
+    const p = propsRef.current;
+    const alreadyFound = h.kind === "clue" && h.refId != null && p.discoveredClues.has(h.refId);
+    if (h.kind === "npc") p.onInteractNpc?.(h);
+    else if (h.kind === "clue") p.onInteractClue?.(h, alreadyFound);
+    else p.onInteractSign?.(h);
+  }, []);
+
+  // Keyboard.
+  useEffect(() => {
+    const MOVE_KEYS = ["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d", "e", " "];
+    const down = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      if (!MOVE_KEYS.includes(key)) return;
+      e.preventDefault();
+      keysRef.current.add(key);
+      if (key === "e" || key === " ") {
+        // Interact with whatever is in reach, right now.
+        const near = nearestHotspot(posRef.current, propsRef.current.layout.hotspots);
+        if (near) interact(near);
+      } else {
+        clickTargetRef.current = null;
+        pendingHotspotRef.current = null;
+      }
+    };
+    const up = (e: KeyboardEvent) => {
+      keysRef.current.delete(e.key.toLowerCase());
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Main loop: physics + draw.
+  useEffect(() => {
+    let raf = 0;
+    let last = performance.now();
+
+    const step = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const p = propsRef.current;
+      const solids = solidsRef.current;
+
+      // --- movement ---
+      const keys = keysRef.current;
+      let dx = 0;
+      let dy = 0;
+      if (keys.has("arrowup") || keys.has("w")) dy -= 1;
+      if (keys.has("arrowdown") || keys.has("s")) dy += 1;
+      if (keys.has("arrowleft") || keys.has("a")) dx -= 1;
+      if (keys.has("arrowright") || keys.has("d")) dx += 1;
+      if (dx !== 0 || dy !== 0) {
+        const len = Math.hypot(dx, dy);
+        dx = (dx / len) * MOVE_SPEED * dt;
+        dy = (dy / len) * MOVE_SPEED * dt;
+      } else if (clickTargetRef.current) {
+        const target = clickTargetRef.current;
+        const dvx = target.x - posRef.current.x;
+        const dvy = target.y - posRef.current.y;
+        const dist = Math.hypot(dvx, dvy);
+        if (dist < 4) {
+          clickTargetRef.current = null;
+        } else {
+          dx = (dvx / dist) * MOVE_SPEED * dt;
+          dy = (dvy / dist) * MOVE_SPEED * dt;
+        }
+      }
+      myMovingRef.current = dx !== 0 || dy !== 0;
+      if (dx !== 0 || dy !== 0) {
+        posRef.current = moveWithCollision(posRef.current, dx, dy, solids, p.layout);
+      }
+
+      // --- hotspot arrival ---
+      const pending = pendingHotspotRef.current;
+      if (pending) {
+        const d = Math.hypot(pending.x - posRef.current.x, pending.y - posRef.current.y);
+        if (d <= hotspotRadius(pending)) {
+          pendingHotspotRef.current = null;
+          clickTargetRef.current = null;
+          interact(pending);
+        }
+      }
+
+      // --- exits ---
+      const exit = exitAt(posRef.current, p.layout.exits);
+      if (exit && p.onExit && Date.now() > graceUntilRef.current) {
+        const lastExit = lastExitRef.current;
+        if (!lastExit || lastExit.id !== exit.id || Date.now() - lastExit.at > 1500) {
+          lastExitRef.current = { id: exit.id, at: Date.now() };
+          clickTargetRef.current = null;
+          pendingHotspotRef.current = null;
+          p.onExit(exit.to);
+        }
+      }
+
+      // --- remote sprite interpolation ---
+      const lerp = Math.min(1, dt * 10);
+      for (const s of remoteRef.current.values()) {
+        s.x += (s.tx - s.x) * lerp;
+        s.y += (s.ty - s.y) * lerp;
+      }
+
+      // --- throttled position sync ---
+      if (p.onPositionChange && now - lastSyncRef.current > 300) {
+        lastSyncRef.current = now;
+        p.onPositionChange(posRef.current.x, posRef.current.y, p.layout.id);
+      }
+
+      // --- draw ---
+      const canvas = canvasRef.current;
+      const ctx = canvas?.getContext("2d");
+      if (canvas && ctx) {
+        const vp = viewportSize(p.layout);
+        if (canvas.width !== vp.width || canvas.height !== vp.height) {
+          canvas.width = vp.width;
+          canvas.height = vp.height;
+        }
+        const cam = cameraFor(posRef.current, p.layout);
+        ctx.save();
+        ctx.clearRect(0, 0, vp.width, vp.height);
+        ctx.translate(-cam.x, -cam.y);
+
+        const sprites: RenderSprite[] = [
+          {
+            userId: myUserId,
+            x: posRef.current.x,
+            y: posRef.current.y,
+            username: myUsername,
+            isMine: true,
+            moving: myMovingRef.current,
+          },
+          ...[...remoteRef.current.values()].map((s) => ({
+            userId: s.username,
+            x: s.x,
+            y: s.y,
+            username: s.username,
+            isMine: false,
+            moving: Math.hypot(s.tx - s.x, s.ty - s.y) > 1,
+          })),
+        ];
+
+        drawScene(ctx, p.layout, {
+          time: now,
+          discoveredClues: p.discoveredClues,
+          nearHotspot: nearestHotspot(posRef.current, p.layout.hotspots),
+          sprites,
+          dm: p.layout.dm && p.dmName ? { x: p.layout.dm.x, y: p.layout.dm.y, name: p.dmName, snark: p.dmSnark } : null,
+        });
+        ctx.restore();
+      }
+
+      raf = requestAnimationFrame(step);
+    };
+
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [interact, myUserId, myUsername]);
+
+  const handleClick = useCallback(
+    (e: React.MouseEvent<HTMLCanvasElement>) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      const p = propsRef.current;
+      const vp = viewportSize(p.layout);
+      const cam = cameraFor(posRef.current, p.layout);
+      const scaleX = vp.width / rect.width;
+      const scaleY = vp.height / rect.height;
+      const x = (e.clientX - rect.left) * scaleX + cam.x;
+      const y = (e.clientY - rect.top) * scaleY + cam.y;
+
+      // 1. Another player?
+      const sprite = hitSprite(
+        [...remoteRef.current.values()].map((s) => ({
+          userId: s.username,
+          x: s.x,
+          y: s.y,
+          username: s.username,
+          isMine: false,
+          moving: false,
+        })),
+        x,
+        y,
+      );
+      if (sprite) {
+        p.onInteractSprite?.({ userId: sprite.userId, x: sprite.x, y: sprite.y, username: sprite.username });
+        return;
+      }
+
+      // 2. Hotspot? Walk over and interact on arrival.
+      for (const h of p.layout.hotspots) {
+        if (Math.hypot(h.x - x, h.y - y) <= hotspotRadius(h)) {
+          pendingHotspotRef.current = h;
+          clickTargetRef.current = approachPoint(posRef.current, h);
+          return;
+        }
+      }
+
+      // 3. Exit? Walk to it.
+      for (const ex of p.layout.exits) {
+        if (inRect(x, y, ex)) {
+          pendingHotspotRef.current = null;
+          clickTargetRef.current = { x: ex.x + ex.w / 2, y: ex.y + ex.h / 2 };
+          return;
+        }
+      }
+
+      // 4. Otherwise, walk there.
+      pendingHotspotRef.current = null;
+      clickTargetRef.current = { x, y };
+    },
+    [],
+  );
+
+  const vp = viewportSize(layout);
+
+  return (
+    <div className="playfield">
+      <canvas
+        ref={canvasRef}
+        width={vp.width}
+        height={vp.height}
+        className="sprite-canvas playfield-canvas"
+        onClick={handleClick}
+        aria-label={layout.name}
+      />
+      <div className="playfield-chip">{layout.name}</div>
+    </div>
+  );
+}

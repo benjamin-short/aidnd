@@ -1,0 +1,48 @@
+{
+  "id": "docks",
+  "name": "The Docks",
+  "size": { "width": 1600, "height": 1000 },
+  "viewport": { "width": 800, "height": 520 },
+  "spawn": { "x": 800, "y": 130 },
+  "floor": { "color": "#3a352a", "pattern": "sand" },
+  "walls": [
+    { "x": 0, "y": 0, "w": 1600, "h": 20, "color": "#1d2b33" }
+  ],
+  "props": [
+    { "id": "pier-1", "kind": "rect", "x": 400, "y": 420, "w": 260, "h": 60, "color": "#4a3a2a", "label": "A pier" },
+    { "id": "pier-2", "kind": "rect", "x": 1200, "y": 620, "w": 260, "h": 60, "color": "#4a3a2a", "label": "A pier" },
+    { "id": "barrel-1", "kind": "barrel", "x": 260, "y": 560, "r": 22 },
+    { "id": "barrel-2", "kind": "barrel", "x": 310, "y": 600, "r": 18 },
+    { "id": "barrel-3", "kind": "barrel", "x": 1080, "y": 760, "r": 22 },
+    { "id": "crate-1", "kind": "crate", "x": 560, "y": 700, "w": 56, "h": 56 },
+    { "id": "crate-2", "kind": "crate", "x": 620, "y": 750, "w": 48, "h": 48 },
+    { "id": "crate-3", "kind": "crate", "x": 1340, "y": 420, "w": 56, "h": 56 },
+    { "id": "lamp-1", "kind": "lamp", "x": 800, "y": 300, "r": 10 },
+    { "id": "lamp-2", "kind": "lamp", "x": 500, "y": 850, "r": 10 },
+    { "id": "lamp-3", "kind": "lamp", "x": 1100, "y": 850, "r": 10 }
+  ],
+  "hotspots": [
+    {
+      "id": "npc-dock-worker",
+      "kind": "npc",
+      "refId": "dock-worker",
+      "x": 1200,
+      "y": 540,
+      "radius": 56,
+      "label": "Dock Worker",
+      "prompt": "A docker hauls a crate that seems too heavy to be honest."
+    },
+    {
+      "id": "sign-gulls",
+      "kind": "sign",
+      "x": 400,
+      "y": 340,
+      "radius": 48,
+      "label": "The pier",
+      "prompt": "Gulls circle a moored boat, keeping a respectful distance."
+    }
+  ],
+  "exits": [
+    { "id": "exit-tavern", "to": "twisted-tea-kettle", "x": 736, "y": 0, "w": 128, "h": 30, "label": "The Twisted Tea Kettle" }
+  ]
+}
