@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { sendMessageStream, talkToNpc, type PublicWorldNpc } from "../clientApi";
+import { useEffect, useRef, useState } from "react";
+import { sendMessageStream, talkToNpc, type PublicWorldNpc, type SessionPayload } from "../clientApi";
 import { ProgressiveText } from "./ProgressiveText";
 
 type Props = {
@@ -16,12 +16,14 @@ type Props = {
    * floating overlay: the map stays visible above the dialog box.
    */
   inline?: boolean;
+  /** Narrator mode: the saved session after each exchange, so the app stays in sync. */
+  onSession?: (payload: SessionPayload) => void;
   onClose: () => void;
 };
 
 type Line = { role: "npc" | "player"; text: string };
 
-export function NpcDialog({ mode, npc, dmName, sessionId, characterName, inline = false, onClose }: Props) {
+export function NpcDialog({ mode, npc, dmName, sessionId, characterName, inline = false, onSession, onClose }: Props) {
   const [lines, setLines] = useState<Line[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -64,6 +66,7 @@ export function NpcDialog({ mode, npc, dmName, sessionId, characterName, inline 
             });
           },
         );
+        onSession?.(payload);
         // The saved reply is authoritative (the server trims a cut-off tail).
         const saved = [...(payload.messages ?? [])].reverse().find((m) => m.role === "assistant")?.content;
         if (saved && !closedRef.current) {
@@ -94,6 +97,15 @@ export function NpcDialog({ mode, npc, dmName, sessionId, characterName, inline 
     closedRef.current = true;
     onClose();
   };
+
+  // Esc leaves the conversation (like pressing B).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   const wide = mode === "narrator";
   const current = lines[lines.length - 1];

@@ -1,0 +1,347 @@
+import { useEffect, useState } from "react";
+import type { Character, CombatState, DiceResult, UiMessage } from "../clientApi";
+import { MapScreen } from "./MapScreen";
+import { CasePanel } from "./CasePanel";
+import { DicePanel } from "./DicePanel";
+import { Messages } from "./Messages";
+import { PixelBar } from "./PixelHud";
+
+export type MenuPage = "stats" | "items" | "map" | "case" | "journal" | "dice" | "actions" | "system";
+
+const PAGES: { id: MenuPage; label: string }[] = [
+  { id: "stats", label: "STATS" },
+  { id: "items", label: "ITEMS" },
+  { id: "map", label: "MAP" },
+  { id: "case", label: "CASE" },
+  { id: "journal", label: "JOURNAL" },
+  { id: "dice", label: "DICE" },
+  { id: "actions", label: "ACTIONS" },
+  { id: "system", label: "SYSTEM" },
+];
+
+/** Things the player can do from the menu; each resolves to narration shown back in the scene. */
+export type GameActions = {
+  attack: () => void;
+  check: (skill: "str" | "dex") => void;
+  heal: () => void;
+  damage: () => void;
+  rest: () => void;
+  combatStart: () => void;
+  combatTurn: () => void;
+  combatDefend: () => void;
+  combatEnd: () => void;
+};
+
+type Props = {
+  character: Character;
+  combat: CombatState | null;
+  messages: UiMessage[];
+  dmName: string;
+  currentUserId: string | null;
+  sessionId: string;
+  scene: string | null;
+  diceHistory: DiceResult[];
+  busy: boolean;
+  isAdmin: boolean;
+  ambientOn: boolean;
+  actions: GameActions;
+  initialPage?: MenuPage;
+  onClose: () => void;
+  onToggleAmbient: () => void;
+  onRoll: (sides: number, numDice: number, modifier: number) => void;
+  onDiscover: (payload: unknown) => void;
+  onExport: () => void;
+  onExitToLobby: () => void;
+  /** Lobby host only. */
+  onBeginAdventure?: () => void;
+};
+
+function mod(score: number): string {
+  const m = Math.floor((score - 10) / 2);
+  return m >= 0 ? `+${m}` : `${m}`;
+}
+
+function StatsPage({ character }: { character: Character }) {
+  const stats = Object.entries(character.stats) as [string, number][];
+  return (
+    <div className="px-page">
+      <h2 className="px-h">{character.name}</h2>
+      <p className="px-dim">
+        {character.race} {character.charClass}
+      </p>
+      <div className="px-row">
+        <span className="px-label">HP</span>
+        <PixelBar value={character.hp} max={character.maxHp} label="Hit points" />
+      </div>
+      <div className="px-stats">
+        {stats.map(([key, value]) => (
+          <div key={key} className="px-stat">
+            <span className="px-label">{key.toUpperCase()}</span>
+            <span className="px-stat-val">{value}</span>
+            <span className="px-dim">{mod(value)}</span>
+          </div>
+        ))}
+      </div>
+      <div className="px-derived">
+        <span>
+          AC <b>{character.ac}</b>
+        </span>
+        <span>
+          ATK <b>+{character.attackBonus}</b>
+        </span>
+        <span>
+          DMG{" "}
+          <b>
+            {character.damageDice[0]}d{character.damageDice[1]}
+          </b>
+        </span>
+      </div>
+      {character.bio && <p className="px-text">{character.bio}</p>}
+      {character.creatorName && <p className="px-dim small">Created by {character.creatorName}</p>}
+    </div>
+  );
+}
+
+function ItemsPage({ character }: { character: Character }) {
+  return (
+    <div className="px-page">
+      <h2 className="px-h">ITEMS ({character.inventory.length})</h2>
+      {character.inventory.length === 0 ? (
+        <p className="px-dim">Your pack is empty.</p>
+      ) : (
+        <ul className="px-items">
+          {character.inventory.map((item, i) => (
+            <li key={`${item}-${i}`} className="px-item">
+              <span className="px-item-icon" aria-hidden="true">
+                ◆
+              </span>
+              {item}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ActionsPage({
+  combat,
+  busy,
+  isAdmin,
+  actions,
+}: {
+  combat: CombatState | null;
+  busy: boolean;
+  isAdmin: boolean;
+  actions: GameActions;
+}) {
+  const inCombat = Boolean(combat?.active);
+  const row = (label: string, hint: string, onClick: () => void, tone = "") => (
+    <button type="button" className={`px-btn wide ${tone}`} onClick={onClick} disabled={busy}>
+      <span>{label}</span>
+      <em>{hint}</em>
+    </button>
+  );
+  return (
+    <div className="px-page">
+      <h2 className="px-h">{inCombat ? `COMBAT — ${combat?.monster.name ?? ""}` : "ACTIONS"}</h2>
+      {inCombat ? (
+        <div className="px-list">
+          <p className="px-dim">
+            Round {combat?.round}
+            {combat?.defending ? " · defending" : ""}
+          </p>
+          {row("FIGHT ROUND", "trade blows", actions.combatTurn, "red")}
+          {row("DEFEND", "AC +2 this round", actions.combatDefend)}
+          {row("END COMBAT", "walk away", actions.combatEnd)}
+        </div>
+      ) : (
+        <div className="px-list">
+          {row("ATTACK", "swing at what's near", actions.attack, "red")}
+          {row("STR CHECK", "force, lift, break", () => actions.check("str"))}
+          {row("DEX CHECK", "sneak, dodge, climb", () => actions.check("dex"))}
+          {row("REST", "recover your strength", actions.rest)}
+          {row("FIGHT GOBLIN", "start a practice fight", actions.combatStart, "red")}
+          {isAdmin && (
+            <>
+              <p className="px-dim small">Dev tools</p>
+              {row("HEAL +5", "debug", actions.heal)}
+              {row("DAMAGE 5", "debug", actions.damage)}
+            </>
+          )}
+        </div>
+      )}
+      <p className="px-dim small">Results appear in the dialog box on the play screen.</p>
+    </div>
+  );
+}
+
+function SystemPage({
+  dmName,
+  ambientOn,
+  busy,
+  onToggleAmbient,
+  onExport,
+  onExitToLobby,
+  onBeginAdventure,
+}: {
+  dmName: string;
+  ambientOn: boolean;
+  busy: boolean;
+  onToggleAmbient: () => void;
+  onExport: () => void;
+  onExitToLobby: () => void;
+  onBeginAdventure?: () => void;
+}) {
+  return (
+    <div className="px-page">
+      <h2 className="px-h">SYSTEM</h2>
+      <p className="px-dim">Narrator: {dmName}</p>
+      <div className="px-list">
+        {onBeginAdventure && (
+          <button type="button" className="px-btn wide gold" onClick={onBeginAdventure} disabled={busy}>
+            <span>BEGIN ADVENTURE</span>
+            <em>start the story for everyone waiting here</em>
+          </button>
+        )}
+        <button type="button" className="px-btn wide" onClick={onToggleAmbient}>
+          <span>SOUND</span>
+          <em>{ambientOn ? "ON — click to mute" : "OFF — click to play"}</em>
+        </button>
+        <button type="button" className="px-btn wide" onClick={onExport} disabled={busy}>
+          <span>SAVE LOG</span>
+          <em>download your case notes</em>
+        </button>
+        <button type="button" className="px-btn wide red" onClick={onExitToLobby} disabled={busy}>
+          <span>LEAVE GAME</span>
+          <em>back to the lobby (progress is saved)</em>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Start-menu overlay: every screen that used to sit beside the chat (stats,
+ * inventory, map, case file, dice) lives here, in the game's pixel style.
+ * ↑/↓ switch pages, Esc closes.
+ */
+export function PixelMenu(props: Props) {
+  const { onClose } = props;
+  const [page, setPage] = useState<MenuPage>(props.initialPage ?? "stats");
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target;
+      const typing = t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (typing) return;
+      if (e.key.toLowerCase() === "m") {
+        onClose();
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        setPage((cur) => {
+          const i = PAGES.findIndex((p) => p.id === cur);
+          const next = (i + (e.key === "ArrowDown" ? 1 : -1) + PAGES.length) % PAGES.length;
+          return PAGES[next]!.id;
+        });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="px-menu-overlay" onClick={onClose}>
+      <div className="px-menu px-panel" role="dialog" aria-label="Game menu" onClick={(e) => e.stopPropagation()}>
+        <nav className="px-menu-nav" aria-label="Menu pages">
+          {PAGES.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={`px-nav-item${page === p.id ? " active" : ""}`}
+              onClick={() => setPage(p.id)}
+              aria-current={page === p.id ? "page" : undefined}
+            >
+              <span className="px-cursor" aria-hidden="true">
+                {page === p.id ? "▶" : ""}
+              </span>
+              {p.label}
+            </button>
+          ))}
+          <button type="button" className="px-nav-item close" onClick={onClose}>
+            <span className="px-cursor" aria-hidden="true" />
+            CLOSE
+          </button>
+        </nav>
+
+        <section className="px-menu-body">
+          {page === "stats" && <StatsPage character={props.character} />}
+          {page === "items" && <ItemsPage character={props.character} />}
+          {page === "map" && (
+            <div className="px-page">
+              <h2 className="px-h">MAP</h2>
+              <MapScreen embedded currentLocationId={props.scene} onClose={onClose} />
+            </div>
+          )}
+          {page === "case" && (
+            <div className="px-page">
+              <h2 className="px-h">CASE FILE</h2>
+              <CasePanel
+                embedded
+                sessionId={props.sessionId}
+                busy={props.busy}
+                onDiscovered={props.onDiscover}
+                onClose={onClose}
+              />
+            </div>
+          )}
+          {page === "journal" && (
+            <div className="px-page journal">
+              <h2 className="px-h">JOURNAL</h2>
+              <Messages
+                messages={props.messages}
+                busy={props.busy}
+                currentUserId={props.currentUserId}
+                dmName={props.dmName}
+              />
+            </div>
+          )}
+          {page === "dice" && (
+            <div className="px-page">
+              <h2 className="px-h">DICE</h2>
+              <DicePanel embedded history={props.diceHistory} onRoll={props.onRoll} busy={props.busy} onClose={onClose} />
+            </div>
+          )}
+          {page === "actions" && (
+            <ActionsPage combat={props.combat} busy={props.busy} isAdmin={props.isAdmin} actions={props.actions} />
+          )}
+          {page === "system" && (
+            <SystemPage
+              dmName={props.dmName}
+              ambientOn={props.ambientOn}
+              busy={props.busy}
+              onToggleAmbient={props.onToggleAmbient}
+              onExport={props.onExport}
+              onExitToLobby={props.onExitToLobby}
+              onBeginAdventure={
+                props.onBeginAdventure
+                  ? () => {
+                      props.onClose();
+                      props.onBeginAdventure?.();
+                    }
+                  : undefined
+              }
+            />
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}

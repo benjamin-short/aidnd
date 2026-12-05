@@ -8,18 +8,20 @@ export function DicePanel({
   onRoll,
   busy,
   onClose,
+  embedded = false,
 }: {
   history: DiceResult[];
   onRoll: (sides: number, numDice: number, modifier: number) => void;
   busy: boolean;
   onClose: () => void;
+  embedded?: boolean;
 }) {
   const [numDice, setNumDice] = useState(1);
   const [modifier, setModifier] = useState(0);
 
   return (
-    <div className="dice-panel">
-      <header className="case-topbar">
+    <div className={`dice-panel${embedded ? " embedded" : ""}`}>
+      {!embedded && <header className="case-topbar">
         <div>
           <p className="eyebrow">Dice</p>
           <h3>Roll</h3>
@@ -27,7 +29,7 @@ export function DicePanel({
         <button type="button" className="ghost small-btn" onClick={onClose}>
           Close
         </button>
-      </header>
+      </header>}
 
       <div className="dice-controls">
         <label className="dice-control">

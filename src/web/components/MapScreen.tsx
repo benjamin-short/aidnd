@@ -2,7 +2,17 @@ import { useEffect, useMemo, useState } from "react";
 import type { PublicWorld, PublicWorldMap } from "../clientApi";
 import { getWorld } from "../clientApi";
 
-function MapSvg({ map, selected, onSelect }: { map: PublicWorldMap; selected: string | null; onSelect: (id: string) => void }) {
+function MapSvg({
+  map,
+  selected,
+  onSelect,
+  currentId,
+}: {
+  map: PublicWorldMap;
+  selected: string | null;
+  onSelect: (id: string) => void;
+  currentId?: string | null;
+}) {
   const locationById = useMemo(() => new Map(map.locations.map((l) => [l.id, l])), [map.locations]);
 
   return (
@@ -60,9 +70,11 @@ function MapSvg({ map, selected, onSelect }: { map: PublicWorldMap; selected: st
               if (e.key === "Enter" || e.key === " ") onSelect(loc.id);
             }}
           >
+            {currentId === loc.id && <circle r="5.4" className="map-here" fill="none" strokeWidth="0.8" />}
             <circle r={loc.hub ? 3.6 : 2.6} fill={loc.hub ? "#c4a35a" : "#2a3a30"} stroke={isSelected ? "#e8efe6" : "rgba(232,239,230,0.4)"} strokeWidth={isSelected ? 0.9 : 0.5} />
             <text y="7" textAnchor="middle" fontSize="3" fill="#e8efe6" style={{ pointerEvents: "none", userSelect: "none" }}>
               {loc.name}
+              {currentId === loc.id ? " (you)" : ""}
             </text>
           </g>
         );
@@ -71,7 +83,17 @@ function MapSvg({ map, selected, onSelect }: { map: PublicWorldMap; selected: st
   );
 }
 
-export function MapScreen({ onClose }: { onClose: () => void }) {
+export function MapScreen({
+  onClose,
+  embedded = false,
+  currentLocationId = null,
+}: {
+  onClose: () => void;
+  /** Inside the in-game menu: no title bar, no rules dump. */
+  embedded?: boolean;
+  /** Marks where the player is standing. */
+  currentLocationId?: string | null;
+}) {
   const [world, setWorld] = useState<PublicWorld | null>(null);
   const [mapId, setMapId] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -84,7 +106,9 @@ export function MapScreen({ onClose }: { onClose: () => void }) {
         if (w.maps.length > 0) {
           setMapId(w.maps[0]!.id);
           const hub = w.maps[0]!.hub;
-          if (hub) setSelectedId(hub);
+          const here = currentLocationId && w.maps[0]!.locations.some((l) => l.id === currentLocationId);
+          if (here) setSelectedId(currentLocationId);
+          else if (hub) setSelectedId(hub);
         }
       })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
@@ -96,8 +120,8 @@ export function MapScreen({ onClose }: { onClose: () => void }) {
   const selectedItems = selected ? world?.items.filter((i) => i.location === selected.id) ?? [] : [];
 
   return (
-    <div className="map-screen">
-      <header className="map-topbar">
+    <div className={`map-screen${embedded ? " embedded" : ""}`}>
+      {!embedded && <header className="map-topbar">
         <div>
           <p className="eyebrow">World · Maps</p>
           <h2>{map?.name ?? "Maps"}</h2>
@@ -116,7 +140,7 @@ export function MapScreen({ onClose }: { onClose: () => void }) {
             Close
           </button>
         </div>
-      </header>
+      </header>}
 
       {error && <p className="error">{error}</p>}
 
@@ -125,7 +149,7 @@ export function MapScreen({ onClose }: { onClose: () => void }) {
       ) : (
         <div className="map-layout">
           <div className="map-canvas panel">
-            <MapSvg map={map} selected={selectedId} onSelect={setSelectedId} />
+            <MapSvg map={map} selected={selectedId} onSelect={setSelectedId} currentId={currentLocationId} />
             <p className="muted small map-hint">
               Hub: {map.hub ? map.locations.find((l) => l.id === map.hub)?.name : "none"}. Click a node for details.
             </p>
@@ -191,7 +215,7 @@ export function MapScreen({ onClose }: { onClose: () => void }) {
         </div>
       )}
 
-      {world && world.rules.length > 0 && (
+      {!embedded && world && world.rules.length > 0 && (
         <section className="panel rules-panel">
           <h3>Rules (followed by the DM)</h3>
           {world.rules.map((r) => (

@@ -7,11 +7,14 @@ export function CasePanel({
   busy,
   onDiscovered,
   onClose,
+  embedded = false,
 }: {
   sessionId: string;
   busy: boolean;
   onDiscovered: (payload: unknown) => void;
   onClose: () => void;
+  /** In-game menu: no title bar, and no "Discover" shortcut — clues are found in the world. */
+  embedded?: boolean;
 }) {
   const [mystery, setMystery] = useState<PublicMystery | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,8 +53,8 @@ export function CasePanel({
   const foundCount = mystery?.clues.filter((c) => c.found).length ?? 0;
 
   return (
-    <div className="case-panel">
-      <header className="case-topbar">
+    <div className={`case-panel${embedded ? " embedded" : ""}`}>
+      {!embedded && <header className="case-topbar">
         <div>
           <p className="eyebrow">Case file</p>
           <h3>{mystery?.title ?? "Marsa Vanily"}</h3>
@@ -59,7 +62,7 @@ export function CasePanel({
         <button type="button" className="ghost small-btn" onClick={onClose}>
           Close
         </button>
-      </header>
+      </header>}
 
       {error && <p className="error inline">{error}</p>}
 
@@ -96,15 +99,15 @@ export function CasePanel({
                     <p className="case-clue-desc">{clue.description}</p>
                   ) : (
                     <>
-                      <p className="case-clue-desc muted">Undiscovered</p>
-                      <button
+                      <p className="case-clue-desc muted">{embedded ? "???" : "Undiscovered"}</p>
+                      {!embedded && <button
                         type="button"
                         className="ghost small-btn"
                         onClick={() => handleDiscover(clue)}
                         disabled={busy || pendingClue !== null}
                       >
                         {pendingClue === clue.id ? "…" : "Discover"}
-                      </button>
+                      </button>}
                     </>
                   )}
                 </li>

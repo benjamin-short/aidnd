@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   type Adventure,
   type Character,
@@ -21,7 +21,6 @@ import {
   startSession,
   loadSession,
   listSessions,
-  sendMessageStream,
   rollDice,
   setScene as setSceneApi,
   restCharacter,
@@ -46,11 +45,10 @@ import { Header, type TabId } from "./components/Header";
 import { PreferencesPanel } from "./components/PreferencesPanel";
 import { CharactersPanel } from "./components/CharactersPanel";
 import { AdventuresPanel } from "./components/AdventuresPanel";
-import { GameScreen } from "./components/GameScreen";
 import { MapScreen } from "./components/MapScreen";
 import { toggleAmbient, isAmbientRunning } from "./ambient";
 import { LobbyList } from "./components/LobbyList";
-import { SpriteScene } from "./components/SpriteScene";
+import { SpriteScene, type Narration, type SceneActionHandlers } from "./components/SpriteScene";
 import { MapBuilder } from "./components/MapBuilder";
 import {
   postSpritePosition,
@@ -61,6 +59,12 @@ import {
 } from "./clientApi";
 
 type Screen = "lobby" | "game";
+
+/** The narrator's newest write-up in a saved session (what an action just produced). */
+function narrationOf(payload: SessionPayload): Narration | undefined {
+  const last = [...(payload.messages ?? [])].reverse().find((m) => m.role === "assistant" && m.content);
+  return last ? { text: last.content, chip: last.chip } : undefined;
+}
 
 export function App() {
   const [health, setHealth] = useState<{ model: string; hasApiKey: boolean } | null>(null);
@@ -88,13 +92,14 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [showAuth, setShowAuth] = useState<"signin" | "signup" | null>(null);
   const [showMap, setShowMap] = useState(false);
-  const [inTavern, setInTavern] = useState(false);
+  const [sessionStatus, setSessionStatus] = useState<string | undefined>(undefined);
+  const [sessionOwnerId, setSessionOwnerId] = useState<string | null>(null);
+  /** Opening narration to show once in the scene (new game / adventure begins). */
+  const [intro, setIntro] = useState<Narration | null>(null);
   const [otherSprites, setOtherSprites] = useState<SpriteEntry[]>([]);
   const [knownClues, setKnownClues] = useState<string[]>([]);
   const [onlineUsers, setOnlineUsers] = useState<{ userId: string; username: string }[]>([]);
   const [ambientOn, setAmbientOn] = useState(isAmbientRunning());
-  const abortRef = useRef<AbortController | null>(null);
-  const [streaming, setStreaming] = useState(false);
 
   async function refreshSessions() {
     try {
@@ -107,28 +112,31 @@ export function App() {
     }
   }
 
+  // Live presence in the scene (other adventurers walking around). While the
+  // session is still a lobby we also watch for the host starting the adventure.
   useEffect(() => {
-    if (!inTavern || !sessionId) return;
+    if (screen !== "game" || !sessionId) return;
     let cancelled = false;
-    let prevStatus: string | undefined;
+    let prevStatus: string | undefined = sessionStatus;
     const poll = async () => {
       try {
         const { sprites } = await getSprites(sessionId);
         const { online } = await getPresence();
-        const session = await loadSession(sessionId).catch(() => null);
-        if (!cancelled) {
-          setOtherSprites(sprites);
-          setOnlineUsers(online.map((o) => ({ userId: o.userId, username: o.username })));
-          // Leave the tavern only at the moment the adventure begins (lobby -> playing),
-          // so a player who walks back in from chat is not thrown straight out again.
-          if (prevStatus === "lobby" && session?.status === "playing") {
-            setInTavern(false);
+        if (cancelled) return;
+        setOtherSprites(sprites);
+        setOnlineUsers(online.map((o) => ({ userId: o.userId, username: o.username })));
+        if (prevStatus === "lobby") {
+          const session = await loadSession(sessionId).catch(() => null);
+          if (!cancelled && session?.status === "playing") {
+            // The adventure just began: stay on the map, show the opening in the dialog box.
             applySession(session);
+            const opening = narrationOf(session);
+            if (opening) setIntro(opening);
           }
           if (session?.status) prevStatus = session.status;
         }
       } catch {
-        // ignore — tavern is best-effort
+        // presence is best-effort
       }
     };
     poll();
@@ -138,7 +146,7 @@ export function App() {
       clearInterval(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inTavern, sessionId]);
+  }, [screen, sessionId]);
 
   useEffect(() => {
     if (!user) return;
@@ -209,6 +217,8 @@ export function App() {
     setDiceHistory(payload.diceHistory ?? []);
     setDmName(payload.dmName ?? "Duke");
     setSelectedDifficulty(payload.difficulty ?? "neutral");
+    setSessionStatus(payload.status);
+    setSessionOwnerId(payload.ownerId ?? null);
     setScreen("game");
   }
 
@@ -265,6 +275,7 @@ export function App() {
           : undefined,
       });
       applySession(payload);
+      setIntro(narrationOf(payload) ?? null);
       await refreshSessions();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
@@ -301,7 +312,6 @@ export function App() {
           : undefined,
       });
       applySession(payload);
-      setInTavern(true);
       await refreshSessions();
       setError(null);
     } catch (e: unknown) {
@@ -317,6 +327,7 @@ export function App() {
     try {
       const payload = await beginLobby(id);
       applySession(payload);
+      setIntro(narrationOf(payload) ?? null);
       await refreshSessions();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
@@ -337,7 +348,6 @@ export function App() {
           : undefined,
       );
       applySession(payload);
-      setInTavern(true);
       await refreshSessions();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
@@ -358,7 +368,6 @@ export function App() {
           : undefined,
       );
       applySession(payload);
-      setInTavern(true);
       await refreshSessions();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
@@ -407,115 +416,43 @@ export function App() {
     }
   }
 
-  function cancelInFlight() {
-    if (abortRef.current) {
-      abortRef.current.abort();
-      abortRef.current = null;
-    }
-  }
-
-  async function onSend(content: string) {
-    if (!sessionId) return;
-    setError(null);
-    setBusy(true);
-    setStreaming(true);
-    setMessages((prev) => [...prev, { role: "user", content }, { role: "assistant", content: "" }]);
-    const controller = new AbortController();
-    abortRef.current = controller;
-    try {
-      await sendMessageStream(sessionId, content, (text) => {
-        setMessages((prev) => {
-          const next = [...prev];
-          const last = next[next.length - 1];
-          if (last && last.role === "assistant") {
-            next[next.length - 1] = { ...last, content: last.content + text };
-          }
-          return next;
-        });
-      }, controller.signal);
-      // Reload final session to get full state (chips, HP, clues)
-      const payload = await loadSession(sessionId);
-      applySession(payload);
-    } catch (err: unknown) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        setError("Cancelled.");
-      } else {
-        setError(err instanceof Error ? err.message : String(err));
-      }
-      // Reload to sync whatever state the server kept
-      try {
-        const payload = await loadSession(sessionId);
-        applySession(payload);
-      } catch {
-        // ignore
-      }
-    } finally {
-      abortRef.current = null;
-      setStreaming(false);
-      setBusy(false);
-    }
-  }
-
-  async function onAction(kind: "attack" | "check" | "damage" | "heal", opts: { skill?: string; dc?: number; amount?: number } = {}) {
-    if (!sessionId) return;
+  /**
+   * Run a game action against the session. Resolves to the narrator's write-up
+   * (shown in the scene's dialog box); rejects with a readable error.
+   */
+  async function runSessionCall(call: (id: string) => Promise<SessionPayload>): Promise<Narration | undefined> {
+    if (!sessionId) return undefined;
     setError(null);
     setBusy(true);
     try {
-      const payload = await performAction(sessionId, kind, opts);
+      const payload = await call(sessionId);
       applySession(payload);
+      return narrationOf(payload);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
+      const msg = err instanceof Error ? err.message : String(err);
+      setError(msg);
+      throw err instanceof Error ? err : new Error(msg);
     } finally {
       setBusy(false);
     }
   }
 
-  async function onCombatStart() {
-    if (!sessionId) return;
-    setError(null);
-    setBusy(true);
-    try {
-      const payload = await startCombat(sessionId, "goblin");
-      applySession(payload);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function onCombatTurn() {
-    if (!sessionId) return;
-    setError(null);
-    setBusy(true);
-    try {
-      const payload = await combatTurn(sessionId);
-      applySession(payload);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const sceneActions: SceneActionHandlers = {
+    attack: () => runSessionCall((id) => performAction(id, "attack", {})),
+    check: (skill) => runSessionCall((id) => performAction(id, "check", { skill, dc: 15 })),
+    heal: () => runSessionCall((id) => performAction(id, "heal", { amount: 5 })),
+    damage: () => runSessionCall((id) => performAction(id, "damage", { amount: 5 })),
+    rest: () => runSessionCall((id) => restCharacter(id)),
+    combatStart: () => runSessionCall((id) => startCombat(id, "goblin")),
+    combatTurn: () => runSessionCall((id) => combatTurn(id)),
+    combatDefend: () => runSessionCall((id) => defendCombat(id)),
+    combatEnd: () => runSessionCall((id) => endCombat(id)),
+  };
 
   function onDiscover(payload: unknown) {
     // CasePanel applied discoverClue; apply the returned session directly
     const p = payload as SessionPayload | null;
     if (p && p.id) applySession(p);
-  }
-
-  async function onCombatDefend() {
-    if (!sessionId) return;
-    setError(null);
-    setBusy(true);
-    try {
-      const payload = await defendCombat(sessionId);
-      applySession(payload);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
   }
 
   async function onRoll(sides: number, numDice: number, modifier: number) {
@@ -540,20 +477,6 @@ export function App() {
     }
   }
 
-  async function onRest() {
-    if (!sessionId) return;
-    setError(null);
-    setBusy(true);
-    try {
-      const payload = await restCharacter(sessionId);
-      applySession(payload);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function onExport() {
     if (!sessionId) return;
     setError(null);
@@ -570,20 +493,6 @@ export function App() {
     }
   }
 
-  async function onCombatEnd() {
-    if (!sessionId) return;
-    setError(null);
-    setBusy(true);
-    try {
-      const payload = await endCombat(sessionId);
-      applySession(payload);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   function onExitToLobby() {
     setScreen("lobby");
     setSessionId(null);
@@ -595,6 +504,78 @@ export function App() {
 
   const dmSnark =
     selectedAdventure?.difficulties.find((d) => d.id === selectedDifficulty)?.snark ?? "Ready to start?";
+
+  // In a session the whole screen is the play screen: no site header, no chat page.
+  if (screen === "game" && sessionId && character) {
+    return (
+      <div className={`app-shell px-shell ${themeClass}`}>
+        <SpriteScene
+          myUserId={user?.id ?? ""}
+          myUsername={user?.username ?? "You"}
+          isAdmin={Boolean(user?.admin)}
+          character={character}
+          combat={combat ?? null}
+          messages={messages}
+          diceHistory={diceHistory ?? []}
+          sessionId={sessionId}
+          locationId={scene ?? "twisted-tea-kettle"}
+          otherSprites={otherSprites
+            .filter((sp) => sp.userId !== (user?.id ?? ""))
+            .filter((sp) => sp.scene === (scene ?? "twisted-tea-kettle"))
+            .map((sp) => ({
+              userId: sp.userId,
+              x: sp.x,
+              y: sp.y,
+              username: onlineUsers.find((u) => u.userId === sp.userId)?.username ?? "Player",
+            }))}
+          discoveredClues={knownClues}
+          onPositionChange={(x, y, location) => {
+            postSpritePosition(sessionId, x, y, location);
+          }}
+          onInteract={(sprite) => {
+            setMessages((prev) => [...prev, { role: "assistant", content: `${sprite.username} waves at you.` }]);
+          }}
+          onNpc={(hotspot, npc) => {
+            const line = npc
+              ? `${npc.name}: "${npc.description}"`
+              : `${hotspot.label} — ${hotspot.prompt ?? "nothing new here."}`;
+            setMessages((prev) => [...prev, { role: "assistant", content: line }]);
+          }}
+          onClue={async (hotspot, alreadyFound) => {
+            if (!hotspot.refId) return;
+            if (alreadyFound) {
+              const text = `You already noted "${hotspot.label}" in your case file.`;
+              setMessages((prev) => [...prev, { role: "assistant", content: text }]);
+              return { text };
+            }
+            return await runSessionCall((id) => discoverClue(id, hotspot.refId!));
+          }}
+          onExit={(to) => {
+            onSceneChange(to);
+          }}
+          onExitToLobby={onExitToLobby}
+          dmName={dmName}
+          dmSnark={dmSnark}
+          busy={busy}
+          error={error}
+          ambientOn={ambientOn}
+          onToggleAmbient={() => setAmbientOn(toggleAmbient())}
+          actions={sceneActions}
+          onRoll={onRoll}
+          onDiscover={onDiscover}
+          onExport={onExport}
+          onSession={applySession}
+          onBeginAdventure={
+            sessionStatus === "lobby" && sessionOwnerId && sessionOwnerId === user?.id
+              ? () => void onBeginLobby(sessionId)
+              : undefined
+          }
+          intro={intro}
+          onIntroShown={() => setIntro(null)}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className={`app-shell ${themeClass}`}>
@@ -642,70 +623,6 @@ export function App() {
         <MapBuilder onClose={() => setShowMapBuilder(false)} />
       ) : showMap ? (
         <MapScreen onClose={() => setShowMap(false)} />
-      ) : inTavern && sessionId ? (
-        <SpriteScene
-          myUserId={user?.id ?? ""}
-          myUsername={user?.username ?? "You"}
-          sessionId={sessionId}
-          characterName={character?.name}
-          locationId={scene ?? "twisted-tea-kettle"}
-          otherSprites={otherSprites
-            .filter((sp) => sp.userId !== (user?.id ?? ""))
-            .filter((sp) => sp.scene === (scene ?? "twisted-tea-kettle"))
-            .map((sp) => ({
-              userId: sp.userId,
-              x: sp.x,
-              y: sp.y,
-              username: onlineUsers.find((u) => u.userId === sp.userId)?.username ?? "Player",
-            }))}
-          discoveredClues={knownClues}
-          onPositionChange={(x, y, location) => {
-            postSpritePosition(sessionId, x, y, location);
-          }}
-          onInteract={(sprite) => {
-            setMessages((prev) => [
-              ...prev,
-              { role: "assistant", content: `${sprite.username} waves at you.` },
-            ]);
-          }}
-          onNpc={(hotspot, npc) => {
-            const line = npc
-              ? `${npc.name}: "${npc.description}"`
-              : `${hotspot.label} — ${hotspot.prompt ?? "nothing new here."}`;
-            setMessages((prev) => [...prev, { role: "assistant", content: line }]);
-          }}
-          onClue={async (hotspot, alreadyFound) => {
-            if (!hotspot.refId) return;
-            if (alreadyFound) {
-              const text = `You already noted "${hotspot.label}" in your case file.`;
-              setMessages((prev) => [...prev, { role: "assistant", content: text }]);
-              return { text };
-            }
-            setError(null);
-            setBusy(true);
-            try {
-              const payload = await discoverClue(sessionId, hotspot.refId);
-              applySession(payload);
-              // Hand the narration back so the scene can show it right where the player is.
-              const last = [...(payload.messages ?? [])].reverse().find((m) => m.role === "assistant");
-              return last ? { text: last.content, chip: last.chip } : undefined;
-            } catch (err: unknown) {
-              setError(err instanceof Error ? err.message : String(err));
-              throw err;
-            } finally {
-              setBusy(false);
-            }
-          }}
-          onExit={(to) => {
-            onSceneChange(to);
-          }}
-          onLeave={() => {
-            setInTavern(false);
-            loadSession(sessionId).then(applySession).catch(() => undefined);
-          }}
-          dmName={dmName}
-          dmSnark={dmSnark}
-        />
       ) : activeTab === "preferences" ? (
         <>
         <button type="button" className="ghost small-btn back-to-lobby" onClick={goLobby}>← Lobby</button>
@@ -781,34 +698,6 @@ export function App() {
             error={error}
           />
         </div>
-      ) : character ? (
-        <GameScreen
-          character={character}
-          combat={combat ?? null}
-          messages={messages}
-          busy={busy}
-          dmName={dmName}
-          error={error}
-          currentUserId={user?.id ?? null}
-          sessionId={sessionId}
-          streaming={streaming}
-          onCancel={cancelInFlight}
-          onDiscover={onDiscover}
-          onSend={onSend}
-          onAction={onAction}
-          onCombatStart={onCombatStart}
-          onCombatTurn={onCombatTurn}
-          onCombatDefend={onCombatDefend}
-          scene={scene}
-          onSceneChange={onSceneChange}
-          diceHistory={diceHistory ?? []}
-          onRoll={onRoll}
-          onRest={onRest}
-          onExport={onExport}
-          onCombatEnd={onCombatEnd}
-          onExit={onExitToLobby}
-          onEnterScene={() => setInTavern(true)}
-        />
       ) : (
         <div className="empty-state">
           <h2>No character</h2>

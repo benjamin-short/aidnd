@@ -2,13 +2,36 @@ import { useEffect, useState } from "react";
 import {
   getSceneLayout,
   getWorld,
+  type Character,
+  type CombatState,
+  type DiceResult,
   type PublicWorldNpc,
   type SceneHotspot,
   type SceneLayout,
+  type SessionPayload,
+  type UiMessage,
 } from "../clientApi";
 import { ScenePlayfield, type RemoteSprite } from "./ScenePlayfield";
 import { NpcDialog } from "./NpcDialog";
 import { NoticeDialog } from "./NoticeDialog";
+import { PixelHud } from "./PixelHud";
+import { PixelMenu, type GameActions } from "./PixelMenu";
+
+/** What an in-world action produced, to show back in the dialog box. */
+export type Narration = { text: string; chip?: string };
+
+/** Game-state actions the scene can trigger; each resolves to the narrator's write-up. */
+export type SceneActionHandlers = {
+  attack: () => Promise<Narration | void>;
+  check: (skill: "str" | "dex") => Promise<Narration | void>;
+  heal: () => Promise<Narration | void>;
+  damage: () => Promise<Narration | void>;
+  rest: () => Promise<Narration | void>;
+  combatStart: () => Promise<Narration | void>;
+  combatTurn: () => Promise<Narration | void>;
+  combatDefend: () => Promise<Narration | void>;
+  combatEnd: () => Promise<Narration | void>;
+};
 
 export type Sprite = {
   userId: string;
@@ -20,6 +43,13 @@ export type Sprite = {
 type Props = {
   myUserId: string;
   myUsername: string;
+  isAdmin?: boolean;
+  /** The player's own character sheet and live combat state (HUD + menu). */
+  character: Character;
+  combat: CombatState | null;
+  /** Full story so far, for the menu's journal. */
+  messages: UiMessage[];
+  diceHistory: DiceResult[];
   /** Location (playfield) to render — defaults to the tavern. */
   locationId?: string;
   otherSprites: Sprite[];
@@ -34,13 +64,26 @@ type Props = {
     alreadyFound: boolean,
   ) => Promise<{ text: string; chip?: string } | void> | void;
   onExit?: (locationId: string) => void;
-  onLeave: () => void;
+  onExitToLobby: () => void;
   dmName?: string;
   dmSnark?: string;
   /** Session id, used to scope NPC conversation history. */
-  sessionId?: string | null;
-  /** Player character name, passed to the NPC for in-character address. */
-  characterName?: string;
+  sessionId: string;
+  busy: boolean;
+  error: string | null;
+  ambientOn: boolean;
+  onToggleAmbient: () => void;
+  actions: SceneActionHandlers;
+  onRoll: (sides: number, numDice: number, modifier: number) => void;
+  onDiscover: (payload: unknown) => void;
+  onExport: () => void;
+  /** The narrator conversation changed the saved session — sync the app. */
+  onSession?: (payload: SessionPayload) => void;
+  /** Lobby host only: start the adventure for everyone waiting in the scene. */
+  onBeginAdventure?: () => void;
+  /** Opening narration to show once on arrival (new game / adventure begins). */
+  intro?: Narration | null;
+  onIntroShown?: () => void;
 };
 
 // World NPC descriptions are global and static during a session — fetch once.
@@ -67,6 +110,11 @@ function worldNpcs(): Promise<Map<string, PublicWorldNpc>> {
 export function SpriteScene({
   myUserId,
   myUsername,
+  isAdmin = false,
+  character,
+  combat,
+  messages,
+  diceHistory,
   locationId = "twisted-tea-kettle",
   otherSprites,
   discoveredClues,
@@ -75,12 +123,24 @@ export function SpriteScene({
   onNpc,
   onClue,
   onExit,
-  onLeave,
+  onExitToLobby,
   dmName,
   dmSnark,
   sessionId,
-  characterName,
+  busy,
+  error,
+  ambientOn,
+  onToggleAmbient,
+  actions,
+  onRoll,
+  onDiscover,
+  onExport,
+  onSession,
+  onBeginAdventure,
+  intro,
+  onIntroShown,
 }: Props) {
+  const characterName = character.name;
   const [layout, setLayout] = useState<SceneLayout | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [npcs, setNpcs] = useState<Map<string, PublicWorldNpc>>(new Map());
@@ -88,6 +148,7 @@ export function SpriteScene({
   const [narratorOpen, setNarratorOpen] = useState(false);
   /** In-scene read-only message (clue found, sign, wave) shown in the dialog band. */
   const [notice, setNotice] = useState<{ title: string; eyebrow: string; text: string; chip?: string; busy: boolean } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -161,17 +222,74 @@ export function SpriteScene({
 
   const dialogOpen = talkingTo !== null || narratorOpen || notice !== null;
 
+  const openMenu = () => {
+    setTalkingTo(null);
+    setNarratorOpen(false);
+    setNotice(null);
+    setMenuOpen(true);
+  };
+
+  // Esc / M open the menu from the map (the menu handles its own closing keys).
+  useEffect(() => {
+    if (menuOpen || dialogOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target;
+      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
+      if (e.key === "Escape" || e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        openMenu();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen, dialogOpen]);
+
+  // Opening narration (new game / adventure begins) shows once, right in the scene.
+  useEffect(() => {
+    if (!intro) return;
+    setNotice({ title: dmName ?? "Narrator", eyebrow: "narrator", text: intro.text, chip: intro.chip, busy: false });
+    onIntroShown?.();
+  }, [intro]);
+
+  /** Run a game action, then show the narrator's write-up in the dialog box. */
+  const runAction = (label: string, fn: () => Promise<Narration | void>) => {
+    setMenuOpen(false);
+    setTalkingTo(null);
+    setNarratorOpen(false);
+    setNotice({ title: label, eyebrow: "action", text: "", busy: true });
+    fn()
+      .then((res) => {
+        setNotice({ title: label, eyebrow: "action", text: res?.text || "Done.", chip: res?.chip, busy: false });
+      })
+      .catch((e: unknown) => {
+        setNotice({ title: label, eyebrow: "action", text: e instanceof Error ? e.message : "That didn't work.", busy: false });
+      });
+  };
+
+  const menuActions: GameActions = {
+    attack: () => runAction("ATTACK", actions.attack),
+    check: (skill) => runAction(`${skill.toUpperCase()} CHECK`, () => actions.check(skill)),
+    heal: () => runAction("HEAL", actions.heal),
+    damage: () => runAction("DAMAGE", actions.damage),
+    rest: () => runAction("REST", actions.rest),
+    combatStart: () => runAction("FIGHT", actions.combatStart),
+    combatTurn: () => runAction("FIGHT ROUND", actions.combatTurn),
+    combatDefend: () => runAction("DEFEND", actions.combatDefend),
+    combatEnd: () => runAction("END COMBAT", actions.combatEnd),
+  };
+
   return (
-    <div className="sprite-scene">
+    <div className="sprite-scene px-play">
+      <PixelHud character={character} combat={combat} onMenu={openMenu} menuOpen={menuOpen} />
       {loadError ? (
-        <div className="panel playfield-error">
+        <div className="px-panel playfield-error">
           <p className="error">{loadError}</p>
-          <button type="button" className="primary" onClick={onLeave}>
-            Back
+          <button type="button" className="px-btn gold" onClick={onExitToLobby}>
+            BACK
           </button>
         </div>
       ) : !layout ? (
-        <p className="muted">Loading {locationId}…</p>
+        <p className="px-dim">Loading {locationId}…</p>
       ) : (
         <ScenePlayfield
           layout={layout}
@@ -195,7 +313,7 @@ export function SpriteScene({
           onExit={onExit}
           dmName={dmName}
           dmSnark={dmSnark}
-          inputLocked={dialogOpen}
+          inputLocked={dialogOpen || menuOpen}
         />
       )}
       {talkingTo && (
@@ -225,22 +343,42 @@ export function SpriteScene({
           dmName={dmName}
           sessionId={sessionId}
           characterName={characterName}
+          onSession={onSession}
           onClose={() => setNarratorOpen(false)}
         />
       )}
+      {error && <p className="px-toast" role="alert">{error}</p>}
       <div className="sprite-hud">
-        <span className="sprite-hint">
-          WASD / arrows or click to move · E / click to interact · walk into a glowing door to travel
-        </span>
+        <span className="sprite-hint">WASD move · E interact · Esc menu</span>
         <div className="sprite-hud-actions">
-          <button type="button" className="ghost small-btn" onClick={openNarrator} disabled={dialogOpen}>
-            💬 Talk to narrator
-          </button>
-          <button type="button" className="primary" onClick={onLeave} disabled={dialogOpen}>
-            Leave &amp; enter chat
+          <button type="button" className="px-btn" onClick={openNarrator} disabled={dialogOpen || menuOpen}>
+            💬 TALK TO {(dmName ?? "NARRATOR").toUpperCase()}
           </button>
         </div>
       </div>
+      {menuOpen && (
+        <PixelMenu
+          character={character}
+          combat={combat}
+          messages={messages}
+          dmName={dmName ?? "Narrator"}
+          currentUserId={myUserId || null}
+          sessionId={sessionId}
+          scene={locationId}
+          diceHistory={diceHistory}
+          busy={busy}
+          isAdmin={isAdmin}
+          ambientOn={ambientOn}
+          actions={menuActions}
+          onClose={() => setMenuOpen(false)}
+          onToggleAmbient={onToggleAmbient}
+          onRoll={onRoll}
+          onDiscover={onDiscover}
+          onExport={onExport}
+          onExitToLobby={onExitToLobby}
+          onBeginAdventure={onBeginAdventure}
+        />
+      )}
     </div>
   );
 }
