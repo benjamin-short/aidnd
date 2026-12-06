@@ -381,7 +381,6 @@ $<HTMLButtonElement>("#new-scene")!.onclick = () => {
     } catch (e: unknown) { alert(e instanceof Error ? e.message : String(e)); }
   })();
 };
-$<HTMLButtonElement>("#preview")!.onclick = () => { state.preview = !state.preview; render(); };
 
 // keyboard: delete / arrows / Esc
 window.addEventListener("keydown", (e) => {
