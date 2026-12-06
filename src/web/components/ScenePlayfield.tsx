@@ -371,7 +371,7 @@ export function ScenePlayfield({
             discoveredClues: p.discoveredClues,
             nearHotspot: p.inputLocked ? null : nearestThing(),
             sprites,
-            dm: p.layout.dm && p.dmName ? { x: p.layout.dm.x, y: p.layout.dm.y, name: p.dmName, snark: p.dmSnark, near: dmHotspot() != null } : null,
+            dm: p.layout.dm && p.dmName ? { x: p.layout.dm.x, y: p.layout.dm.y, name: p.dmName, snark: p.dmSnark, near: !p.inputLocked && dmHotspot() != null } : null,
           });
         } catch (err) {
           if (!drawErrorLoggedRef.current) {
