@@ -1,0 +1,18 @@
+{
+  "name": "scene-editor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Local interactive editor for aidnd scene playfields (local dev tool, not shipped with the game)",
+  "scripts": {
+    "dev": "tsx src/server.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "vite": "^5.4.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0",
+    "typescript": "^5.4.0"
+  }
+}

@@ -1,0 +1,129 @@
+:root {
+  color-scheme: dark;
+  --bg: #14100c;
+  --bg-1: #1b1510;
+  --bg-2: #241c16;
+  --bg-3: #31241a;
+  --border: #8a6a3a;
+  --border-dark: #120d0a;
+  --gold: #e8c050;
+  --gold-soft: #c4a35a;
+  --ink: #f0e4c8;
+  --dim: #9a8f7a;
+  --red: #c0504a;
+  --green: #6aa84f;
+  --font: "Press Start 2P", "Courier New", monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--ink);
+  overflow: hidden;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.7rem 1rem;
+  border-bottom: 3px solid var(--border);
+  background: var(--bg-1);
+}
+.brand { display: flex; align-items: center; gap: 0.7rem; }
+.logo { color: var(--gold); font-size: 1.3rem; }
+.brand h1 { font-size: 0.8rem; margin: 0; color: var(--gold); text-shadow: 2px 2px 0 var(--border-dark); font-weight: normal; }
+.brand .muted { color: var(--dim); font-size: 0.5rem; }
+.topbar-actions { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.field { display: flex; align-items: center; gap: 0.5rem; font-size: 0.5rem; color: var(--dim); }
+.field select, .select, .num-input, .text-input, .color-input, .select-text {
+  font-family: var(--font);
+  font-size: 0.5rem;
+  color: var(--ink);
+  background: var(--bg-2);
+  border: 2px solid var(--border-dark);
+  padding: 0.4rem 0.45rem;
+  outline: none;
+}
+.field select:focus, .select:focus, .num-input:focus, .text-input:focus { border-color: var(--gold); }
+
+.btn {
+  font-family: var(--font);
+  font-size: 0.55rem;
+  color: #e8d8b8;
+  background: var(--bg-3);
+  border: 3px solid var(--border-dark);
+  padding: 0.55rem 0.85rem;
+  cursor: pointer;
+  box-shadow: inset -2px -2px 0 rgba(0,0,0,0.35), inset 2px 2px 0 rgba(255,255,255,0.12);
+}
+.btn:hover { background: #4a3a2c; color: #fff; }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.btn.gold { background: #c4a35a; color: #241c16; }
+.btn.gold:hover { background: #d8b86c; }
+.btn.red { background: #5a2622; color: #f4d6d0; }
+
+.workspace { display: grid; grid-template-columns: 15rem 1fr 17rem; height: calc(100vh - 3.6rem); }
+
+.palette {
+  border-right: 3px solid var(--border);
+  background: var(--bg-1);
+  padding: 0.9rem 0.8rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.eyebrow { font-size: 0.42rem; letter-spacing: 0.1em; color: var(--gold-soft); margin: 0 0 0.35rem; }
+.tool {
+  font-family: var(--font);
+  font-size: 0.5rem;
+  color: #cbbd9c;
+  background: transparent;
+  border: 2px solid transparent;
+  padding: 0.5rem 0.55rem;
+  text-align: left;
+  cursor: pointer;
+}
+.tool:hover { background: var(--bg-2); }
+.tool.active { background: var(--bg-3); color: var(--gold); border-color: var(--border); }
+.palette-hint { font-size: 0.42rem; color: var(--dim); line-height: 1.8; margin: 0.6rem 0 0; }
+.select { width: 100%; }
+
+.stage { position: relative; display: flex; flex-direction: column; min-width: 0; }
+#canvas { flex: 1; width: 100%; height: 100%; display: block; cursor: crosshair; background: #0b0e12; touch-action: none; }
+.statusbar {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.4rem 0.8rem;
+  border-top: 3px solid var(--border);
+  background: var(--bg-1);
+  font-size: 0.45rem;
+  line-height: 1.7;
+  min-height: 2rem;
+}
+.statusbar .errors { color: #f0a08a; margin-left: auto; text-align: right; max-width: 60%; }
+.statusbar .errors:empty { display: none; }
+.statusbar .ok { color: #b5e0a4; margin-left: auto; }
+
+.inspector {
+  border-left: 3px solid var(--border);
+  background: var(--bg-1);
+  padding: 0.9rem 0.8rem;
+  overflow-y: auto;
+}
+.inspector-body { display: flex; flex-direction: column; gap: 0.6rem; }
+.field-row { display: flex; flex-direction: column; gap: 0.3rem; }
+.field-row label { font-size: 0.42rem; color: var(--dim); letter-spacing: 0.06em; }
+.row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.note { font-size: 0.45rem; color: var(--dim); line-height: 1.8; }
+.hint { font-size: 0.42rem; color: var(--dim); }
+.inspector .h3 { font-size: 0.55rem; color: var(--gold); margin: 0.4rem 0 0.2rem; text-shadow: 1px 1px 0 var(--border-dark); }
+.inspector .btn.wide { width: 100%; }
+.color-input { display: flex; align-items: center; gap: 0.4rem; }
+.color-input input[type="color"] { width: 2rem; height: 1.6rem; padding: 0; border: 2px solid var(--border-dark); background: var(--bg-2); cursor: pointer; }
+.kv { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }

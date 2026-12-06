@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["vite/client"]
+  },
+  "include": ["src/**/*.ts", "../../src/web/pixel.ts", "../../src/web/pixelChars.ts", "../../src/web/sceneEngine.ts", "../../src/web/sceneRender.ts", "../../src/web/sceneTerrain.ts", "../../src/web/sceneProps.ts", "../../src/web/clientApi.ts"]
+}

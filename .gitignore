@@ -30,3 +30,7 @@ rag_index/
 # Local saves (session state)
 data/saves/
 data/users/
+
+# Scene editor (local authoring tool, own dependencies)
+tools/scene-editor/node_modules/
+tools/scene-editor/dist/

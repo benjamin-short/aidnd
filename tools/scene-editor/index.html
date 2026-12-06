@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Scene Editor — Odea</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">◈</span>
+        <h1>Scene Editor</h1>
+        <span class="muted">— Odea playfields</span>
+      </div>
+      <div class="topbar-actions">
+        <label class="field">
+          <span>Scene</span>
+          <select id="scene-select"></select>
+        </label>
+        <button id="new-scene" class="btn">+ New scene</button>
+        <button id="save" class="btn gold">Save</button>
+        <button id="preview" class="btn">▶ Preview</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="palette" aria-label="Tools">
+        <p class="eyebrow">Tools</p>
+        <button class="tool" data-tool="select">↖ Select</button>
+        <button class="tool" data-tool="prop">▣ Prop</button>
+        <button class="tool" data-tool="hotspot">✦ Hotspot</button>
+        <button class="tool" data-tool="exit">→ Exit</button>
+        <button class="tool" data-tool="wall">▭ Wall</button>
+        <button class="tool" data-tool="spawn">◎ Spawn</button>
+        <button class="tool" data-tool="dm">✦ Winx</button>
+        <p class="eyebrow" style="margin-top:1rem">Prop kind</p>
+        <select id="prop-kind" class="select"></select>
+        <p class="eyebrow" style="margin-top:1rem">Hotspot kind</p>
+        <select id="hotspot-kind" class="select">
+          <option value="npc">NPC</option>
+          <option value="clue">Clue</option>
+          <option value="sign">Sign</option>
+        </select>
+        <p class="palette-hint">Drag on the map to place. Drag a placed item to move it. Drag the corner of a rect to resize it.</p>
+      </aside>
+
+      <section class="stage">
+        <canvas id="canvas" aria-label="Scene editor canvas"></canvas>
+        <div class="statusbar">
+          <span id="status-msg">Ready</span>
+          <span id="status-errors" class="errors"></span>
+        </div>
+      </section>
+
+      <aside class="inspector" aria-label="Inspector">
+        <p class="eyebrow">Inspector</p>
+        <div id="inspector-body" class="inspector-body"></div>
+      </aside>
+    </main>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
