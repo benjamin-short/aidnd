@@ -3,7 +3,7 @@
   "name": "Market Square",
   "size": { "width": 1600, "height": 1000 },
   "viewport": { "width": 960, "height": 624 },
-  "spawn": { "x": 800, "y": 900 },
+  "spawn": { "x": 800, "y": 500 },
   "floor": { "color": "#333a33", "pattern": "stones" },
   "walls": [],
   "props": [
@@ -42,6 +42,6 @@
     }
   ],
   "exits": [
-    { "id": "exit-tavern", "to": "twisted-tea-kettle", "x": 736, "y": 970, "w": 128, "h": 30, "label": "The Twisted Tea Kettle" }
+    { "id": "exit-tavern", "to": "twisted-tea-kettle", "x": 544, "y": 970, "w": 128, "h": 30, "label": "The Twisted Tea Kettle" }
   ]
 }

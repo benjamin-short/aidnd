@@ -1007,6 +1007,8 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
 .npc-line.player strong { color: #b8a070; }
 .npc-line.npc strong { color: #e8c050; }
 .npc-dialog-form { display: flex; gap: 0.6rem; }
+.npc-dialog-form .ghost { background: #3a2e24; color: #e8d8b8; border: 3px solid #120d0a; border-radius: 0; padding: 0.6rem 0.9rem; font-family: inherit; font-size: 0.55rem; cursor: pointer; }
+.npc-dialog-form .ghost:hover:not(:disabled) { background: #4a3a2c; }
 .npc-dialog-form input {
   flex: 1;
   min-width: 0;

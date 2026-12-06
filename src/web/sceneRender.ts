@@ -34,7 +34,8 @@ export type DrawState = {
   discoveredClues: Set<string>;
   nearHotspot: SceneHotspot | null;
   sprites: RenderSprite[];
-  dm?: { x: number; y: number; name: string; snark?: string } | null;
+  /** Winx + whether the player is close enough to hear her speech bubble */
+  dm?: { x: number; y: number; name: string; snark?: string; near?: boolean } | null;
 };
 
 export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, state: DrawState): void {
@@ -92,13 +93,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
   const mine = state.sprites.find((s) => s.isMine);
   for (const exit of layout.exits) drawExitLabel(ctx, exit, layout, mine);
   if (state.nearHotspot?.prompt) drawPrompt(ctx, state.nearHotspot, state);
-  // only while the DM is actually on screen (otherwise the bubble floats at the view edge)
+  // only while the DM is actually on screen AND in close proximity (otherwise the bubble floats at the view edge)
   const dmVisible =
     state.dm != null &&
     state.dm.x > view.x - 40 &&
     state.dm.x < view.x + view.w + 40 &&
     state.dm.y > view.y - 20 &&
-    state.dm.y < view.y + view.h + 40;
+    state.dm.y < view.y + view.h + 40 &&
+    state.dm.near !== false;
   if (state.dm?.snark && dmVisible) drawBubble(ctx, state.dm.x + 24, state.dm.y - 26, state.dm.snark, state.view);
 }
 

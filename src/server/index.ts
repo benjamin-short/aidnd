@@ -19,6 +19,7 @@ import {
   sendPlayerMessageStream,
   startSession,
   beginSession,
+  toggleReady,
   joinLobby,
   inviteToLobby,
   endLobby,
@@ -321,6 +322,7 @@ app.get("/api/lobbies", async (c) => {
     const session = await loadSession(summary.id);
     if (!session) continue;
     if (session.status !== "lobby") continue;
+    if (session.solo) continue;
     lobbies.push({
       id: session.id,
       name: session.name,
@@ -477,6 +479,7 @@ app.post("/api/session/start", async (c) => {
       character,
       characterId,
       status,
+      solo: body?.solo === true,
     });
     if (user) setPresenceSession(user.id, session.id);
     return c.json({ ...publicSession(session), model: config.omlx.model, resumed: false });
@@ -495,6 +498,20 @@ app.post("/api/session/:id/begin", async (c) => {
     const started = await beginSession(session.id);
     if (user) setPresenceSession(user.id, started.id);
     return c.json({ ...publicSession(started), model: config.omlx.model });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+  }
+});
+
+app.post("/api/session/:id/ready", async (c) => {
+  const user = await optionalUser(c);
+  if (!user) return c.json({ error: "Sign in to ready up" }, 401);
+  const session = await loadOrRemember(c.req.param("id"));
+  if (!session) return c.json({ error: "Session not found" }, 404);
+  if (!session.players.includes(user.id)) return c.json({ error: "You have not joined this lobby" }, 403);
+  try {
+    const updated = await toggleReady(session.id, user.id);
+    return c.json({ ...publicSession(updated), model: config.omlx.model });
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
   }

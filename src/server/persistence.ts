@@ -37,6 +37,10 @@ export type SavedSession = {
   scene: string | null;
   /** Short code to join this lobby without seeing the lobby list */
   shareCode?: string;
+  /** Solo lobby: hidden from the public lobby list (private game, still joinable by code) */
+  solo?: boolean;
+  /** userIds of players who pressed ready in the lobby */
+  ready?: string[];
   /** Recent dice rolls (last 20) */
   diceHistory: DiceResult[];
   createdAt: number;

@@ -7,8 +7,9 @@ import { PX } from "./pixel";
  */
 
 export const PLAYER_RADIUS = 12;
-export const MOVE_SPEED = 170; // world px per second
+export const MOVE_SPEED = 221; // world px per second (+30%)
 export const INTERACT_REACH = 1.6; // how much past the radius the prompt/E-key reaches
+export const DM_RADIUS = 64; // within this, Winx's bubble/hint shows and she can be talked to
 
 export type Vec = { x: number; y: number };
 export type Size = { width: number; height: number };
@@ -134,12 +135,62 @@ export function spawnPoint(layout: SceneLayout): Vec {
   };
 }
 
-/** Point just outside a hotspot's edge, toward the player — where to walk to. */
-export function approachPoint(pos: Vec, h: SceneHotspot): Vec {
+/**
+ * Point just inside the exit that leads to `fromScene` — where the player
+ * arrives after travelling there. Null when the scene has no matching exit.
+ */
+export function arrivalPoint(layout: SceneLayout, fromScene?: string | null): Vec | null {
+  if (!fromScene) return null;
+  const exit = layout.exits.find((e) => e.to === fromScene);
+  if (!exit) return null;
+  const edge = exitEdge(exit, layout);
+  const r = PLAYER_RADIUS;
+  if (edge === "top") return { x: exit.x + exit.w / 2, y: exit.y + exit.h + r + 4 };
+  if (edge === "bottom") return { x: exit.x + exit.w / 2, y: exit.y - r - 4 };
+  if (edge === "left") return { x: exit.x + exit.w + r + 4, y: exit.y + exit.h / 2 };
+  return { x: exit.x - r - 4, y: exit.y + exit.h / 2 };
+}
+
+function exitEdge(e: SceneExit, layout: SceneLayout): "top" | "bottom" | "left" | "right" {
+  const dTop = e.y;
+  const dBottom = layout.size.height - (e.y + e.h);
+  const dLeft = e.x;
+  const dRight = layout.size.width - (e.x + e.w);
+  const m = Math.min(dTop, dBottom, dLeft, dRight);
+  if (m === dTop) return "top";
+  if (m === dBottom) return "bottom";
+  if (m === dLeft) return "left";
+  return "right";
+}
+
+/**
+ * Point just outside a hotspot's edge, toward the player — where to walk to.
+ * The point is nudged off any solid (e.g. the bar) so the player walks to the
+ * edge of the obstacle instead of a point hidden behind it.
+ */
+export function approachPoint(
+  pos: Vec,
+  h: SceneHotspot,
+  solids: Solid[] = [],
+  layout?: SceneLayout,
+): Vec {
   const d = Math.hypot(h.x - pos.x, h.y - pos.y) || 1;
   const reach = Math.max(0, hotspotRadius(h) * 0.6);
-  return {
+  const desired = {
     x: h.x - ((h.x - pos.x) / d) * reach,
     y: h.y - ((h.y - pos.y) / d) * reach,
   };
+  if (!layout) return desired;
+  // Back off along the player-to-target line until the point is walkable. The
+  // last walkable point wins, so the player ends up as close as the obstacles allow.
+  let best: Vec | null = null;
+  for (let i = 0; i <= 40; i++) {
+    const t = i / 40;
+    const x = pos.x + (desired.x - pos.x) * t;
+    const y = pos.y + (desired.y - pos.y) * t;
+    if (blocked(x, y, solids, layout)) continue;
+    best = { x, y };
+    if (t === 1) break;
+  }
+  return best ?? pos;
 }

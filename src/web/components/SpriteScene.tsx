@@ -14,6 +14,7 @@ import {
 import { ScenePlayfield, type RemoteSprite } from "./ScenePlayfield";
 import { NpcDialog } from "./NpcDialog";
 import { NoticeDialog } from "./NoticeDialog";
+import { ReadyDialog } from "./ReadyDialog";
 import { PixelHud } from "./PixelHud";
 import { PixelMenu, type GameActions } from "./PixelMenu";
 
@@ -69,6 +70,17 @@ type Props = {
   dmSnark?: string;
   /** Session id, used to scope NPC conversation history. */
   sessionId: string;
+  /** Where the player last came from — the playfield spawns inside the matching door. */
+  spawnFrom?: string | null;
+  /** Session status: "lobby" (players waiting) or "playing". */
+  sessionStatus?: string;
+  /** Players in the session and who has readied up (lobby only). */
+  players?: string[];
+  ready?: string[];
+  /** Whether this lobby is private to its owner. */
+  solo?: boolean;
+  /** Toggle the caller's ready state; resolves to the updated session. */
+  onReadyToggle?: (sessionId: string) => Promise<SessionPayload>;
   busy: boolean;
   error: string | null;
   ambientOn: boolean;
@@ -139,6 +151,12 @@ export function SpriteScene({
   onBeginAdventure,
   intro,
   onIntroShown,
+  spawnFrom,
+  sessionStatus,
+  players,
+  ready,
+  solo,
+  onReadyToggle,
 }: Props) {
   const characterName = character.name;
   const [layout, setLayout] = useState<SceneLayout | null>(null);
@@ -149,6 +167,8 @@ export function SpriteScene({
   /** In-scene read-only message (clue found, sign, wave) shown in the dialog band. */
   const [notice, setNotice] = useState<{ title: string; eyebrow: string; text: string; chip?: string; busy: boolean } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [readyOpen, setReadyOpen] = useState(false);
+  const [readyBusy, setReadyBusy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -214,13 +234,42 @@ export function SpriteScene({
     setNotice({ title: sprite.username ?? "Player", eyebrow: "adventurer", text: `${sprite.username ?? "Someone"} waves at you.`, busy: false });
   };
 
+  const isLobby = sessionStatus === "lobby";
+
+  const openReady = () => {
+    setTalkingTo(null);
+    setNarratorOpen(false);
+    setNotice(null);
+    setReadyOpen(true);
+  };
+
+  const handleDm = () => {
+    if (isLobby) openReady();
+    else openNarrator();
+  };
+
+  const toggleReady = async () => {
+    if (!onReadyToggle || readyBusy) return;
+    setReadyBusy(true);
+    try {
+      const payload = await onReadyToggle(sessionId);
+      // Stay in sync with the saved session. If the game started, the intro notice shows.
+      if (payload.status !== "lobby") setReadyOpen(false);
+    } catch {
+      // Leave the dialog open so the player can retry or close it.
+    } finally {
+      setReadyBusy(false);
+    }
+  };
+
   const openNarrator = () => {
     setTalkingTo(null);
     setNotice(null);
+    setReadyOpen(false);
     setNarratorOpen(true);
   };
 
-  const dialogOpen = talkingTo !== null || narratorOpen || notice !== null;
+  const dialogOpen = talkingTo !== null || narratorOpen || notice !== null || readyOpen;
 
   const openMenu = () => {
     setTalkingTo(null);
@@ -313,7 +362,9 @@ export function SpriteScene({
           onExit={onExit}
           dmName={dmName}
           dmSnark={dmSnark}
+          onInteractDm={handleDm}
           inputLocked={dialogOpen || menuOpen}
+          spawnFrom={spawnFrom}
         />
       )}
       {talkingTo && (
@@ -356,6 +407,18 @@ export function SpriteScene({
           </button>
         </div>
       </div>
+      {readyOpen && isLobby && (
+        <ReadyDialog
+          dmName={dmName}
+          solo={solo === true}
+          readyCount={ready?.length ?? 0}
+          players={players?.length ?? 1}
+          myReady={(ready ?? []).includes(myUserId)}
+          busy={readyBusy}
+          onConfirm={toggleReady}
+          onCancel={() => setReadyOpen(false)}
+        />
+      )}
       {menuOpen && (
         <PixelMenu
           character={character}
@@ -377,6 +440,11 @@ export function SpriteScene({
           onExport={onExport}
           onExitToLobby={onExitToLobby}
           onBeginAdventure={onBeginAdventure}
+          onReadyToggle={isLobby ? toggleReady : undefined}
+          ready={ready?.includes(myUserId) === true}
+          players={players?.length ?? 0}
+          readyCount={ready?.length ?? 0}
+          isLobby={isLobby}
         />
       )}
     </div>

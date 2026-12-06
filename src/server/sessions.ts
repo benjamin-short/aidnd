@@ -195,6 +195,8 @@ export async function startSession(opts: {
   resume?: SavedSession;
   /** "playing" = start the DM opening immediately; "lobby" = wait for players */
   status?: "lobby" | "playing";
+  /** Hide this lobby from the public lobby list (solo game) */
+  solo?: boolean;
 } = {}): Promise<GameSession> {
   if (opts.resume) {
     remember(opts.resume);
@@ -248,6 +250,8 @@ export async function startSession(opts: {
     invited: [],
     scene: themeScene,
     shareCode: generateShareCode(),
+    solo: opts.solo,
+    ready: [],
     diceHistory: [],
     characters: { [ownerKey]: character },
     createdAt: Date.now(),
@@ -259,6 +263,25 @@ export async function startSession(opts: {
     combat: null,
   };
   remember(session);
+  await persist(session);
+  return session;
+}
+
+/**
+ * Toggle a player's ready state in a lobby. The adventure starts as soon as
+ * every joined player is ready — a solo lobby starts the moment its owner readies.
+ */
+export async function toggleReady(sessionId: string, userId: string): Promise<GameSession> {
+  const session = sessions.get(sessionId);
+  if (!session) throw new Error("Session not found.");
+  if (session.status !== "lobby") throw new Error("Adventure has already started.");
+  const ready = new Set(session.ready ?? []);
+  if (ready.has(userId)) ready.delete(userId);
+  else ready.add(userId);
+  session.ready = [...ready];
+  if (session.players.length > 0 && session.players.every((p) => ready.has(p))) {
+    return beginSession(sessionId);
+  }
   await persist(session);
   return session;
 }
@@ -296,6 +319,7 @@ export async function joinLobby(
   if (session.status === "ended") throw new Error("Lobby has ended.");
   if (!session.players.includes(userId)) {
     session.players.push(userId);
+    session.ready = [];
   }
   // Give the joiner their own sheet — loaded from their roster (character travels with the player)
   let resolved = character;
@@ -744,6 +768,8 @@ export function publicSession(session: GameSession) {
     flags: session.flags ?? [],
     scene: session.scene,
     shareCode: session.shareCode,
+    solo: session.solo === true,
+    ready: session.ready ?? [],
     diceHistory: session.diceHistory,
     knownClues: (session.flags ?? []).filter((f) => f.startsWith("clue:")).map((f) => f.slice(5)),
     combat: session.combat

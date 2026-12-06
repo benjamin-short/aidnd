@@ -16,6 +16,7 @@ import {
   me,
   register,
   setToken,
+  toggleReady,
   createCharacter,
   listCharacters,
   startSession,
@@ -94,6 +95,10 @@ export function App() {
   const [showMap, setShowMap] = useState(false);
   const [sessionStatus, setSessionStatus] = useState<string | undefined>(undefined);
   const [sessionOwnerId, setSessionOwnerId] = useState<string | null>(null);
+  const [sessionPlayers, setSessionPlayers] = useState<string[]>([]);
+  const [sessionReady, setSessionReady] = useState<string[]>([]);
+  const [sessionSolo, setSessionSolo] = useState(false);
+  const [previousScene, setPreviousScene] = useState<string | null>(null);
   /** Opening narration to show once in the scene (new game / adventure begins). */
   const [intro, setIntro] = useState<Narration | null>(null);
   const [otherSprites, setOtherSprites] = useState<SpriteEntry[]>([]);
@@ -219,6 +224,9 @@ export function App() {
     setSelectedDifficulty(payload.difficulty ?? "neutral");
     setSessionStatus(payload.status);
     setSessionOwnerId(payload.ownerId ?? null);
+    setSessionPlayers(payload.players ?? []);
+    setSessionReady(payload.ready ?? []);
+    setSessionSolo(payload.solo === true);
     setScreen("game");
   }
 
@@ -269,13 +277,14 @@ export function App() {
         difficulty: diff,
         adventure: selectedAdventure?.id,
         name: saveName || undefined,
+        status: "lobby",
+        solo: true,
         characterId: createdCharacter?.id,
         character: createdCharacter
           ? { name: createdCharacter.name, race: createdCharacter.race, class: createdCharacter.charClass, stats: createdCharacter.stats }
           : undefined,
       });
       applySession(payload);
-      setIntro(narrationOf(payload) ?? null);
       await refreshSessions();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
@@ -437,6 +446,15 @@ export function App() {
     }
   }
 
+  async function onReadyToggle(id: string): Promise<SessionPayload> {
+    const payload = await toggleReady(id);
+    applySession(payload);
+    if (payload.status === "playing") {
+      setIntro(narrationOf(payload) ?? null);
+    }
+    return payload;
+  }
+
   const sceneActions: SceneActionHandlers = {
     attack: () => runSessionCall((id) => performAction(id, "attack", {})),
     check: (skill) => runSessionCall((id) => performAction(id, "check", { skill, dc: 15 })),
@@ -551,6 +569,7 @@ export function App() {
             return await runSessionCall((id) => discoverClue(id, hotspot.refId!));
           }}
           onExit={(to) => {
+            setPreviousScene(scene ?? null);
             onSceneChange(to);
           }}
           onExitToLobby={onExitToLobby}
@@ -565,6 +584,12 @@ export function App() {
           onDiscover={onDiscover}
           onExport={onExport}
           onSession={applySession}
+          spawnFrom={previousScene}
+          sessionStatus={sessionStatus}
+          players={sessionPlayers}
+          ready={sessionReady}
+          solo={sessionSolo}
+          onReadyToggle={onReadyToggle}
           onBeginAdventure={
             sessionStatus === "lobby" && sessionOwnerId && sessionOwnerId === user?.id
               ? () => void onBeginLobby(sessionId)

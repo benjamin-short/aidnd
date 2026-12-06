@@ -114,6 +114,10 @@ export type SessionPayload = {
   status?: "lobby" | "playing" | "ended";
   players?: string[];
   invited?: string[];
+  /** Solo lobby (private to its owner) — hidden from the public lobby list */
+  solo?: boolean;
+  /** userIds that have pressed ready in the lobby */
+  ready?: string[];
   createdAt?: number;
   updatedAt?: number;
   character: Character;
@@ -237,6 +241,8 @@ export function startSession(opts: {
   character?: CharacterCreateInput;
   characterId?: string;
   status?: "lobby" | "playing";
+  /** Private lobby hidden from the public lobby list */
+  solo?: boolean;
 }) {
   return request<SessionPayload>("/api/session/start", {
     method: "POST",
@@ -550,6 +556,11 @@ export function getPresence() {
 
 export function getLobbies() {
   return request<{ lobbies: LobbySummary[] }>("/api/lobbies");
+}
+
+/** Toggle the caller's ready state in a lobby. The adventure starts when everyone is ready. */
+export function toggleReady(sessionId: string) {
+  return request<SessionPayload>(`/api/session/${sessionId}/ready`, { method: "POST", body: "{}" });
 }
 
 export function beginLobby(id: string) {

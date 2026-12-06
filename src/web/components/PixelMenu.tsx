@@ -54,6 +54,12 @@ type Props = {
   onExitToLobby: () => void;
   /** Lobby host only. */
   onBeginAdventure?: () => void;
+  /** Lobby only: toggle the caller's ready state. */
+  onReadyToggle?: () => void;
+  isLobby?: boolean;
+  ready?: boolean;
+  players?: number;
+  readyCount?: number;
 };
 
 function mod(score: number): string {
@@ -184,6 +190,10 @@ function SystemPage({
   onExport,
   onExitToLobby,
   onBeginAdventure,
+  onReadyToggle,
+  ready,
+  players,
+  readyCount,
 }: {
   dmName: string;
   ambientOn: boolean;
@@ -192,12 +202,23 @@ function SystemPage({
   onExport: () => void;
   onExitToLobby: () => void;
   onBeginAdventure?: () => void;
+  onReadyToggle?: () => void;
+  isLobby?: boolean;
+  ready?: boolean;
+  players?: number;
+  readyCount?: number;
 }) {
   return (
     <div className="px-page">
       <h2 className="px-h">SYSTEM</h2>
       <p className="px-dim">Narrator: {dmName}</p>
       <div className="px-list">
+        {onReadyToggle && (
+          <button type="button" className="px-btn wide gold" onClick={onReadyToggle} disabled={busy}>
+            <span>{ready ? "NOT READY" : "READY"}</span>
+            <em>{ready ? "toggle to un-ready" : "ready up — the adventure starts when everyone is"}{players ? ` (${readyCount}/${players} ready)` : ""}</em>
+          </button>
+        )}
         {onBeginAdventure && (
           <button type="button" className="px-btn wide gold" onClick={onBeginAdventure} disabled={busy}>
             <span>BEGIN ADVENTURE</span>

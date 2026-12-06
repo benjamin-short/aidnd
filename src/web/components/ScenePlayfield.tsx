@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { SceneLayout, SceneHotspot } from "../clientApi";
 import {
+  DM_RADIUS,
+  arrivalPoint,
   MOVE_SPEED,
   buildSolids,
   cameraFor,
@@ -36,11 +38,15 @@ type Props = {
   /** alreadyFound = the clue was discovered before this interaction */
   onInteractClue?: (hotspot: SceneHotspot, alreadyFound: boolean) => void;
   onInteractSign?: (hotspot: SceneHotspot) => void;
+  /** Interact key pressed while Winx is in reach — e.g. the ready-up or the narrator. */
+  onInteractDm?: () => void;
   /** Interact key pressed with nothing in reach — e.g. open the narrator dialog. */
   onInteractNothing?: () => void;
   onExit?: (locationId: string) => void;
   dmName?: string;
   dmSnark?: string;
+  /** Where the player last came from — spawns just inside the matching exit. */
+  spawnFrom?: string | null;
   /** Freeze movement + keyboard/click input (e.g. while a text dialog is open). */
   inputLocked?: boolean;
 };
@@ -62,15 +68,18 @@ export function ScenePlayfield({
   onInteractClue,
   onInteractSign,
   onInteractNothing,
+  onInteractDm,
   onExit,
   dmName,
   dmSnark,
   inputLocked = false,
+  spawnFrom = null,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   // Live mutable state — the rAF loop reads these; React never re-renders per frame.
-  const posRef = useRef<Vec>(spawnPoint(layout));
+  const spawnRef = useRef<Vec>(spawnPoint(layout));
+  const posRef = useRef<Vec>(spawnRef.current);
   const keysRef = useRef<Set<string>>(new Set());
   const clickTargetRef = useRef<Vec | null>(null);
   const pendingHotspotRef = useRef<SceneHotspot | null>(null);
@@ -94,10 +103,12 @@ export function ScenePlayfield({
     onInteractClue,
     onInteractSign,
     onInteractNothing,
+    onInteractDm,
     onExit,
     dmName,
     dmSnark,
     inputLocked,
+    spawnFrom,
   });
   propsRef.current = {
     layout,
@@ -109,10 +120,12 @@ export function ScenePlayfield({
     onInteractClue,
     onInteractSign,
     onInteractNothing,
+    onInteractDm,
     onExit,
     dmName,
     dmSnark,
     inputLocked,
+    spawnFrom,
   };
 
   // Make sure the pixel font is ready for canvas text.
@@ -121,15 +134,17 @@ export function ScenePlayfield({
   }, []);
 
   // Rebuild collision + reset position when the location changes.
+  // After travelling, the player steps in through the door they came from.
   useEffect(() => {
     solidsRef.current = buildSolids(layout);
-    posRef.current = spawnPoint(layout);
+    spawnRef.current = arrivalPoint(layout, spawnFrom) ?? spawnPoint(layout);
+    posRef.current = spawnRef.current;
     clickTargetRef.current = null;
     pendingHotspotRef.current = null;
     lastExitRef.current = null;
     graceUntilRef.current = Date.now() + 700;
     lastSentRef.current = { x: 0, y: 0, at: 0 };
-  }, [layout]);
+  }, [layout, spawnFrom]);
 
   // Sync remote sprite targets.
   useEffect(() => {
@@ -151,8 +166,30 @@ export function ScenePlayfield({
     }
   }, [remoteSprites]);
 
+  const dmHotspot = useCallback((): SceneHotspot | null => {
+    const dm = propsRef.current.layout.dm;
+    if (!dm) return null;
+    const d = Math.hypot(dm.x - posRef.current.x, dm.y - posRef.current.y);
+    if (d > DM_RADIUS) return null;
+    return { id: "dm", kind: "npc", refId: "dm", x: dm.x, y: dm.y, radius: DM_RADIUS, label: propsRef.current.dmName ?? "Narrator", prompt: `${propsRef.current.dmName ?? "The narrator"} awaits your answer` } as SceneHotspot;
+  }, []);
+
+  const nearestThing = useCallback(() => {
+    const near = nearestHotspot(posRef.current, propsRef.current.layout.hotspots);
+    const dm = dmHotspot();
+    if (!dm) return near;
+    if (!near) return dm;
+    const dd = Math.hypot(dm.x - posRef.current.x, dm.y - posRef.current.y);
+    const nd = Math.hypot(near.x - posRef.current.x, near.y - posRef.current.y);
+    return dd < nd ? dm : near;
+  }, [dmHotspot]);
+
   const interact = useCallback((h: SceneHotspot) => {
     const p = propsRef.current;
+    if (h.kind === "npc" && h.refId === "dm") {
+      p.onInteractDm?.();
+      return;
+    }
     const alreadyFound = h.kind === "clue" && h.refId != null && p.discoveredClues.has(h.refId);
     if (h.kind === "npc") p.onInteractNpc?.(h);
     else if (h.kind === "clue") p.onInteractClue?.(h, alreadyFound);
@@ -171,7 +208,7 @@ export function ScenePlayfield({
       keysRef.current.add(key);
       if (key === "e" || key === " ") {
         // Interact with whatever is in reach, right now.
-        const near = nearestHotspot(posRef.current, propsRef.current.layout.hotspots);
+        const near = nearestThing();
         if (near) interact(near);
         else propsRef.current.onInteractNothing?.();
       } else {
@@ -332,9 +369,9 @@ export function ScenePlayfield({
             time: now,
             view: { x: cam.x, y: cam.y, w: vp.width, h: vp.height },
             discoveredClues: p.discoveredClues,
-            nearHotspot: p.inputLocked ? null : nearestHotspot(posRef.current, p.layout.hotspots),
+            nearHotspot: p.inputLocked ? null : nearestThing(),
             sprites,
-            dm: p.layout.dm && p.dmName ? { x: p.layout.dm.x, y: p.layout.dm.y, name: p.dmName, snark: p.dmSnark } : null,
+            dm: p.layout.dm && p.dmName ? { x: p.layout.dm.x, y: p.layout.dm.y, name: p.dmName, snark: p.dmSnark, near: dmHotspot() != null } : null,
           });
         } catch (err) {
           if (!drawErrorLoggedRef.current) {
@@ -385,16 +422,23 @@ export function ScenePlayfield({
         return;
       }
 
-      // 2. Hotspot? Walk over and interact on arrival.
+      // 2. The narrator? Walk over and talk.
+      const dm = dmHotspot();
+      if (dm && Math.hypot(dm.x - x, dm.y - y) <= DM_RADIUS) {
+        pendingHotspotRef.current = dm;
+        clickTargetRef.current = approachPoint(posRef.current, dm, solidsRef.current, propsRef.current.layout);
+        return;
+      }
+      // 3. Hotspot? Walk over and interact on arrival.
       for (const h of p.layout.hotspots) {
         if (Math.hypot(h.x - x, h.y - y) <= hotspotRadius(h)) {
           pendingHotspotRef.current = h;
-          clickTargetRef.current = approachPoint(posRef.current, h);
+          clickTargetRef.current = approachPoint(posRef.current, h, solidsRef.current, p.layout);
           return;
         }
       }
 
-      // 3. Exit? Walk to it.
+      // 4. Exit? Walk to it.
       for (const ex of p.layout.exits) {
         if (inRect(x, y, ex)) {
           pendingHotspotRef.current = null;
@@ -403,7 +447,7 @@ export function ScenePlayfield({
         }
       }
 
-      // 4. Otherwise, walk there.
+      // 5. Otherwise, walk there.
       pendingHotspotRef.current = null;
       clickTargetRef.current = { x, y };
     },

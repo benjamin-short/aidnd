@@ -3,10 +3,12 @@
   "name": "The Docks",
   "size": { "width": 1600, "height": 1000 },
   "viewport": { "width": 960, "height": 624 },
-  "spawn": { "x": 800, "y": 130 },
+  "spawn": { "x": 900, "y": 500 },
   "floor": { "color": "#3a352a", "pattern": "sand" },
   "walls": [
-    { "x": 0, "y": 0, "w": 1600, "h": 20, "color": "#1d2b33" }
+    { "x": 0, "y": 0, "w": 1600, "h": 20, "color": "#1d2b33" },
+    { "x": 1570, "y": 0, "w": 30, "h": 380, "color": "#1d2b33" },
+    { "x": 1570, "y": 490, "w": 30, "h": 510, "color": "#1d2b33" }
   ],
   "props": [
     { "id": "pier-1", "kind": "rect", "x": 400, "y": 420, "w": 260, "h": 60, "color": "#4a3a2a", "label": "A pier" },
@@ -43,6 +45,6 @@
     }
   ],
   "exits": [
-    { "id": "exit-tavern", "to": "twisted-tea-kettle", "x": 736, "y": 0, "w": 128, "h": 30, "label": "The Twisted Tea Kettle" }
+    { "id": "exit-tavern", "to": "twisted-tea-kettle", "x": 1570, "y": 380, "w": 30, "h": 110, "label": "The Twisted Tea Kettle" }
   ]
 }
