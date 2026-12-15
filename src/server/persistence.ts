@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { playerDefault } from "./characterStore.js";
 import { config } from "./config.js";
 import { buildCharacter, type Character, type CharacterInput } from "./character.js";
 import { abilityMod } from "./tools.js";
@@ -40,8 +41,9 @@ export type SavedSession = {
   invited: string[];
   /** Per-player character sheets, keyed by userId (or "unowned" for legacy saves) */
   characters: Record<string, Character>;
-  /** Scene the player is currently in */
+  /** Starting scene, and fallback for saves predating individual travel. */
   scene: string | null;
+  playerScenes?: Record<string, string>;
   /** Short code to join this lobby without seeing the lobby list */
   shareCode?: string;
   /** Solo lobby: hidden from the public lobby list (private game, still joinable by code) */
@@ -89,7 +91,7 @@ export async function loadSession(id: string): Promise<SavedSession | null> {
       difficulty?: DifficultyId;
       combat?: CombatState | null;
     };
-    return {
+    const session: SavedSession = {
       ...data,
       name: data.name ?? data.character?.name ?? "Untitled",
       ownerId: data.ownerId ?? null,
@@ -117,6 +119,18 @@ export async function loadSession(id: string): Promise<SavedSession | null> {
       uiMessages: data.uiMessages ?? [],
       llmMessages: data.llmMessages ?? [],
     };
+    // Older multiplayer saves could bind two player slots to the same roster file.
+    for (const id of session.players) {
+      const sheet = session.characters[id];
+      if (sheet && (!sheet.ownerId || sheet.ownerId === id)) continue;
+      const own = await playerDefault(id);
+      if (sheet) own.hp = Math.min(own.maxHp, sheet.hp);
+      session.characters[id] = own;
+      if (id === session.ownerId) session.character = own;
+      const hero = session.combat?.combatants.find((c) => c.kind === "player" && (c.userId ?? session.ownerId) === id);
+      if (hero) hero.name = own.name;
+    }
+    return session;
   } catch {
     return null;
   }

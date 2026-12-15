@@ -16,7 +16,8 @@ narrates the results and must never invent damage, hits, or misses.
 
 - A world encounter includes the initiating hero and every monster in its
   group. Conscious session players within 30 ft of any living enemy in the
-  same scene automatically join. Practice fights stay solo.
+  same scene automatically join. Players outside the fight travel independently.
+  Practice fights stay solo.
 - Late arrivals roll once. Insert them into the order without interrupting
   the acting hero. A slot already passed waits until the next round.
 - Only the current hero can move or act in combat. Other participants may
@@ -49,8 +50,8 @@ Each round, combatants act in initiative order. On your turn you may:
 ## Reactions — opportunity attacks
 
 - Each living enemy gets one automatic reaction against a hero leaving its
-  reach. The engine checks the walked route when an action or end turn is
-  submitted. Standing still never provokes. Leaving and returning does.
+  reach. The playfield submits the crossing immediately; the engine also
+  checks the walked route on each action. Standing still never provokes. Leaving and returning does.
 - Disengage protects subsequent movement, not movement before that action.
   The reaction resolves before the requested action; a downed hero loses it.
 

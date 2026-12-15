@@ -191,6 +191,7 @@ export function SpriteScene({
 
   const livePosition = useRef(playerPos);
 
+  const reacting = useRef(false);
   const path = useRef<{ x: number; y: number }[]>([]);
   const [chosen, select] = useState<string | null>(null);
   useEffect(() => {
@@ -438,12 +439,22 @@ export function SpriteScene({
           onCombatMovement={setCombatWalked}
           combatFight={fight}
           onCombatSelect={select}
-          onCombatPosition={(pos) => {
+          onCombatPosition={(pos, walked) => {
+            const from = livePosition.current;
             livePosition.current = pos;
             if (combat?.active) setPlayerPos(pos);
             if (myTurn && combat?.active && !busy) {
               const prev = path.current.at(-1);
               if (!prev || prev.x !== pos.x || prev.y !== pos.y) path.current.push(pos);
+              if (from && walked != null && !combat.disengaged && !reacting.current && foes.some(m =>
+                m.pos && !m.reacted && Math.hypot(from.x-m.pos.x,from.y-m.pos.y) <= COMBAT_REACH_PX &&
+                Math.hypot(pos.x-m.pos.x,pos.y-m.pos.y) > COMBAT_REACH_PX)) {
+                reacting.current = true;
+                void actions.combatTurn("move", walked, pos, null, path.current)
+                  .then(() => { path.current = []; })
+                  .catch(() => { /* retain the path for the next submitted action */ })
+                  .finally(() => { reacting.current = false; });
+              }
             }
           }}
           onPositionChange={onPositionChange}
@@ -455,7 +466,7 @@ export function SpriteScene({
           onInteractSign={handleSign}
           onInteractMonster={handleMonster}
           onInteractNothing={openNarrator}
-          onExit={combat?.active ? undefined : onExit}
+          onExit={combat?.active && hero ? undefined : onExit}
           dmName={dmName}
           dmSnark={dmSnark}
           onInteractDm={handleDm}

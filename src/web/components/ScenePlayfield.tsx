@@ -45,7 +45,7 @@ type Props = {
     hideHotspotId?: string | null;
   } | null;
   /** Throttled report of where the player stands (drives reach checks in the UI). */
-  onCombatPosition?: (pos: { x: number; y: number }) => void;
+  onCombatPosition?: (pos: { x: number; y: number }, walked?: number) => void;
   /** Clicked a fight monster — select it as the attack target. */
   onCombatSelect?: (id: string) => void;
   /** Throttled position sync (world coords + the location we're standing in) */
@@ -375,7 +375,7 @@ export function ScenePlayfield({
           // Capture the route for opportunity attacks, including out-and-back moves.
           if (walked > 0) {
             p.onCombatMovement?.(walkedRef.current);
-            p.onCombatPosition?.({ ...posRef.current });
+            p.onCombatPosition?.({ ...posRef.current }, walkedRef.current);
           }
         }
       }
@@ -404,14 +404,16 @@ export function ScenePlayfield({
       }
 
       // --- remote sprite interpolation ---
-      const lerp = Math.min(1, dt * 10);
       for (const s of remoteRef.current.values()) {
+        // Follow at walking speed instead of sprinting to each network sample and stopping.
+        const gap = Math.hypot(s.tx-s.x,s.ty-s.y);
+        const lerp = gap ? Math.min(1, dt * Math.max(MOVE_SPEED, gap * 5) / gap) : 1;
         s.x += (s.tx - s.x) * lerp;
         s.y += (s.ty - s.y) * lerp;
       }
 
       // --- throttled position sync (on change, with a slow idle heartbeat) ---
-      if (p.onPositionChange && now - lastSyncRef.current > 300) {
+      if (p.onPositionChange && now - lastSyncRef.current > 80) {
         const moved =
           Math.abs(posRef.current.x - lastSentRef.current.x) > 0.5 ||
           Math.abs(posRef.current.y - lastSentRef.current.y) > 0.5;

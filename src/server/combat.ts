@@ -25,6 +25,7 @@ export type MonsterStats = {
 /** One action per turn, BG3-style. "end-turn" advances initiative. */
 export type PlayerCombatAction =
   | "attack"
+  | "move"
   | "skip-offline"
   | "second-wind"
   | "dash"

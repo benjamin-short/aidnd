@@ -78,7 +78,7 @@ export type MonsterState = {
 };
 
 /** One action per turn, BG3-style; "end-turn" lets the monster act. */
-export type PlayerCombatAction = "attack" | "skip-offline" | "second-wind" | "dash" | "disengage" | "dodge" | "end-turn";
+export type PlayerCombatAction = "attack" | "move" | "skip-offline" | "second-wind" | "dash" | "disengage" | "dodge" | "end-turn";
 
 /** Melee reach in world px — mirrors REACH_PX in src/server/combat.ts. */
 export const COMBAT_REACH_PX = 60;
@@ -113,6 +113,7 @@ export type MonsterCombatant = {
   /** The encounter hotspot it came from */
   hotspotId?: string;
   alive: boolean;
+  reacted?: boolean;
   initiative: Initiative;
 };
 
@@ -160,6 +161,7 @@ export type DiceResult = {
 };
 
 export type SessionPayload = {
+  playerScenes?: Record<string,string>;
   id: string;
   adventure?: string;
   scene?: string | null;

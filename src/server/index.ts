@@ -28,6 +28,7 @@ import {
   combatPlayerAction,
   rollDiceAction,
   setScene,
+  sceneFor,
   restCharacter,
   endCombat,
   discoverClue,
@@ -379,7 +380,8 @@ app.post("/api/session/:id/sprite", async (c) => {
   }
   const scene = typeof body?.scene === "string" && body.scene ? body.scene : "default";
   const session = await loadOrRemember(c.req.param("id"));
-  if (!session || !isPlayer(session,user.id)) return c.json({ error: "Not a player" },403);
+  if (!session || !isPlayer(session, user.id)) return c.json({ error: "Not a player" }, 403);
+  if (scene !== sceneFor(session, user.id)) return c.json({ ok: false });
   setSpritePosition(session.id, user.id, x, y, scene);
   await recruitNearby(session);
   return c.json({ ok: true });
@@ -392,10 +394,15 @@ app.get("/api/session/:id/sprite", async (c) => {
   if (!isPlayer(session, user?.id ?? null)) {
     return c.json({ error: "Not a player in this session" }, 403);
   }
-  const scene = c.req.query("scene");
-  const {combat, slainSpots} = publicSession(session);
-  return c.json({ sprites: getSpritePositions(session.id, scene || undefined), scene:session.scene, combat, slainSpots,
-    character: user ? session.characters[user.id] : session.character });
+  const scene = sceneFor(session, user?.id ?? null);
+  const { combat, slainSpots } = publicSession(session);
+  return c.json({
+    sprites: getSpritePositions(session.id, scene || undefined),
+    scene,
+    combat,
+    slainSpots,
+    character: user ? session.characters[user.id] : session.character,
+  });
 });
 
 // --- scene layouts (walkable playfields) ---
@@ -446,7 +453,7 @@ app.post("/api/session/start", async (c) => {
     const user = await optionalUser(c);
     const body = await c.req.json().catch(() => ({}));
     if (typeof body?.resume === "string" && body.resume) {
-      const saved = await loadSession(body.resume);
+      const saved = await loadOrRemember(body.resume);
       if (!saved) return c.json({ error: "Save not found" }, 404);
       // Access control: owner or unowned
       if (saved.ownerId && saved.ownerId !== user?.id) {
@@ -727,15 +734,16 @@ app.post("/api/session/:id/combat/start", async (c) => {
     let source: { scene: string; hotspotId: string } | null = null;
     let monsterPos: { x: number; y: number } | null = null;
     const hotspotId = typeof body?.hotspotId === "string" ? body.hotspotId : "";
-    if (hotspotId && existingSession?.scene) {
+    const here = existingSession && sceneFor(existingSession,user?.id ?? null);
+    if (hotspotId && here) {
       // World encounter: the monster (and its spot) come from the scene layout
-      const layout = await loadSceneLayout(existingSession.scene);
+      const layout = await loadSceneLayout(here);
       const hotspot = layout?.hotspots.find((h) => h.id === hotspotId && h.kind === "monster");
-      if (!hotspot) return c.json({ error: `No monster hotspot "${hotspotId}" in ${existingSession.scene}` }, 400);
+      if (!hotspot) return c.json({ error: `No monster hotspot "${hotspotId}" in ${here}` }, 400);
       if (!hotspot.refId) return c.json({ error: `Monster hotspot "${hotspotId}" has no monster reference` }, 400);
       monster = hotspot.refId;
       group = Array.isArray(hotspot.group) ? hotspot.group.filter((g): g is string => typeof g === "string") : [];
-      source = { scene: existingSession.scene, hotspotId };
+      source = { scene: here, hotspotId };
       monsterPos = { x: hotspot.x, y: hotspot.y };
     }
     const point = body?.playerPos;
@@ -764,7 +772,7 @@ app.post("/api/session/:id/combat/turn", async (c) => {
   }
   const body = await c.req.json().catch(() => ({}));
   const action = String(body?.action ?? "attack");
-  if (!["attack", "skip-offline", "second-wind", "dash", "disengage", "dodge", "end-turn"].includes(action)) {
+  if (!["attack", "move", "skip-offline", "second-wind", "dash", "disengage", "dodge", "end-turn"].includes(action)) {
     return c.json({ error: `Unknown combat action "${action}"` }, 400);
   }
   const movementUsed = typeof body?.movementUsed === "number" ? body.movementUsed : undefined;

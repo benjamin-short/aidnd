@@ -1,7 +1,8 @@
-import { getSpritePositions } from "./spritePresence.js";
+import { setTimeout as pause } from "node:timers/promises";
+import { clearSpritePosition, getSpritePositions } from "./spritePresence.js";
 import { randomUUID, randomBytes } from "node:crypto";
 import { getOrCreateHero, saveCharacter, type Character } from "./character.js";
-import { loadRosterCharacter, updateRosterCharacter } from "./characterStore.js";
+import { playerDefault, loadRosterCharacter, updateRosterCharacter } from "./characterStore.js";
 import { createMessageHistory, generateResponse, streamReply } from "./dm.js";
 import { formatLoreContext, retrieveLore } from "./lore.js";
 import { loadMystery, formatMysteryContext } from "./mystery.js";
@@ -87,20 +88,33 @@ export async function loadOrRemember(id: string): Promise<GameSession | undefine
   return loaded ?? undefined;
 }
 
+// A join or scene change may arrive during monster playback. The turn handler
+// saves the whole session at the next hero boundary, never midway through a slot.
+const playingSlots = new WeakSet<GameSession>();
 async function persist(session: GameSession): Promise<void> {
+  if (playingSlots.has(session)) return;
   session.updatedAt = Date.now();
   await saveSession(session);
   // Characters travel with the player — write each player's sheet back to their roster
   for (const [uid, character] of Object.entries(session.characters)) {
-    if (uid === "unowned" || !uid) continue;
+    if (uid === "unowned" || !uid || character.ownerId !== uid) continue;
     await updateRosterCharacter(character).catch(() => undefined);
   }
-  // Keep a hero.json fallback only when there is a single player
+  // hero.json is only the anonymous single-player fallback.
   const ids = Object.keys(session.characters);
-  if (ids.length === 1) {
+  if (!session.ownerId && ids.length === 1) {
     const single = session.characters[ids[0]!];
     if (single) await saveCharacter(single, "hero.json").catch(() => undefined);
   }
+}
+
+export function sceneFor(session: GameSession, userId: string | null) {
+  return (userId && session.playerScenes?.[userId]) || session.scene;
+}
+
+function participating(session: GameSession, uid: string | null) {
+  const fight = session.combat;
+  return fight?.active && heroes(fight).some(h => owner(session,h) === uid);
 }
 
 function characterFor(session: GameSession, userId: string | null | undefined): Character {
@@ -127,7 +141,7 @@ function partyBlock(session: GameSession, actorUserId: string | null): string {
   if (actors.length <= 1) return "";
   const lines = ["Party:"];
   for (const [uid, ch] of actors) {
-    const marker = uid === actorUserId ? " (this action)" : "";
+    const marker = ` in ${sceneFor(session,uid)}${uid === actorUserId ? " (this action)" : ""}`;
     lines.push(`  - ${ch.name} (${ch.race} ${ch.charClass}) — HP ${ch.hp}/${ch.maxHp}, AC ${ch.ac}${marker}`);
   }
   return lines.join("\n");
@@ -223,7 +237,7 @@ export async function startSession(opts: {
   if (!character && ownerId && opts.characterId) {
     character = await loadRosterCharacter(ownerId, opts.characterId) ?? undefined;
   }
-  character = character ?? (await getOrCreateHero());
+  character = character ?? (ownerId ? await playerDefault(ownerId) : await getOrCreateHero());
   const lore = await retrieveLore("story premise opening scene Marsa Vanily", 4);
   const loreBlock = formatLoreContext(lore);
   const themeScene = adventureDef.scene;
@@ -340,7 +354,7 @@ export async function joinLobby(
     resolved = await loadRosterCharacter(userId, characterId) ?? resolved;
   }
   // Re-resolve on every join so the roster choice wins; fall back to an existing sheet
-  session.characters[userId] = resolved ?? session.characters[userId] ?? (await getOrCreateHero());
+  session.characters[userId] = resolved ?? session.characters[userId] ?? (await playerDefault(userId));
   session.invited = session.invited.filter((id) => id !== userId);
   await persist(session);
   return session;
@@ -381,7 +395,7 @@ export async function discoverClue(
   const known = session.flags.filter((f) => f.startsWith("clue:")).map((f) => f.slice(5));
   const actor = characterFor(session, actorUserId);
   const mysteryBlock = await mysteryContext(session);
-  const charCtx = characterBlock(actor, session.scene);
+  const charCtx = characterBlock(actor, sceneFor(session,actorUserId));
   const lore = await retrieveLore(clue.name, 2);
   const loreBlock = formatLoreContext(lore);
 
@@ -424,7 +438,7 @@ async function narrateAction(
   const lore = await retrieveLore(userText || actionLine, 3);
   const loreBlock = formatLoreContext(lore);
   const mysteryBlock = await mysteryContext(session);
-  const charCtx = characterBlock(characterFor(session, actorUserId), session.scene);
+  const charCtx = characterBlock(characterFor(session, actorUserId), sceneFor(session,actorUserId));
 
   let augmented = `${charCtx}\n\n${actionLine}\n${chip}`;
   if (loreBlock) augmented += `\n\nRelevant Info:\n${loreBlock}`;
@@ -449,7 +463,7 @@ async function narrateCombat(
 ): Promise<GameSession> {
   resolving.add(session);
   try {
-    const charCtx = characterBlock(characterFor(session, actorUserId), session.scene);
+    const charCtx = characterBlock(characterFor(session, actorUserId), sceneFor(session,actorUserId));
     let content = narrative;
     try {
       const lore = formatLoreContext(await retrieveLore("combat encounter goblin", 2));
@@ -479,7 +493,7 @@ export async function performAction(
   if (!session) throw new Error("Session not found. Start a new adventure.");
 
   const char = characterFor(session, actorUserId);
-  if (session.combat?.active) throw new Error("Use combat actions during combat.");
+  if (participating(session,actorUserId)) throw new Error("Use combat actions during combat.");
   let result: ActionResult;
 
   switch (kind) {
@@ -517,12 +531,18 @@ function offlineTurn(session: GameSession) {
 
 export async function recruitNearby(session: GameSession, opening = false) {
   const fight = session.combat;
-  if (!fight?.active || !fight.source) return;
+  if (!fight?.active || !fight.source || playingSlots.has(session)) return;
   let changed = false;
   for (const point of getSpritePositions(session.id, fight.source.scene)) {
     const id = point.userId;
     const sheet = session.characters[id];
-    if (!session.players.includes(id) || !sheet || sheet.hp <= 0 || heroes(fight).some((h) => owner(session, h) === id))
+    if (
+      sceneFor(session, id) !== fight.source.scene ||
+      !session.players.includes(id) ||
+      !sheet ||
+      sheet.hp <= 0 ||
+      heroes(fight).some((h) => owner(session, h) === id)
+    )
       continue;
     if (!livingMonsters(fight).some((m) => m.pos && distance(m.pos, point) <= JOIN_RADIUS)) continue;
     addHero(fight, id, sheet, point, opening);
@@ -532,7 +552,24 @@ export async function recruitNearby(session: GameSession, opening = false) {
 }
 
 /** Resolve automatic slots, stopping at the next conscious hero. */
-function advance(session: GameSession, fight: CombatState, chips: string[], lines: string[], opening = false) {
+async function advance(session: GameSession, fight: CombatState, chips: string[], lines: string[], opening = false) {
+  resolving.add(session);
+  playingSlots.add(session);
+  try {
+    await resolveSlots(session, fight, chips, lines, opening);
+  } finally {
+    playingSlots.delete(session);
+    resolving.delete(session);
+  }
+}
+
+async function resolveSlots(
+  session: GameSession,
+  fight: CombatState,
+  chips: string[],
+  lines: string[],
+  opening: boolean,
+) {
   const init = fight.initiative!;
   const step = () => {
     init.cursor = (init.cursor + 1) % init.order.length;
@@ -557,24 +594,27 @@ function advance(session: GameSession, fight: CombatState, chips: string[], line
       const gap = (h: PlayerCombatant) => (c.pos && h.pos ? distance(c.pos, h.pos) : 0);
       const target = living.sort((a, b) => gap(a) - gap(b))[0]!;
       const uid = owner(session, target);
-      monsterSlotStrike(session, uid, fight, characterFor(session, uid), c, target.pos ?? null, chips, lines);
+      const start = c.pos;
+      if (target.pos) closeDistance(fight, c, target.pos, lines);
+      const stride = start && c.pos ? distance(start, c.pos) : 0;
+      fight.lastExchange = `${c.name} → ${target.name} · ${Math.round(stride / 10)} ft moved`;
+      // Keep this initiative card active long enough to see the approach and its own result.
+      await pause(Math.max(180, (stride / 240) * 1000));
+      if (gap(target) <= REACH_PX) {
+        monsterSlotStrike(session, uid, fight, characterFor(session, uid), c, chips, lines);
+        fight.lastExchange = chips.at(-1);
+      } else {
+        fight.lastExchange += " · out of reach";
+        chips.push(fight.lastExchange);
+      }
+      await pause(550);
     }
     step();
   }
 }
 
-function monsterSlotStrike(
-  session: GameSession,
-  actorUserId: string | null,
-  combat: CombatState,
-  actor: Character,
-  monster: MonsterCombatant,
-  playerPos: { x: number; y: number } | null,
-  chips: string[],
-  lines: string[],
-  opts: { chipLabel?: string; line?: string } = {},
-): boolean {
-  if (monster.pos && playerPos) {
+function closeDistance(combat: CombatState, monster: MonsterCombatant, playerPos: Point, lines: string[]) {
+  if (monster.pos) {
     const dx = playerPos.x - monster.pos.x;
     const dy = playerPos.y - monster.pos.y;
     const dist = Math.hypot(dx, dy);
@@ -605,9 +645,19 @@ function monsterSlotStrike(
       }
       lines.push(`The ${monster.name} closes the distance.`);
     }
-    const after = Math.hypot(playerPos.x - monster.pos.x, playerPos.y - monster.pos.y);
-    if (after > REACH_PX) return false; // still out of reach — no swing this slot
   }
+}
+
+function monsterSlotStrike(
+  session: GameSession,
+  actorUserId: string | null,
+  combat: CombatState,
+  actor: Character,
+  monster: MonsterCombatant,
+  chips: string[],
+  lines: string[],
+  opts: { chipLabel?: string; line?: string } = {},
+): boolean {
   const mResult = monsterAttack(
     actor,
     monster,
@@ -678,7 +728,7 @@ export async function startCombat(
   leader.userId = actorUserId;
   leader.pos = startPos ?? (sprite ? { x: sprite.x, y: sprite.y } : monsterPos);
   await recruitNearby(session, true);
-  advance(session, combat, chips, lines, true);
+  await advance(session, combat, chips, lines, true);
 
   const initLine = `Initiative: ${[...combat.combatants]
     .sort((a, b) => init.order.indexOf(a.id) - init.order.indexOf(b.id))
@@ -728,7 +778,7 @@ export async function combatPlayerAction(
     const participant = heroes(combat).some((h) => owner(session, h) === actorUserId && h !== hero);
     if (!hero || !participant || !offlineTurn(session)) throw new Error("That turn cannot be skipped.");
     lines.push(`${hero.name} is offline and passes their turn.`);
-    advance(session, combat, chips, lines);
+    await advance(session, combat, chips, lines);
     return narrateCombat(session, chips.join("\n"), lines.join(" "), actorUserId);
   }
   if (!hero || owner(session, hero) !== actorUserId || actor.hp <= 0) throw new Error("It is not your turn.");
@@ -747,7 +797,7 @@ export async function combatPlayerAction(
     (hero.windUsed || actor.charClass.toLowerCase() !== "fighter" || actor.hp >= actor.maxHp)
   )
     throw new Error("Second Wind unavailable.");
-  if (action !== "end-turn" && action !== "second-wind" && combat.actionUsed) throw new Error("Action already spent.");
+  if (action !== "move" && action !== "end-turn" && action !== "second-wind" && combat.actionUsed) throw new Error("Action already spent.");
   const foes = livingMonsters(combat);
   const target = foes.find((m) => m.id === targetId) ?? (!targetId && foes.length === 1 ? foes[0] : null);
   if (action === "attack") {
@@ -769,14 +819,23 @@ export async function combatPlayerAction(
         continue;
       m.reacted = true;
       if (
-        monsterSlotStrike(session, actorUserId, combat, actor, m, null, chips, lines, {
+        monsterSlotStrike(session, actorUserId, combat, actor, m, chips, lines, {
           chipLabel: "opportunity attack",
         })
       ) {
-        advance(session, combat, chips, lines);
+        await advance(session, combat, chips, lines);
         return finish(`${actor.name} falls while moving. ${lines.join(" ")}`);
       }
     }
+  }
+  // A reach crossing is submitted immediately, even after spending the action.
+  if (action === "move") {
+    if (chips.length) {
+      combat.lastExchange = chips.join("\n");
+      session.uiMessages.push({role:"assistant",content:lines.join(" "),chip:combat.lastExchange});
+    }
+    await persist(session);
+    return session;
   }
   if (action === "second-wind") {
     hero.windUsed = true;
@@ -829,7 +888,7 @@ export async function combatPlayerAction(
   }
 
   lines.push(`${actor.name} ends their turn.`);
-  advance(session, combat, chips, lines);
+  await advance(session, combat, chips, lines);
   await finish(lines.join(" "));
   return session;
 }
@@ -851,7 +910,7 @@ export async function restCharacter(
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found.");
   const actor = characterFor(session, actorUserId);
-  if (session.combat?.active) throw new Error("Cannot rest during combat.");
+  if (participating(session,actorUserId)) throw new Error("Cannot rest during combat.");
   const healed = Math.min(actor.maxHp - actor.hp, 10);
   actor.hp = Math.min(actor.maxHp, actor.hp + healed);
   setCharacter(session, actorUserId, actor);
@@ -881,15 +940,14 @@ export async function rollDiceAction(
   return session;
 }
 
-export async function setScene(
-  sessionId: string,
-  _actorUserId: string | null,
-  sceneId: string,
-): Promise<GameSession> {
+export async function setScene(sessionId: string, actorUserId: string | null, sceneId: string): Promise<GameSession> {
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found.");
-  if (session.combat?.active) throw new Error("Finish combat before moving the party.");
-  session.scene = sceneId;
+  if (participating(session, actorUserId)) throw new Error("Finish combat before travelling.");
+  if (actorUserId) {
+    (session.playerScenes ??= {})[actorUserId] = sceneId;
+    clearSpritePosition(sessionId, actorUserId);
+  } else session.scene = sceneId;
   const chip = `Scene: ${sceneId}`;
   session.uiMessages.push({ role: "assistant", content: chip, chip });
   await persist(session);
@@ -917,21 +975,21 @@ export async function sendPlayerMessageStream(
 
   const actor = characterFor(session, actorUserId);
   const lower = trimmed.toLowerCase();
-  let augmented = `${characterBlock(actor, session.scene)}\n\n${partyBlock(session, actorUserId)}\n\n${trimmed}`;
+  let augmented = `${characterBlock(actor, sceneFor(session,actorUserId))}\n\n${partyBlock(session, actorUserId)}\n\n${trimmed}`;
 
   if (/\broll\b|\bcheck\b|\bd20\b/.test(lower)) {
     const mod = abilityMod(actor.stats.str);
     augmented += `\n[Note: player asked for a roll/check — prefer the action buttons for real d20 mechanics. STR mod is ${mod >= 0 ? "+" : ""}${mod}.]`;
   }
 
-  if (session.combat?.active) {
+  if (session.combat && participating(session,actorUserId)) {
     augmented += `\n[Combat is active: ${monsterHpBar(session.combat)}. Use Attack to resolve combat — do not invent combat outcomes in narration.]`;
   }
 
   const lore = await retrieveLore(trimmed, 3);
   const loreBlock = formatLoreContext(lore);
   const mysteryBlock = await mysteryContext(session);
-  const locationBlock = await locationContext(session);
+  const locationBlock = await locationContext(sceneFor(session,actorUserId));
   if (loreBlock) augmented += `\n\nRelevant Info:\n${loreBlock}`;
   if (mysteryBlock) augmented += `\n\n${mysteryBlock}`;
   if (locationBlock) augmented += `\n\n${locationBlock}`;
@@ -964,21 +1022,21 @@ export async function sendPlayerMessage(
 
   const actor = characterFor(session, actorUserId);
   const lower = trimmed.toLowerCase();
-  let augmented = `${characterBlock(actor, session.scene)}\n\n${partyBlock(session, actorUserId)}\n\n${trimmed}`;
+  let augmented = `${characterBlock(actor, sceneFor(session,actorUserId))}\n\n${partyBlock(session, actorUserId)}\n\n${trimmed}`;
 
   if (/\broll\b|\bcheck\b|\bd20\b/.test(lower)) {
     const mod = abilityMod(actor.stats.str);
     augmented += `\n[Note: player asked for a roll/check — prefer the action buttons for real d20 mechanics. STR mod is ${mod >= 0 ? "+" : ""}${mod}.]`;
   }
 
-  if (session.combat?.active) {
+  if (session.combat && participating(session,actorUserId)) {
     augmented += `\n[Combat is active: ${monsterHpBar(session.combat)}. Use Attack to resolve combat — do not invent combat outcomes in narration.]`;
   }
 
   const lore = await retrieveLore(trimmed, 3);
   const loreBlock = formatLoreContext(lore);
   const mysteryBlock = await mysteryContext(session);
-  const locationBlock = await locationContext(session);
+  const locationBlock = await locationContext(sceneFor(session,actorUserId));
   if (loreBlock) augmented += `\n\nRelevant Info:\n${loreBlock}`;
   if (mysteryBlock) augmented += `\n\n${mysteryBlock}`;
   if (locationBlock) augmented += `\n\n${locationBlock}`;
@@ -1008,6 +1066,7 @@ export function publicSession(session: GameSession) {
     messages: session.uiMessages,
     flags: session.flags ?? [],
     scene: session.scene,
+    playerScenes: session.playerScenes,
     shareCode: session.shareCode,
     solo: session.solo === true,
     ready: session.ready ?? [],
@@ -1043,6 +1102,7 @@ export function publicSession(session: GameSession) {
                   pos: c.pos,
                   hotspotId: c.hotspotId,
                   alive: c.alive,
+                  reacted: !!c.reacted,
                   initiative: c.initiative,
                 },
           ),

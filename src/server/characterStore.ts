@@ -2,7 +2,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 import { config } from "./config.js";
-import { buildCharacter, type Character, type CharacterInput } from "./character.js";
+import { getUserById } from "./auth.js";
+import { defaultHero, buildCharacter, type Character, type CharacterInput } from "./character.js";
 
 function rosterDir(userId: string): string {
   return path.join(config.dataDir, "users", userId, "characters");
@@ -79,4 +80,12 @@ export async function updateRosterCharacter(character: Character): Promise<Chara
     return await saveCharacterToRoster(character.ownerId, character);
   }
   return await saveCharacterToRoster(character.ownerId, character);
+}
+
+/** Signed-in players never inherit the shared hero.json from a different player. */
+export async function playerDefault(userId: string): Promise<Character> {
+  const latest = (await listRoster(userId)).at(-1);
+  if (latest) return latest;
+  const name = (await getUserById(userId))?.username ?? "Adventurer";
+  return { ...defaultHero(), name, ownerId: userId, id: crypto.randomUUID() };
 }

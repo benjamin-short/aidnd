@@ -126,7 +126,11 @@ export function App() {
     if (screen !== "game" || !sessionId) return;
     let cancelled = false;
     let prevStatus: string | undefined = sessionStatus;
+
+    let pending = false;
     const poll = async () => {
+      if (pending) return;
+      pending = true;
       try {
         const version = ++syncVersion.current;
         const { sprites, combat, character, slainSpots, scene } = await getSprites(sessionId);
@@ -135,9 +139,17 @@ export function App() {
         setCombat(combat);
         if (character) setCharacter(character);
         setSlainSpots(slainSpots);
+        setOtherSprites(sprites);
+      } catch {
+        // A failed poll leaves the previous snapshot on screen.
+      } finally {
+        pending = false;
+      }
+    };
+    const pollLobby = async () => {
+      try {
         const { online } = await getPresence();
         if (cancelled) return;
-        setOtherSprites(sprites);
         setOnlineUsers(online.map((o) => ({ userId: o.userId, username: o.username })));
         if (prevStatus === "lobby") {
           const session = await loadSession(sessionId).catch(() => null);
@@ -154,9 +166,12 @@ export function App() {
       }
     };
     poll();
-    const t = setInterval(poll, 1200);
+    pollLobby();
+    const lobbyTimer = setInterval(pollLobby, 1500);
+    const t = setInterval(poll, 120);
     return () => {
       cancelled = true;
+      clearInterval(lobbyTimer);
       clearInterval(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -227,7 +242,7 @@ export function App() {
     setCharacter(me ?? payload.character);
     setMessages(payload.messages);
     setCombat(payload.combat ?? null);
-    setScene(payload.scene ?? null);
+    setScene(payload.playerScenes?.[user?.id ?? ""] ?? payload.scene ?? null);
     setKnownClues(payload.knownClues ?? []);
     setSlainSpots(payload.slainSpots ?? []);
     setDiceHistory(payload.diceHistory ?? []);
@@ -267,6 +282,8 @@ export function App() {
     }
     setToken(null);
     setUser(null);
+    setCreatedCharacter(null);
+    setRoster([]);
     setSessionId(null);
     setActiveTab(null);
     setScreen("lobby");
@@ -543,7 +560,7 @@ export function App() {
           myUsername={user?.username ?? "You"}
           isAdmin={Boolean(user?.admin)}
           character={character}
-          combat={combat ?? null}
+          combat={combat?.source && combat.source.scene !== scene ? null : combat ?? null}
           messages={messages}
           diceHistory={diceHistory ?? []}
           sessionId={sessionId}

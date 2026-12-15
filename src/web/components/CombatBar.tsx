@@ -68,6 +68,7 @@ export function CombatBar({
   const known = order.map((id) => combat.combatants.find((c) => c.id === id)).filter((c): c is Combatant => Boolean(c));
   const ordered = [...known, ...combat.combatants.filter((c) => !order.includes(c.id))];
   const actingId = order[combat.initiative?.cursor ?? 0];
+  const acting = ordered.find((c) => c.id === actingId);
   const hero = ordered.find((c) => c.id === heroId);
   const target = ordered.find((c) => c.id === targetId && isMonsterCombatant(c) && c.alive) ?? null;
 
@@ -119,15 +120,17 @@ export function CombatBar({
       </div>
       <div className="combat-controls">
         <span className="combat-flag">
-          {combat.resolving
-            ? "RESOLVING…"
-            : !hero
-              ? combat.source
-                ? "WITHIN 30 FT TO JOIN"
-                : "PRACTICE"
-              : actingId === heroId
-                ? "YOUR TURN"
-                : `${ordered.find((c) => c.id === actingId)?.name}'s turn`}
+          {acting?.kind === "monster"
+            ? `${acting?.name}’s turn`
+            : combat.resolving
+              ? "RESOLVING…"
+              : !hero
+                ? combat.source
+                  ? "WITHIN 30 FT TO JOIN"
+                  : "PRACTICE"
+                : actingId === heroId
+                  ? "YOUR TURN"
+                  : `${acting?.name}'s turn`}
         </span>
         {hero && heroId !== actingId && combat.offlineTurn && !combat.resolving && (
           <button type="button" className="px-btn" onClick={act("skip-offline")}>
@@ -176,7 +179,7 @@ export function CombatBar({
         )}
         {combat.lastExchange && (
           <span role="status" className="combat-log" title={combat.lastExchange}>
-            {combat.lastExchange.split("\n").at(-1)}
+            {combat.lastExchange}
           </span>
         )}
       </div>

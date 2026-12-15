@@ -11,7 +11,9 @@ process.env.OMLX_API_KEY = "";
 const random = Math.random;
 try {
   await cp("data/monsters", join(dir, "monsters"), { recursive: true });
-  const { remember, startCombat, recruitNearby, combatPlayerAction } = await import("../src/server/sessions.js");
+  const { remember, startCombat, recruitNearby, combatPlayerAction, setScene, sceneFor, endCombat, joinLobby } =
+    await import("../src/server/sessions.js");
+  const { saveSession, loadSession } = await import("../src/server/persistence.js");
   const { setSpritePosition, clearSpritePosition } = await import("../src/server/spritePresence.js");
   const { buildCharacter } = await import("../src/server/character.js");
   const { livingMonsters } = await import("../src/server/combat.js");
@@ -114,6 +116,40 @@ try {
   assert.equal(session.combat!.active, true);
   await turn("a", "dash", 600);
   assert.equal(session.combat!.movement.max, 600);
+  await endCombat("test");
+  b.hp = 10;
+  await setScene("test", "b", "inn");
+  assert.equal(sceneFor(session, "a"), "docks");
+  assert.equal(sceneFor((await loadSession("test"))!, "b"), "inn");
+  setSpritePosition("test", "b", 500, 500, "docks"); // stale location update
+  const distant = { x: 700, y: 500 };
+  await startCombat("test", "a", "goblin", { ...source, hotspotId: "pair" }, origin, ["goblin"], distant);
+  const pair = session.combat!;
+  assert.equal(pair.combatants.length, 3);
+  await assert.rejects(setScene("test", "a", "inn"), /combat/);
+  await setScene("test", "b", "garden");
+  const before = a.hp;
+  const resolving = turn("a", "end-turn", 700);
+  assert.equal(pair.initiative!.order[pair.initiative!.cursor], "goblin-1");
+  await assert.rejects(turn("a", "end-turn", 700), /resolving/);
+  await resolving;
+  assert.equal(a.hp, before - 8, "each goblin must make its own attack");
+  for (const m of livingMonsters(pair)) {
+    assert.ok(Math.hypot(m.pos!.x - distant.x, m.pos!.y - distant.y) <= 60);
+    assert.ok(pair.lastExchange?.includes(`${m.name} vs A`));
+  }
+  await turn("a", "move", 820);
+  assert.equal(a.hp, before - 16, "both goblins can react before end turn");
+  assert.equal(pair.actionUsed, false);
+  await endCombat("test");
+  const shared = { ...a, ownerId: "a", id: "shared" };
+  await saveSession({ ...session, characters: { a: shared, b: { ...shared, hp: 6 } } });
+  const repaired = (await loadSession("test"))!;
+  assert.equal(repaired.characters.b!.ownerId, "b");
+  assert.notEqual(repaired.characters.b!.id, shared.id);
+  assert.equal(repaired.characters.b!.hp, 6);
+  await joinLobby("test", "c");
+  assert.equal(session.characters.c!.ownerId, "c");
   // Higher-initiative arrivals wait for the next wrap instead of stealing a turn.
   const { addHero, createCombat, playerAttack } = await import("../src/server/combat.js");
   const isolated = createCombat({
