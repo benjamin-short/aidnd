@@ -1,3 +1,5 @@
+import { appearance } from "../../server/appearance";
+import { LookPicker } from "./LookPicker";
 import { useMemo, useState, type FormEvent } from "react";
 import type { Character, CharacterCreateInput } from "../clientApi";
 
@@ -11,22 +13,20 @@ export function CharacterCreate({
   onCreate: (input: CharacterCreateInput) => Promise<Character>;
   busy: boolean;
 }) {
+  const [look, setLook] = useState(appearance());
   const [name, setName] = useState("");
   const [race, setRace] = useState("Human");
   const [className, setClassName] = useState("Fighter");
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<Character | null>(null);
 
-  const hint = useMemo(
-    () => `Rolls 4d6 (drop lowest) + race bonus. Class: ${className}.`,
-    [className],
-  );
+  const hint = useMemo(() => `Rolls 4d6 (drop lowest) + race bonus. Class: ${className}.`, [className]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
     try {
-      const character = await onCreate({ name: name || "Wanderer", race, class: className });
+      const character = await onCreate({ name: name || "Wanderer", race, class: className, appearance: look });
       setPreview(character);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
@@ -61,6 +61,7 @@ export function CharacterCreate({
           ))}
         </select>
       </label>
+      <LookPicker race={race} value={look} onChange={setLook} />
       {error && <p className="error inline">{error}</p>}
       <button type="submit" className="primary" disabled={busy || !name.trim()}>
         {busy ? "Rolling…" : "Roll stats"}
@@ -69,10 +70,12 @@ export function CharacterCreate({
         <div className="preview">
           <h3>{preview.name}</h3>
           <p className="muted small">
-            {preview.race} {preview.charClass} · HP {preview.hp}/{preview.maxHp} · AC {preview.ac} · ATK +{preview.attackBonus}
+            {preview.race} {preview.charClass} · HP {preview.hp}/{preview.maxHp} · AC {preview.ac} · ATK +
+            {preview.attackBonus}
           </p>
           <p className="muted small">
-            STR {preview.stats.str} · DEX {preview.stats.dex} · CON {preview.stats.con} · INT {preview.stats.int} · WIS {preview.stats.wis} · CHA {preview.stats.cha}
+            STR {preview.stats.str} · DEX {preview.stats.dex} · CON {preview.stats.con} · INT {preview.stats.int} · WIS{" "}
+            {preview.stats.wis} · CHA {preview.stats.cha}
           </p>
         </div>
       )}

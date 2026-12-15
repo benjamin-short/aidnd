@@ -1,3 +1,4 @@
+import { appearance, type Appearance } from "./appearance.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { config } from "./config.js";
@@ -12,6 +13,7 @@ export type AbilityScores = {
 };
 
 export type Character = {
+  appearance?: Appearance;
   id?: string;
   name: string;
   race: string;
@@ -53,6 +55,7 @@ export function buildCharacter(input: CharacterInput = {}): Character {
   const hp = input.hp ?? 10;
   return {
     id: input.id,
+    appearance: input.appearance ? appearance(input.appearance) : undefined,
     name: input.name ?? "Unnamed",
     race: input.race ?? "Human",
     charClass: input.charClass ?? input.char_class ?? input.class ?? "Fighter",
@@ -161,6 +164,7 @@ export function rollStats(race = "Human"): AbilityScores {
 }
 
 export function createCharacter(opts: {
+  appearance?: Appearance;
   name: string;
   race?: string;
   charClass?: string;
@@ -176,6 +180,7 @@ export function createCharacter(opts: {
   const conMod = Math.floor((stats.con - 10) / 2);
   const maxHp = Math.max(1, classDef.maxHp + conMod * 2);
   return buildCharacter({
+    appearance: opts.appearance,
     name: opts.name.trim() || "Wanderer",
     race,
     class: charClass,

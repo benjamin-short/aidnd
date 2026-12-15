@@ -76,6 +76,15 @@ carry players around the map to collect clues.
 - `tools/scene-editor/` is a local authoring tool for these layouts
   (`npm run dev` inside it; writes `data/scenes/` in the repo's format).
 
+## Party play and pixel art
+
+The party shares a live narrator feed and journal. Combat reports appear immediately;
+the narrator writes in the background. Each player can read or close their own
+text panels without pausing initiative. The acting sprite has a green outline.
+
+Choose a look during character creation or open **Menu → Style** to restyle an
+existing character. Appearance follows the character onto the map and turn cards.
+
 ## Combat encounters
 
 Monster hotspots (`kind: "monster"`, `refId` → `data/monsters/<id>.json`)
@@ -92,7 +101,7 @@ target and green marks the acting combatant. Melee reach is 6 ft (60 px).
   scene join automatically, including mid-fight. `JOIN_RADIUS` in
   `src/server/combat.ts` controls that distance. Players outside the fight
   can still move. A participant can skip a disconnected player's turn after
-  their sprite presence expires (10 s). The host or initiator can end combat.
+  their sprite presence expires (5 s). The host or initiator can end combat.
 - **Turns:** d20 + DEX, highest first, ties favor heroes. Move 30 ft and
   attack, Dash, Dodge or Disengage, then END TURN. Fighters can use Second
   Wind once per encounter as a bonus action. See `data/rules/combat.md`.

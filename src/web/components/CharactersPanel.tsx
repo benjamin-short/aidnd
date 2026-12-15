@@ -1,3 +1,5 @@
+import {SpriteAvatar} from "./SpriteAvatar";
+import {heroStyle} from "../pixelChars";
 import type { Character } from "../clientApi";
 
 export function CharactersPanel({
@@ -38,7 +40,7 @@ export function CharactersPanel({
                 className={`roster-card ${selected?.id === c.id ? "selected" : ""}`}
                 onClick={() => onSelect(c)}
               >
-                <span className="avatar" aria-hidden="true">⚔</span>
+                <SpriteAvatar style={heroStyle(c)}/>
                 <span className="roster-card-name">{c.name}</span>
                 <span className="muted small">{c.race} {c.charClass}</span>
                 <span className="muted small">HP {c.hp}/{c.maxHp} · AC {c.ac}</span>

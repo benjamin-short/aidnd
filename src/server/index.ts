@@ -14,6 +14,7 @@ import {
   loadOrRemember,
   findByShareCode,
   publicSession,
+  narratorState,
   recruitNearby,
   performAction,
   sendPlayerMessage,
@@ -28,6 +29,7 @@ import {
   combatPlayerAction,
   rollDiceAction,
   setScene,
+  updateAppearance,
   sceneFor,
   restCharacter,
   endCombat,
@@ -36,7 +38,7 @@ import {
 } from "./sessions.js";
 import { listMysteries, formatMysteryForPlayer, loadMystery, publicMystery } from "./mystery.js";
 import { heartbeat, getOnline, setSession as setPresenceSession } from "./presence.js";
-import { setSpritePosition, getSpritePositions } from "./spritePresence.js";
+import { clearUserSprites, clearSpritePosition, setSpritePosition, getSpritePositions } from "./spritePresence.js";
 import { loadSceneLayout, publicSceneLayout } from "./sceneLayout.js";
 import type { PlayerCombatAction } from "./combat.js";
 import { talkToNpc } from "./npcChat.js";
@@ -158,7 +160,9 @@ app.get("/api/auth/me", async (c) => {
   return c.json({ user: publicUser(user) });
 });
 
-app.post("/api/auth/logout", (c) => {
+app.post("/api/auth/logout", async (c) => {
+  const user = await optionalUser(c);
+  if (user) clearUserSprites(user.id);
   const token = bearerToken(c);
   if (token) logoutToken(token);
   return c.json({ ok: true });
@@ -202,6 +206,7 @@ app.post("/api/character/create", async (c) => {
   const body = await c.req.json().catch(() => ({}));
   try {
     const character = createCharacter({
+      appearance: body?.appearance,
       name: String(body?.name ?? "Wanderer"),
       race: typeof body?.race === "string" ? body.race : undefined,
       charClass: typeof body?.class === "string" ? body.class : typeof body?.charClass === "string" ? body.charClass : undefined,
@@ -299,6 +304,7 @@ app.post("/api/lobbies/join-by-code", async (c) => {
   const characterId = typeof body?.characterId === "string" ? body.characterId : undefined;
   const character = typeof body?.character === "object" && body.character !== null
     ? createCharacter({
+        appearance: body.character.appearance,
         name: String(body.character.name ?? "Wanderer"),
         race: body.character.race,
         charClass: body.character.class ?? body.character.charClass,
@@ -368,11 +374,25 @@ app.get("/api/mysteries/:id", async (c) => {
   });
 });
 
+app.post("/api/session/:id/appearance", async (c) => {
+  const user = await optionalUser(c);
+  const session = await loadOrRemember(c.req.param("id"));
+  if (!session || !isPlayer(session, user?.id ?? null)) return c.json({ error: "Not a player" }, 403);
+  const body = await c.req.json().catch(() => null);
+  if (!body || typeof body !== "object") return c.json({ error: "Appearance required" }, 400);
+  await updateAppearance(session, user?.id ?? null, body);
+  return c.json({ ok: true });
+});
+
 // --- sprite presence ---
 app.post("/api/session/:id/sprite", async (c) => {
   const user = await optionalUser(c);
   if (!user) return c.json({ error: "Sign in" }, 401);
   const body = await c.req.json().catch(() => ({}));
+  if (body?.leave === true) {
+    clearSpritePosition(c.req.param("id"), user.id);
+    return c.json({ ok: true });
+  }
   const x = Number(body?.x);
   const y = Number(body?.y);
   if (!Number.isFinite(x) || !Number.isFinite(y)) {
@@ -397,7 +417,11 @@ app.get("/api/session/:id/sprite", async (c) => {
   const scene = sceneFor(session, user?.id ?? null);
   const { combat, slainSpots } = publicSession(session);
   return c.json({
-    sprites: getSpritePositions(session.id, scene || undefined),
+    ...narratorState(session, c.req.query("revision")),
+    sprites: getSpritePositions(session.id, scene || undefined).map((sprite) => {
+      const sheet = session.characters[sprite.userId];
+      return { ...sprite, look: sheet && { race: sheet.race, name: sheet.name, appearance: sheet.appearance } };
+    }),
     scene,
     combat,
     slainSpots,
@@ -474,6 +498,7 @@ app.post("/api/session/start", async (c) => {
       }
     } else if (body?.character) {
       character = createCharacter({
+        appearance: body.character.appearance,
         name: String(body.character.name ?? "Wanderer"),
         race: body.character.race,
         charClass: body.character.class ?? body.character.charClass,
@@ -540,7 +565,8 @@ app.post("/api/session/:id/join", async (c) => {
   try {
     const character = typeof body?.character === "object" && body.character !== null
       ? createCharacter({
-          name: String(body.character.name ?? "Wanderer"),
+          appearance: body.character.appearance,
+        name: String(body.character.name ?? "Wanderer"),
           race: body.character.race,
           charClass: body.character.class ?? body.character.charClass,
           stats: body.character.stats,
@@ -594,7 +620,8 @@ app.post("/api/session/:id/end", async (c) => {
 
 app.get("/api/session/current", async (c) => {
   const user = await optionalUser(c);
-  const saved = await loadCurrentSession();
+  const current = await loadCurrentSession();
+  const saved = current && await loadOrRemember(current.id);
   if (!saved) return c.json({ error: "No current session" }, 404);
   if (saved.ownerId && saved.ownerId !== user?.id) {
     return c.json({ error: "Not your save" }, 403);
@@ -631,7 +658,7 @@ app.post("/api/session/:id/message/stream", async (c) => {
           user?.id ?? null,
           content,
           (text) => {
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "chunk", text })}\n\n`));
+            if (controller.desiredSize !== null) controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "chunk", text })}\n\n`));
           },
         );
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "done" })}\n\n`));

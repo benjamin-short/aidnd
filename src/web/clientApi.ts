@@ -1,3 +1,4 @@
+import type { Appearance } from "../server/appearance";
 export type AdventureTheme = {
   className: string;
   icon: string;
@@ -33,6 +34,7 @@ export type AbilityScores = {
 };
 
 export type Character = {
+  appearance?: Appearance;
   id?: string;
   name: string;
   race: string;
@@ -86,6 +88,8 @@ export const COMBAT_REACH_PX = 60;
 export type Initiative = { roll: number; mod: number; total: number };
 
 export type PlayerCombatant = {
+  race: string;
+  appearance?: Appearance;
   id: string;
   userId?: string | null;
   pos?: { x: number; y: number } | null;
@@ -121,7 +125,16 @@ export type Combatant = PlayerCombatant | MonsterCombatant;
 
 export const isMonsterCombatant = (c: Combatant): c is MonsterCombatant => c.kind === "monster";
 
+export type CombatEffect = {
+  id: string;
+  age: number;
+  actor: string;
+  kind: "dagger" | "sword" | "second-wind" | "dash" | "dodge" | "disengage";
+  target?: { x: number; y: number } | null;
+  amount?: number;
+};
 export type CombatState = {
+  effects?: CombatEffect[];
   lastExchange?: string;
   resolving?: boolean;
   offlineTurn?: boolean;
@@ -202,6 +215,7 @@ export type SessionSummary = {
 };
 
 export type CharacterCreateInput = {
+  appearance?: Appearance;
   name: string;
   race?: string;
   class?: string;
@@ -737,6 +751,7 @@ export function discoverClue(sessionId: string, clueId: string) {
 }
 
 export type SpriteEntry = {
+  look?: Pick<Character,"name"|"race"|"appearance">;
   userId: string;
   x: number;
   y: number;
@@ -756,10 +771,28 @@ export function postSpritePosition(sessionId: string, x: number, y: number, scen
   }).catch(() => undefined);
 }
 
-export function getSprites(sessionId: string, scene?: string) {
-  return request<{ sprites: SpriteEntry[]; scene: string | null; combat: CombatState; slainSpots: string[]; character?: Character }>(
-    `/api/session/${sessionId}/sprite${scene ? `?scene=${encodeURIComponent(scene)}` : ""}`,
-  );
+export function leavePlayfield(sessionId: string) {
+  const token = getToken();
+  if (!token) return;
+  void fetch(`/api/session/${sessionId}/sprite`, {
+    method: "POST",
+    keepalive: true,
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ leave: true }),
+  }).catch(() => {});
+}
+
+export function getSprites(sessionId: string, revision: string) {
+  return request<{
+    sprites: SpriteEntry[];
+    scene: string | null;
+    combat: CombatState;
+    slainSpots: string[];
+    character?: Character;
+    revision: string;
+    messages?: UiMessage[];
+    liveText: string;
+  }>(`/api/session/${sessionId}/sprite?revision=${encodeURIComponent(revision)}`);
 }
 
 // --- scene layouts (walkable playfields) ---
@@ -880,4 +913,8 @@ export function saveAdminNpc(npcId: string, npc: WorldNpc) {
 
 export function deleteAdminNpc(npcId: string) {
   return request<{ ok: true }>(`/api/admin/npcs/${encodeURIComponent(npcId)}`, { method: "DELETE" });
+}
+
+export function saveLook(sessionId:string, look:Appearance) {
+  return request<{ok:boolean}>(`/api/session/${sessionId}/appearance`,{method:"POST",body:JSON.stringify(look)});
 }

@@ -5,6 +5,8 @@ import { ProgressiveText } from "./ProgressiveText";
 type Props = {
   /** "npc" = in-character NPC dialogue; "narrator" = talk to the DM. */
   mode: "npc" | "narrator";
+  sharedMessages?:SessionPayload["messages"];
+  partyStream?: string;
   /** Required in npc mode. */
   npc?: PublicWorldNpc;
   /** DM name shown as the narrator's title. */
@@ -23,7 +25,7 @@ type Props = {
 
 type Line = { role: "npc" | "player"; text: string };
 
-export function NpcDialog({ mode, npc, dmName, sessionId, characterName, inline = false, onSession, onClose }: Props) {
+export function NpcDialog({ partyStream,sharedMessages, mode, npc, dmName, sessionId, characterName, inline = false, onSession, onClose }: Props) {
   const [lines, setLines] = useState<Line[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -108,7 +110,16 @@ export function NpcDialog({ mode, npc, dmName, sessionId, characterName, inline 
   });
 
   const wide = mode === "narrator";
-  const current = lines[lines.length - 1];
+  const latest = sharedMessages?.at(-1);
+  const current =
+    !busy && partyStream
+      ? { role: "npc", text: partyStream }
+      : !busy && latest
+        ? {
+            role: "npc",
+            text: latest.role === "user" ? `${latest.username ?? "Player"}: ${latest.content}` : latest.content,
+          }
+        : lines.at(-1);
 
   const dialog = (
         <div
@@ -143,9 +154,9 @@ export function NpcDialog({ mode, npc, dmName, sessionId, characterName, inline 
                   <span className="npc-wait">…</span>
                 ) : (
                   <ProgressiveText
-                    key={lines.length}
+                    key={busy ? lines.length : sharedMessages?.length ?? lines.length}
                     text={current.text}
-                    streaming={busy}
+                    streaming={busy || !!partyStream}
                     replace
                     advanceOnEnter
                   />

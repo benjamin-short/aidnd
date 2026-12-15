@@ -21,7 +21,7 @@ narrates the results and must never invent damage, hits, or misses.
 - Late arrivals roll once. Insert them into the order without interrupting
   the acting hero. A slot already passed waits until the next round.
 - Only the current hero can move or act in combat. Other participants may
-  pass an offline hero's turn after their 10-second presence window expires.
+  pass an offline hero's turn after their 5-second presence window expires.
 
 ## Turn structure
 

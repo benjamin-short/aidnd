@@ -1,3 +1,4 @@
+import {Wardrobe} from "./LookPicker";
 import { useEffect, useState } from "react";
 import type { Character, CombatState, DiceResult, PlayerCombatAction, UiMessage } from "../clientApi";
 import { MapScreen } from "./MapScreen";
@@ -6,10 +7,11 @@ import { DicePanel } from "./DicePanel";
 import { Messages } from "./Messages";
 import { PixelBar } from "./PixelHud";
 
-export type MenuPage = "stats" | "items" | "map" | "case" | "journal" | "dice" | "actions" | "system";
+export type MenuPage = "stats" | "look" | "items" | "map" | "case" | "journal" | "dice" | "actions" | "system";
 
 const PAGES: { id: MenuPage; label: string }[] = [
   { id: "stats", label: "STATS" },
+  { id: "look", label:"STYLE" },
   { id: "items", label: "ITEMS" },
   { id: "map", label: "MAP" },
   { id: "case", label: "CASE" },
@@ -305,6 +307,7 @@ export function PixelMenu(props: Props) {
 
         <section className="px-menu-body">
           {page === "stats" && <StatsPage character={props.character} />}
+          {page === "look" && <Wardrobe character={props.character} sessionId={props.sessionId}/>}
           {page === "items" && <ItemsPage character={props.character} />}
           {page === "map" && (
             <div className="px-page">

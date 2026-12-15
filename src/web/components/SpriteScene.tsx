@@ -47,6 +47,7 @@ export type SceneActionHandlers = {
 };
 
 export type Sprite = {
+  look?: Pick<Character,"race"|"appearance"|"name">;
   userId: string;
   x: number;
   y: number;
@@ -62,6 +63,7 @@ type Props = {
   combat: CombatState | null;
   /** Full story so far, for the menu's journal. */
   messages: UiMessage[];
+  liveText:string;
   diceHistory: DiceResult[];
   /** Location (playfield) to render — defaults to the tavern. */
   locationId?: string;
@@ -140,6 +142,7 @@ export function SpriteScene({
   character,
   combat,
   messages,
+  liveText,
   diceHistory,
   locationId = "twisted-tea-kettle",
   otherSprites,
@@ -203,6 +206,7 @@ export function SpriteScene({
   const foes = combat?.combatants.filter(isMonsterCombatant).filter((m) => m.alive) ?? [];
   const hero = combat?.combatants.find((c) => c.kind === "player" && (c.userId ?? "") === myUserId);
   const current = combat?.initiative?.order?.[combat.initiative.cursor ?? 0];
+  const acting = combat?.active ? combat.combatants.find(c=>c.id===current) : null;
   const myTurn = !!hero && hero.id === current;
   useEffect(() => {
     path.current = [];
@@ -264,7 +268,7 @@ export function SpriteScene({
       setNotice({ title: hotspot.label, eyebrow: "monster", text: "A fight is already in progress.", busy: false });
       return;
     }
-    runAction(`FIGHT — ${hotspot.label.toUpperCase()}`, () => actions.combatStartMonster(hotspot.id, livePosition.current));
+    runCombat(() => actions.combatStartMonster(hotspot.id, livePosition.current));
   };
 
   const handleClue = async (hotspot: SceneHotspot, alreadyFound: boolean) => {
@@ -375,23 +379,28 @@ export function SpriteScene({
       });
   };
 
+  const runCombat = (fn: () => Promise<Narration | void>) => {
+    setMenuOpen(false);
+    setNotice(null);
+    void fn().catch((e) =>
+      setNotice({ title: "Combat", eyebrow: "action", text: String(e.message ?? e), busy: false }),
+    );
+  };
+
   const menuActions: GameActions = {
     attack: () => runAction("ATTACK", actions.attack),
     check: (skill) => runAction(`${skill.toUpperCase()} CHECK`, () => actions.check(skill)),
     heal: () => runAction("HEAL", actions.heal),
     damage: () => runAction("DAMAGE", actions.damage),
     rest: () => runAction("REST", actions.rest),
-    combatStart: () => runAction("FIGHT", actions.combatStart),
+    combatStart: () => runCombat(actions.combatStart),
     combatTurn: (action) =>
-      runAction(
-        action === "end-turn" ? "END TURN" : action.toUpperCase(),
-        async () => {
-          const result = await actions.combatTurn(action, combatWalked, playerPos, target?.id, path.current);
-          path.current = [];
-          return result;
-        },
-      ),
-    combatEnd: () => runAction("END COMBAT", actions.combatEnd),
+      runCombat(async () => {
+        const result = await actions.combatTurn(action, combatWalked, playerPos, target?.id, path.current);
+        path.current = [];
+        return result;
+      }),
+    combatEnd: () => runCombat(actions.combatEnd),
   };
 
   return (
@@ -424,9 +433,13 @@ export function SpriteScene({
         <ScenePlayfield
           layout={layout}
           myUserId={myUserId}
+          actorId={acting?.kind === "player" ? acting.userId ?? "" : acting?.id}
+          myLook={character}
+          effects={combat?.effects}
           myUsername={myUsername}
           remoteSprites={otherSprites.map<RemoteSprite>((s) => ({
             userId: s.userId,
+            look:s.look,
             x: s.x,
             y: s.y,
             username: s.username ?? "Player",
@@ -470,7 +483,7 @@ export function SpriteScene({
           dmName={dmName}
           dmSnark={dmSnark}
           onInteractDm={handleDm}
-          inputLocked={dialogOpen || menuOpen || busy || !!(hero && combat?.active && combat.resolving)}
+          inputLocked={(dialogOpen && !combat?.active) || readyOpen || menuOpen || busy || !!(hero && combat?.active && combat.resolving)}
           spawnFrom={spawnFrom}
         />
       )}
@@ -498,6 +511,8 @@ export function SpriteScene({
         <NpcDialog
           inline
           mode="narrator"
+          sharedMessages={messages}
+          partyStream={liveText}
           dmName={dmName}
           sessionId={sessionId}
           characterName={characterName}
@@ -505,6 +520,7 @@ export function SpriteScene({
           onClose={() => setNarratorOpen(false)}
         />
       )}
+      {!narratorOpen && !talkingTo && !notice && <PartyFeed messages={messages} liveText={liveText} dm={dmName ?? "Narrator"}/>}
       {error && <p className="px-toast" role="alert">{error}</p>}
       <div className="sprite-hud">
         <span className="sprite-hint">WASD move · E interact · Esc menu</span>
@@ -553,6 +569,38 @@ export function SpriteScene({
           readyCount={ready?.length ?? 0}
           isLobby={isLobby}
         />
+      )}
+    </div>
+  );
+}
+
+function PartyFeed({ messages, liveText, dm }: { messages: UiMessage[]; liveText: string; dm: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const follow = useRef(true);
+  useEffect(() => {
+    const el = ref.current;
+    if (el && follow.current) el.scrollTop = el.scrollHeight;
+  }, [messages, liveText]);
+  return (
+    <div
+      ref={ref}
+      className="party-feed"
+      role="log"
+      aria-label="Party narration"
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 16;
+      }}
+    >
+      {messages.slice(-16).map((m, i) => (
+        <p key={i}>
+          <b>{m.role === "assistant" ? dm : (m.username ?? "Player")}</b> {m.content}
+        </p>
+      ))}
+      {liveText && (
+        <p>
+          <b>{dm}</b> {liveText}
+        </p>
       )}
     </div>
   );

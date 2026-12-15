@@ -1,10 +1,9 @@
-import type { SceneExit, SceneHotspot, SceneLayout } from "./clientApi";
+import type { Character, CombatEffect, SceneExit, SceneHotspot, SceneLayout } from "./clientApi";
 import type { Vec } from "./sceneEngine";
 import { PX, blitFeet, dialogBox, label, rect, shadow, snap, wrapText } from "./pixel";
 import {
   DM_STYLE,
-  PLAYER_STYLE,
-  REMOTE_STYLE,
+  heroStyle,
   characterSprite,
   monsterStyle,
   npcStyle,
@@ -20,6 +19,7 @@ import { getTerrain } from "./sceneTerrain";
  */
 
 export type RenderSprite = {
+  look?:Pick<Character,"name"|"race"|"appearance">;
   userId: string;
   x: number;
   y: number;
@@ -29,6 +29,8 @@ export type RenderSprite = {
 };
 
 export type DrawState = {
+  actorId?:string;
+  effects?:CombatEffect[];
   time: number;
   /** Visible world rect — used to blit only the visible terrain and clamp UI boxes. */
   view: { x: number; y: number; w: number; h: number };
@@ -53,6 +55,9 @@ export type DrawState = {
 export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, state: DrawState): void {
   ctx.imageSmoothingEnabled = false;
   const { view, time } = state;
+  const effects = state.effects ?? [];
+  const cue = (id: string) => effects.filter((e) => e.actor === id).at(-1);
+  const overlays: (() => void)[] = [];
 
   // backdrop outside the world (when the viewport exceeds it)
   ctx.fillStyle = "#0b0e12";
@@ -104,18 +109,43 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
           ctx.strokeStyle = "#f4d878";
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.ellipse(m.x,m.y,18,7,0,0,Math.PI*2);
+          ctx.ellipse(m.x, m.y, 18, 7, 0, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
-        drawCharacter(ctx, m.x, m.y, m.name, monsterStyle(m.refId ?? m.name), !!m.moving, time, m.selected ? "#f4d878" : "#e89090");
+        drawCharacter(
+          ctx,
+          m.x,
+          m.y,
+          m.name,
+          monsterStyle(m.refId ?? m.name),
+          !!m.moving,
+          time,
+          m.selected ? "#f4d878" : "#e89090",
+          m.id === state.actorId,
+          cue(m.id),
+          overlays,
+        );
       },
     });
   }
   for (const s of state.sprites) {
     items.push({
       y: s.y + 10,
-      draw: () => drawCharacter(ctx, s.x, s.y, s.username, s.isMine ? PLAYER_STYLE : REMOTE_STYLE, s.moving, time, s.isMine ? "#f4e4a8" : "#cfeed8"),
+      draw: () =>
+        drawCharacter(
+          ctx,
+          s.x,
+          s.y,
+          s.username,
+          heroStyle(s.look ?? { race: "Human", name: s.username }),
+          s.moving,
+          time,
+          s.isMine ? "#f4e4a8" : "#cfeed8",
+          s.userId === state.actorId,
+          cue(s.userId),
+          overlays,
+        ),
     });
   }
   if (state.dm) {
@@ -124,6 +154,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
   }
   items.sort((a, b) => a.y - b.y);
   for (const item of items) item.draw();
+  for (const draw of overlays) draw();
 
   // markers and UI above everything (npcs and monsters draw as characters)
   for (const h of layout.hotspots) {
@@ -154,10 +185,23 @@ function drawCharacter(
   moving: boolean,
   time: number,
   nameColor: string,
+  active = false,
+  effect?: CombatEffect,
+  overlays?: (() => void)[],
 ): void {
   const frame = walkFrame(moving, time);
   const bob = moving && frame === "a" ? PX : 0;
-  const sprite = characterSprite(style, frame);
+  const t = effect ? Math.min(1, effect.age / 650) : 0;
+  const pulse = Math.sin(t * Math.PI);
+  const flex = effect?.kind === "second-wind" && pulse > 0.25;
+  if (effect) {
+    if (effect.kind === "dodge") x -= pulse * 12;
+    if (effect.kind === "dash" || effect.kind === "disengage") y -= pulse * 8;
+    if (effect.kind === "sword" || effect.kind === "dagger")
+      x += Math.sign((effect.target?.x ?? x + 1) - x) * pulse * 6;
+    overlays?.push(() => drawEffect(ctx, x, y - 12, effect, t));
+  }
+  const sprite = characterSprite(style, frame, active, flex);
   const feetY = snap(y + 10);
   const cx = snap(x);
   shadow(ctx, cx, feetY, 13, 4);
@@ -341,3 +385,51 @@ export function inRect(x: number, y: number, r: { x: number; y: number; w: numbe
 }
 
 export type { Vec };
+/** A short, pixel-snapped flourish, drawn above the whole melee. */
+function drawEffect(ctx: CanvasRenderingContext2D, x: number, y: number, e: CombatEffect, t: number) {
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, (1 - t) * 5);
+  const pulse = Math.sin(Math.PI * t);
+  const dot = (dx: number, dy: number, color: string, w = 2, h = 2) =>
+    rect(ctx, snap(x + dx), snap(y + dy), w, h, color);
+  if (e.kind === "sword" || e.kind === "dagger") {
+    const short = e.kind === "dagger";
+    const direction = e.target ? Math.atan2(e.target.y - 12 - y, e.target.x - x) : 0;
+    const sign = Math.cos(direction) < 0 ? -1 : 1;
+    const reach = short ? 18 : 30;
+    const angle = (u: number) => direction + sign * (Math.min(1, u * 1.6) * 2 - 1) * (short ? 0.68 : 1.15);
+    const a = angle(t);
+    const blade = (r: number, h: number, color: string, size = 2) =>
+      dot(Math.cos(a) * r - Math.sin(a) * h, Math.sin(a) * r + Math.cos(a) * h, color, size, size);
+    for (let i = 1; i < 15; i++) {
+      const q = angle(Math.max(0, t - i * 0.012));
+      dot(Math.cos(q) * (reach + 18), Math.sin(q) * (reach + 18), i < 5 ? "#ffecab" : "#f0ae6666", 4, 4);
+    }
+    for (let i = 10; i <= 18 + reach; i += 2) {
+      blade(i, 0, "#251e32", 6);
+      blade(i, 1, i < 18 ? "#915937" : "#8eabc9", 4);
+      if (i >= 18) blade(i, 0, "#fff6dc");
+    }
+    for (let j = -5; j <= 6; j += 2) blade(18, j, "#f7bc51", 4);
+    if (t > 0.3) {
+      const tx = e.target?.x ?? x + 26,
+        ty = (e.target?.y ?? y) - 14;
+      if (e.amount)
+        for (let i = 0; i < 8; i++)
+          dot(tx - x + Math.cos(i * 0.785) * pulse * 16, ty - y + Math.sin(i * 0.785) * pulse * 16, "#fff5a6", 4, 4);
+      label(ctx, e.amount ? `−${e.amount}` : "MISS", snap(tx), snap(ty - t * 24), e.amount ? "#ff9685" : "#fff5c7");
+    }
+  } else if (e.kind === "second-wind") {
+    for (let i = 0; i < 6; i++) {
+      const dx = Math.cos(i * 1.05) * 30,
+        dy = 12 - ((i * 13 + t * 48) % 54);
+      dot(dx - 3, dy, "#8aff97", 8, 2);
+      dot(dx, dy - 3, "#c8ffbf", 2, 8);
+    }
+    label(ctx, `+${e.amount}`, snap(x), snap(y - 46 - t * 14), "#8aff97");
+  } else {
+    for (let i = 0; i < 5; i++)
+      dot(-36 + pulse * 8, i * 6 - 12, e.kind === "dodge" ? "#a7deff" : "#ffe2a5", ((i % 3) + 2) * 4, 2);
+  }
+  ctx.restore();
+}

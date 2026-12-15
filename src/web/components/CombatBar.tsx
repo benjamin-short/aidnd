@@ -1,26 +1,7 @@
-import { useEffect, useRef } from "react";
+import { SpriteAvatar } from "./SpriteAvatar";
 import type { Character, Combatant, CombatState, PlayerCombatAction } from "../clientApi";
 import { COMBAT_REACH_PX, isMonsterCombatant } from "../clientApi";
-import { PLAYER_STYLE, characterSprite, monsterStyle, type CharStyle } from "../pixelChars";
-
-/** The character sprite as a small DOM canvas (pixel-scaled, no smoothing). */
-function SpriteAvatar({ style }: { style: CharStyle }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const c = ref.current;
-    if (!c) return;
-    const sprite = characterSprite(style, "idle");
-    const scale = 3;
-    c.width = sprite.width * scale;
-    c.height = sprite.height * scale;
-    const ctx = c.getContext("2d");
-    if (!ctx) return;
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, c.width, c.height);
-    ctx.drawImage(sprite, 0, 0, c.width, c.height);
-  }, [style]);
-  return <canvas ref={ref} className="combat-avatar" aria-hidden="true" />;
-}
+import { heroStyle, monsterStyle } from "../pixelChars";
 
 type Props = {
   combat: NonNullable<CombatState>;
@@ -103,7 +84,7 @@ export function CombatBar({
                   : `${c.name} · initiative ${c.initiative.total}`
               }
             >
-              <SpriteAvatar style={m ? monsterStyle(m.refId) : PLAYER_STYLE} />
+              <SpriteAvatar style={c.kind === "monster" ? monsterStyle(c.refId) : heroStyle(c)} />
               <span className="combat-card-name">{mine ? "YOU" : c.name}</span>
               <span className="combat-card-hp">{hp}</span>
               {m && !dead && distances[c.id] != null && (

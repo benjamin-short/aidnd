@@ -1,3 +1,5 @@
+import {SpriteAvatar} from "./SpriteAvatar";
+import {heroStyle} from "../pixelChars";
 import type { Character, CombatState } from "../clientApi";
 
 /** Segmented, color-shifting HP bar in the same pixel language as the canvas. */
@@ -31,7 +33,7 @@ export function PixelHud({
     <div className="px-hud">
       <div className="px-hud-id">
         <span className="px-portrait" aria-hidden="true">
-          {character.charClass.slice(0, 1)}
+          <SpriteAvatar style={heroStyle(character)}/>
         </span>
         <div className="px-hud-name">
           <span className="px-name">{character.name}</span>

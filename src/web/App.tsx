@@ -53,6 +53,7 @@ import { SpriteScene, type Narration, type SceneActionHandlers } from "./compone
 import { MapBuilder } from "./components/MapBuilder";
 import {
   postSpritePosition,
+  leavePlayfield,
   getSprites,
   getPresence,
   discoverClue,
@@ -79,6 +80,7 @@ export function App() {
   const [createdCharacter, setCreatedCharacter] = useState<Character | null>(null);
   const [roster, setRoster] = useState<Character[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [liveText,setLiveText] = useState("");
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [combat, setCombat] = useState<SessionPayload["combat"]>(null);
   const [scene, setScene] = useState<string | null>(null);
@@ -127,21 +129,32 @@ export function App() {
     let cancelled = false;
     let prevStatus: string | undefined = sessionStatus;
 
+    let revision = "";
+    setLiveText("");
+    setOtherSprites([]);
+    let lastSnapshot = Date.now();
     let pending = false;
+    const leave = () => leavePlayfield(sessionId);
+    window.addEventListener("pagehide",leave);
     const poll = async () => {
       if (pending) return;
       pending = true;
       try {
         const version = ++syncVersion.current;
-        const { sprites, combat, character, slainSpots, scene } = await getSprites(sessionId);
+        const snapshot = await getSprites(sessionId,revision);
+        const { sprites, combat, character, slainSpots, scene } = snapshot;
         if (cancelled || version !== syncVersion.current) return;
+        lastSnapshot = Date.now();
+        revision = snapshot.revision;
+        if(snapshot.messages) setMessages(snapshot.messages);
+        setLiveText(snapshot.liveText);
         setScene(scene);
         setCombat(combat);
         if (character) setCharacter(character);
         setSlainSpots(slainSpots);
         setOtherSprites(sprites);
       } catch {
-        // A failed poll leaves the previous snapshot on screen.
+        if (!cancelled && Date.now()-lastSnapshot>5000) setOtherSprites([]);
       } finally {
         pending = false;
       }
@@ -171,6 +184,8 @@ export function App() {
     const t = setInterval(poll, 120);
     return () => {
       cancelled = true;
+      window.removeEventListener("pagehide",leave);
+      leave();
       clearInterval(lobbyTimer);
       clearInterval(t);
     };
@@ -309,7 +324,7 @@ export function App() {
         solo: true,
         characterId: createdCharacter?.id,
         character: createdCharacter
-          ? { name: createdCharacter.name, race: createdCharacter.race, class: createdCharacter.charClass, stats: createdCharacter.stats }
+          ? { name: createdCharacter.name, appearance:createdCharacter.appearance, race: createdCharacter.race, class: createdCharacter.charClass, stats: createdCharacter.stats }
           : undefined,
       });
       applySession(payload);
@@ -345,7 +360,7 @@ export function App() {
         status: "lobby",
         characterId: createdCharacter?.id,
         character: createdCharacter
-          ? { name: createdCharacter.name, race: createdCharacter.race, class: createdCharacter.charClass, stats: createdCharacter.stats }
+          ? { name: createdCharacter.name, appearance:createdCharacter.appearance, race: createdCharacter.race, class: createdCharacter.charClass, stats: createdCharacter.stats }
           : undefined,
       });
       applySession(payload);
@@ -381,7 +396,7 @@ export function App() {
         id,
         createdCharacter?.id,
         createdCharacter
-          ? { name: createdCharacter.name, race: createdCharacter.race, class: createdCharacter.charClass, stats: createdCharacter.stats }
+          ? { name: createdCharacter.name, appearance:createdCharacter.appearance, race: createdCharacter.race, class: createdCharacter.charClass, stats: createdCharacter.stats }
           : undefined,
       );
       applySession(payload);
@@ -401,7 +416,7 @@ export function App() {
         code,
         createdCharacter?.id,
         createdCharacter
-          ? { name: createdCharacter.name, race: createdCharacter.race, class: createdCharacter.charClass, stats: createdCharacter.stats }
+          ? { name: createdCharacter.name, appearance:createdCharacter.appearance, race: createdCharacter.race, class: createdCharacter.charClass, stats: createdCharacter.stats }
           : undefined,
       );
       applySession(payload);
@@ -562,6 +577,7 @@ export function App() {
           character={character}
           combat={combat?.source && combat.source.scene !== scene ? null : combat ?? null}
           messages={messages}
+          liveText={liveText}
           diceHistory={diceHistory ?? []}
           sessionId={sessionId}
           locationId={scene ?? "twisted-tea-kettle"}
@@ -570,6 +586,7 @@ export function App() {
             .filter((sp) => sp.scene === (scene ?? "twisted-tea-kettle"))
             .map((sp) => ({
               userId: sp.userId,
+              look: sp.look,
               x: sp.x,
               y: sp.y,
               username: onlineUsers.find((u) => u.userId === sp.userId)?.username ?? "Player",

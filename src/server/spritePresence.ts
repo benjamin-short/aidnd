@@ -8,7 +8,7 @@ export type SpritePosition = {
 };
 
 const positions = new Map<string, Map<string, SpritePosition>>();
-const WINDOW_MS = 10_000;
+const WINDOW_MS = 5_000;
 
 export function setSpritePosition(
   sessionId: string,
@@ -34,7 +34,10 @@ export function getSpritePositions(sessionId: string, scene?: string): SpritePos
   const cutoff = Date.now() - WINDOW_MS;
   const out: SpritePosition[] = [];
   for (const entry of sessionMap.values()) {
-    if (entry.updatedAt < cutoff) continue;
+    if (entry.updatedAt < cutoff) {
+      sessionMap.delete(entry.userId);
+      continue;
+    }
     if (scene !== undefined && entry.scene !== scene) continue;
     out.push(entry);
   }
@@ -43,4 +46,7 @@ export function getSpritePositions(sessionId: string, scene?: string): SpritePos
 
 export function clearSpritePosition(sessionId: string, userId: string): void {
   positions.get(sessionId)?.delete(userId);
+}
+export function clearUserSprites(userId: string) {
+  for (const map of positions.values()) map.delete(userId);
 }

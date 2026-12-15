@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import type { SceneLayout, SceneHotspot } from "../clientApi";
+import type { SceneLayout, SceneHotspot, Character, CombatEffect } from "../clientApi";
 import {
   DM_RADIUS,
   arrivalPoint,
@@ -18,7 +18,9 @@ import {
 } from "../sceneEngine";
 import { drawScene, hitSprite, inRect, type RenderSprite } from "../sceneRender";
 
+type Look = Pick<Character,"name"|"race"|"appearance">;
 export type RemoteSprite = {
+  look?:Look;
   userId: string;
   x: number;
   y: number;
@@ -29,6 +31,9 @@ type Props = {
   layout: SceneLayout;
   myUserId: string;
   myUsername: string;
+  actorId?:string;
+  effects?:CombatEffect[];
+  myLook:Look;
   remoteSprites: RemoteSprite[];
   discoveredClues?: string[];
   /** Defeated monster spots ("sceneId:hotspotId") — drawn and interactable as cleared */
@@ -79,6 +84,7 @@ export function ScenePlayfield({
   layout,
   myUserId,
   myUsername,
+  actorId,effects,myLook,
   remoteSprites,
   discoveredClues,
   slainSpots,
@@ -112,7 +118,15 @@ export function ScenePlayfield({
   const clickTargetRef = useRef<Vec | null>(null);
   const pendingHotspotRef = useRef<SceneHotspot | null>(null);
   const solidsRef = useRef<Solid[]>([]);
-  const remoteRef = useRef<Map<string, { x: number; y: number; tx: number; ty: number; username: string }>>(new Map());
+  const remoteRef = useRef<
+    Map<string, { x: number; y: number; tx: number; ty: number; look?: Look; username: string }>
+  >(new Map());
+  const playing = useRef(new Map<string, { cue: CombatEffect; start: number }>());
+  useEffect(() => {
+    for (const cue of effects ?? []) {
+      if (!playing.current.has(cue.id)) playing.current.set(cue.id, { cue, start: performance.now() - cue.age });
+    }
+  }, [effects]);
   const drawErrorLoggedRef = useRef(false);
   /** Distance walked this combat turn (server `used` + local walking). */
   const walkedRef = useRef(0);
@@ -128,7 +142,7 @@ export function ScenePlayfield({
 
   // Latest props for the loop without re-subscribing rAF.
   const propsRef = useRef({
-    layout,
+    layout,actorId,myLook,
     remoteSprites,
     discoveredClues: new Set(discoveredClues ?? []),
     slainSpots: new Set(slainSpots ?? []),
@@ -152,7 +166,7 @@ export function ScenePlayfield({
     spawnFrom,
   });
   propsRef.current = {
-    layout,
+    layout,actorId,myLook,
     remoteSprites,
     discoveredClues: new Set(discoveredClues ?? []),
     slainSpots: new Set(slainSpots ?? []),
@@ -206,8 +220,9 @@ export function ScenePlayfield({
         existing.tx = s.x;
         existing.ty = s.y;
         existing.username = s.username;
+        existing.look=s.look;
       } else {
-        map.set(s.userId, { x: s.x, y: s.y, tx: s.x, ty: s.y, username: s.username });
+        map.set(s.userId, { x: s.x, y: s.y, tx: s.x, ty: s.y, look:s.look, username: s.username });
       }
     }
     for (const id of map.keys()) {
@@ -273,7 +288,8 @@ export function ScenePlayfield({
     const MOVE_KEYS = ["arrowup", "arrowdown", "arrowleft", "arrowright", "w", "a", "s", "d", "e", " "];
     const down = (e: KeyboardEvent) => {
       // While a dialog is open, the player's keys belong to the text input.
-      if (propsRef.current.inputLocked) return;
+      if (propsRef.current.inputLocked || e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
       const key = e.key.toLowerCase();
       if (!MOVE_KEYS.includes(key)) return;
       e.preventDefault();
@@ -446,14 +462,15 @@ export function ScenePlayfield({
         const sprites: RenderSprite[] = [
           {
             userId: myUserId,
+            look:p.myLook,
             x: posRef.current.x,
             y: posRef.current.y,
             username: myUsername,
             isMine: true,
             moving: myMovingRef.current,
           },
-          ...[...remoteRef.current.values()].map((s) => ({
-            userId: s.username,
+          ...[...remoteRef.current.entries()].map(([userId,s]) => ({
+            userId,look:s.look,
             x: s.x,
             y: s.y,
             username: s.username,
@@ -481,16 +498,33 @@ export function ScenePlayfield({
         }
 
 
+        const live: CombatEffect[] = [];
+        for (const [key, { cue, start }] of playing.current) {
+          const age = now - start;
+          if (age >= 650) playing.current.delete(key);
+          else live.push({ ...cue, age: Math.max(0, age) });
+        }
         try {
           drawScene(ctx, p.layout, {
             time: now,
+            actorId: p.actorId,
+            effects: live,
             view: { x: cam.x, y: cam.y, w: vp.width, h: vp.height },
             discoveredClues: p.discoveredClues,
             slainSpots: p.slainSpots,
             combatFight: p.combatFight ? { monsters: fightMonsters, hideHotspotId: p.combatFight.hideHotspotId } : null,
             nearHotspot: p.inputLocked ? null : nearestThing(),
             sprites,
-            dm: p.layout.dm && p.dmName ? { x: p.layout.dm.x, y: p.layout.dm.y, name: p.dmName, snark: p.dmSnark, near: !p.inputLocked && dmHotspot() != null } : null,
+            dm:
+              p.layout.dm && p.dmName
+                ? {
+                    x: p.layout.dm.x,
+                    y: p.layout.dm.y,
+                    name: p.dmName,
+                    snark: p.dmSnark,
+                    near: !p.inputLocked && dmHotspot() != null,
+                  }
+                : null,
           });
         } catch (err) {
           if (!drawErrorLoggedRef.current) {

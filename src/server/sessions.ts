@@ -1,3 +1,4 @@
+import {appearance,type Appearance} from "./appearance.js";
 import { setTimeout as pause } from "node:timers/promises";
 import { clearSpritePosition, getSpritePositions } from "./spritePresence.js";
 import { randomUUID, randomBytes } from "node:crypto";
@@ -91,7 +92,13 @@ export async function loadOrRemember(id: string): Promise<GameSession | undefine
 // A join or scene change may arrive during monster playback. The turn handler
 // saves the whole session at the next hero boundary, never midway through a slot.
 const playingSlots = new WeakSet<GameSession>();
-async function persist(session: GameSession): Promise<void> {
+const writes = new WeakMap<GameSession, Promise<void>>();
+function persist(session:GameSession) {
+  const write = (writes.get(session) ?? Promise.resolve()).then(()=>writeSession(session));
+  writes.set(session,write.catch(()=>{}));
+  return write;
+}
+async function writeSession(session: GameSession): Promise<void> {
   if (playingSlots.has(session)) return;
   session.updatedAt = Date.now();
   await saveSession(session);
@@ -325,9 +332,8 @@ export async function beginSession(sessionId: string): Promise<GameSession> {
     ? `${characterBlock(characterFor(session, session.ownerId), session.scene)}\n\n${locationBlock}\n\nBegin the adventure with this premise and lore:\n${loreBlock}\n\n${adventureLore}\n\n${mysteryBlock}`
     : `${characterBlock(characterFor(session, session.ownerId), session.scene)}\n\n${locationBlock}\n\nBegin the adventure by describing the starting scene. Use the world of ${getAdventure(session.adventure).world}.\n\n${adventureLore}\n\n${mysteryBlock}`;
 
-  const { reply, messages } = await generateResponse(session.llmMessages, openingPrompt);
-  session.llmMessages = messages;
-  session.uiMessages = [{ role: "assistant", content: reply }];
+  const reply = await askNarrator(session,openingPrompt);
+  session.uiMessages.push({ role:"assistant", content:reply });
   session.status = "playing";
   await persist(session);
   return session;
@@ -403,8 +409,7 @@ export async function discoverClue(
   if (loreBlock) augmented += `\n\nRelevant Info:\n${loreBlock}`;
   augmented += `\n\nNarrate the discovery vividly but concisely. Do not reveal secrets beyond what the player has discovered.`;
 
-  const { reply, messages } = await generateResponse(session.llmMessages, augmented);
-  session.llmMessages = messages;
+  const reply = await askNarrator(session, augmented);
   session.uiMessages.push({
     role: "assistant",
     content: reply,
@@ -445,8 +450,7 @@ async function narrateAction(
   if (mysteryBlock) augmented += `\n\n${mysteryBlock}`;
   augmented += `\n\nNarrate the outcome vividly but concisely. Do not invent dice outcomes beyond the tool results.`;
 
-  const { reply, messages } = await generateResponse(session.llmMessages, augmented);
-  session.llmMessages = messages;
+  const reply = await askNarrator(session, augmented);
 
   session.uiMessages.push({ role: "assistant", content: reply, chip });
   await persist(session);
@@ -455,30 +459,62 @@ async function narrateAction(
 
 const resolving = new WeakSet<GameSession>();
 
-async function narrateCombat(
-  session: GameSession,
-  chip: string,
-  narrative: string,
-  actorUserId: string | null,
-): Promise<GameSession> {
-  resolving.add(session);
-  try {
-    const charCtx = characterBlock(characterFor(session, actorUserId), sceneFor(session,actorUserId));
-    let content = narrative;
+// One history per party. Serializing model calls prevents simultaneous prompts
+// from replacing each other's context; the initiative engine never waits for it.
+const narratorQueues = new WeakMap<GameSession, Promise<void>>();
+const revisions = new WeakMap<GameSession, number>();
+const liveText = new WeakMap<GameSession, string>();
+export function narratorState(session: GameSession, seen?: string) {
+  const revision = `${session.uiMessages.length}:${revisions.get(session) ?? 0}`;
+  return {
+    revision,
+    liveText: liveText.get(session) ?? "",
+    messages: seen === revision ? undefined : session.uiMessages,
+  };
+}
+function askNarrator(session: GameSession, prompt: string, onChunk?: (text: string) => void) {
+  const job = (narratorQueues.get(session) ?? Promise.resolve()).then(async () => {
     try {
-      const lore = formatLoreContext(await retrieveLore("combat encounter goblin", 2));
-      const prompt = `${charCtx}\n${lore}\n${narrative}\n${chip}\nNarrate this exchange concisely. Do not invent rolls or damage.`;
-      const result = await generateResponse(session.llmMessages, prompt);
+      const result = onChunk
+        ? await streamReply(session.llmMessages, prompt, (text) => {
+            liveText.set(session, (liveText.get(session) ?? "") + text);
+            onChunk(text);
+          })
+        : await generateResponse(session.llmMessages, prompt);
       session.llmMessages = result.messages;
-      content = result.reply || narrative;
-    } catch {
-      // Narrator downtime must not lose a resolved turn or invite a duplicate action.
+      return result.reply;
+    } finally {
+      liveText.delete(session);
     }
-    if (session.combat) session.combat.lastExchange = chip || narrative;
-    session.uiMessages.push({ role: "assistant", content, chip });
-    await persist(session);
-  } finally {
-    resolving.delete(session);
+  });
+  narratorQueues.set(
+    session,
+    job.then(
+      () => {},
+      () => {},
+    ),
+  );
+  return job;
+}
+
+async function narrateCombat(session: GameSession, chip: string, narrative: string, actorUserId: string | null) {
+  const actor = characterFor(session, actorUserId);
+  const line = { role: "assistant" as const, content: `${actor.name} · ${narrative}`, chip };
+  session.uiMessages.push(line);
+  if (session.combat) session.combat.lastExchange = chip || narrative;
+  const prompt = `${characterBlock(actor, sceneFor(session, actorUserId))}\n${narrative}\n${chip}\nNarrate this exchange briefly for the whole party. Name the actors. Do not invent rolls or damage.`;
+  await persist(session);
+  if (config.omlx.apiKey) {
+    void askNarrator(session, prompt)
+      .then(async (reply) => {
+        if (!reply || sessions.get(session.id) !== session) return;
+        line.content = reply;
+        revisions.set(session, (revisions.get(session) ?? 0) + 1);
+        await persist(session);
+      })
+      .catch(() => {
+        /* The deterministic exchange stays in the journal if narration fails. */
+      });
   }
   return session;
 }
@@ -514,6 +550,17 @@ export async function performAction(
   }
 
   return narrateAction(session, result, opts.userText ?? result.label, actorUserId);
+}
+
+// Transient visual cues are shared through snapshots, never replayed from a save.
+type Cue = {actor:string; kind:"dagger"|"sword"|"second-wind"|"dash"|"dodge"|"disengage"; target?:Point|null; amount?:number};
+const effects = new WeakMap<CombatState,(Cue & {at:number; id:string})[]>();
+function animate(fight:CombatState,cue:Cue) {
+  effects.set(fight,[...(effects.get(fight)??[]).slice(-7),{...cue,at:Date.now(),id:randomUUID()}]);
+}
+function recentEffects(fight:CombatState) {
+  const now=Date.now();
+  return (effects.get(fight)??[]).map(({at,...cue})=>({...cue,age:now-at})).filter(cue=>cue.age<650);
 }
 
 type Point = { x: number; y: number };
@@ -663,6 +710,7 @@ function monsterSlotStrike(
     monster,
     !!heroes(combat).find((h) => owner(session, h) === actorUserId)?.dodging,
   );
+  animate(combat,{actor:monster.id,kind:"dagger",target:heroes(combat).find(h=>owner(session,h)===actorUserId)?.pos,amount:mResult.damage});
   actor.hp = mResult.characterHpAfter;
   setCharacter(session, actorUserId, actor);
   combat.lastAction = "monster";
@@ -840,6 +888,7 @@ export async function combatPlayerAction(
   if (action === "second-wind") {
     hero.windUsed = true;
     const healed = Math.min(actor.maxHp - actor.hp, 2 + Math.floor(Math.random() * 10));
+    animate(combat,{actor:actorUserId??"",kind:"second-wind",amount:healed});
     actor.hp += healed;
     setCharacter(session, actorUserId, actor);
     chips.push(`Second Wind · +${healed} HP`);
@@ -849,9 +898,11 @@ export async function combatPlayerAction(
   // --- The player's action for this turn ---
   if (action !== "end-turn") {
     combat.actionUsed = true;
+    if(action !== "attack") animate(combat,{actor:actorUserId??"",kind:action});
     if (action === "attack" && target) {
       combat.lastAction = "player";
       const result = playerAttack(actor, combat, target);
+      animate(combat,{actor:actorUserId??"",kind:actor.charClass === "Rogue"?"dagger":"sword",target:target.pos,amount:result.damage});
       chips.push(
         `Attack vs ${target.name}: ${result.hit ? "HIT" : "MISS"} · ${result.attackRoll} vs AC ${target.ac} · damage ${result.damage} (${result.dmgBreakdown})`,
       );
@@ -940,6 +991,14 @@ export async function rollDiceAction(
   return session;
 }
 
+export async function updateAppearance(session: GameSession, uid: string | null, input: Appearance) {
+  const sheet = uid ? session.characters[uid] : session.character;
+  if (!sheet) throw new Error("No character for this player.");
+  sheet.appearance = appearance(input);
+  setCharacter(session, uid, sheet);
+  await persist(session);
+}
+
 export async function setScene(sessionId: string, actorUserId: string | null, sceneId: string): Promise<GameSession> {
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found.");
@@ -994,8 +1053,7 @@ export async function sendPlayerMessageStream(
   if (mysteryBlock) augmented += `\n\n${mysteryBlock}`;
   if (locationBlock) augmented += `\n\n${locationBlock}`;
 
-  const { reply, messages } = await streamReply(session.llmMessages, augmented, onChunk);
-  session.llmMessages = messages;
+  const reply = await askNarrator(session, augmented, onChunk);
   session.uiMessages.push({ role: "assistant", content: reply });
   await persist(session);
   return session;
@@ -1041,8 +1099,7 @@ export async function sendPlayerMessage(
   if (mysteryBlock) augmented += `\n\n${mysteryBlock}`;
   if (locationBlock) augmented += `\n\n${locationBlock}`;
 
-  const { reply, messages } = await generateResponse(session.llmMessages, augmented);
-  session.llmMessages = messages;
+  const reply = await askNarrator(session, augmented);
   session.uiMessages.push({ role: "assistant", content: reply });
   await persist(session);
   return session;
@@ -1078,6 +1135,7 @@ export function publicSession(session: GameSession) {
       ? {
           active: session.combat.active,
           resolving: resolving.has(session),
+          effects: recentEffects(session.combat),
           lastExchange: session.combat.lastExchange,
           offlineTurn: offlineTurn(session),
           // everyone in the fight, in spawn order; initiative order is separate
@@ -1086,6 +1144,8 @@ export function publicSession(session: GameSession) {
               ? {
                   ...c,
                   userId: owner(session, c),
+                  race: characterFor(session, owner(session, c)).race,
+                  appearance: characterFor(session, owner(session, c)).appearance,
                   hp: characterFor(session, owner(session, c)).hp,
                   maxHp: characterFor(session, owner(session, c)).maxHp,
                 }

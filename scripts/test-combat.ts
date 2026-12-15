@@ -150,6 +150,60 @@ try {
   assert.equal(repaired.characters.b!.hp, 6);
   await joinLobby("test", "c");
   assert.equal(session.characters.c!.ownerId, "c");
+  const { updateAppearance, narratorState, sendPlayerMessage, publicSession } = await import(
+    "../src/server/sessions.js"
+  );
+  const { appearance } = await import("../src/server/appearance.js");
+  const outfit = appearance({ hair: "Braids", headwear: "Circlet", tunic: "#392070" });
+  await updateAppearance(session, "b", outfit);
+  assert.deepEqual((await loadSession("test"))!.characters.b!.appearance, outfit);
+  assert.equal(a.appearance, undefined);
+
+  // Hold the narrator's first completion open while the player takes an action.
+  const { config } = await import("../src/server/config.js");
+  Object.assign(config.omlx, { apiKey: "test" });
+  const { getClient } = await import("../src/server/dm.js");
+  let release!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const histories: string[][] = [];
+  Object.assign(getClient().chat.completions, {
+    create: async ({ messages }: { messages: { content: string }[] }) => {
+      histories.push(messages.map((m) => m.content));
+      await waiting;
+      return { choices: [{ message: { content: `Party reply ${histories.length}` } }] };
+    },
+  });
+  const opening = session.uiMessages.length;
+  await startCombat("test", "a");
+  await turn("a", "second-wind");
+  assert.equal(histories.length, 1);
+  const snapshot = publicSession(session);
+  assert.equal(snapshot.combat?.resolving, false);
+  assert.equal(snapshot.combat?.effects.at(-1)?.kind, "second-wind");
+  const { revision } = narratorState(session);
+  assert.equal(narratorState(session, revision).messages, undefined);
+  release();
+  await sendPlayerMessage("test", "b", "How is the party doing?");
+  assert.ok(histories[1]!.includes("Party reply 1"));
+  assert.ok(histories[2]!.includes("Party reply 2"));
+  assert.equal(narratorState(session, revision).messages?.[opening]?.content, "Party reply 1");
+  assert.equal(session.uiMessages.at(-1)?.content, "Party reply 3");
+  const { getSpritePositions, clearUserSprites } = await import("../src/server/spritePresence.js");
+  setSpritePosition("test", "a", 500, 500, "docks");
+  setSpritePosition("test", "b", 500, 500, "docks");
+  clearUserSprites("b");
+  assert.deepEqual(
+    getSpritePositions("test").map((s) => s.userId),
+    ["a"],
+  );
+  const stale = setSpritePosition("test", "b", 500, 500, "docks");
+  stale.updatedAt -= 5100;
+  assert.deepEqual(
+    getSpritePositions("test").map((s) => s.userId),
+    ["a"],
+  );
   // Higher-initiative arrivals wait for the next wrap instead of stealing a turn.
   const { addHero, createCombat, playerAttack } = await import("../src/server/combat.js");
   const isolated = createCombat({

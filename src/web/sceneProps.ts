@@ -11,6 +11,7 @@ export function sortY(p: SceneProp): number {
 }
 
 export function drawProp(ctx: CanvasRenderingContext2D, p: SceneProp, time: number): void {
+  if (p.kind === "rect" && p.id.startsWith("pier-")) return pier(ctx,p,time);
   switch (p.kind) {
     case "rug":
       return; // baked into terrain
@@ -19,6 +20,7 @@ export function drawProp(ctx: CanvasRenderingContext2D, p: SceneProp, time: numb
     case "bar":
       return bar(ctx, p);
     case "fireplace":
+      motes(ctx,p.x,p.y-12,time,"#ffa04a",10);
       return fireplace(ctx, p, time);
     case "shelf":
       return shelf(ctx, p);
@@ -27,18 +29,79 @@ export function drawProp(ctx: CanvasRenderingContext2D, p: SceneProp, time: numb
     case "barrel":
       return barrel(ctx, p);
     case "stall":
+      bunting(ctx,p,time);
       return stall(ctx, p);
     case "tree":
       return tree(ctx, p);
     case "fountain":
       return fountain(ctx, p, time);
     case "lamp":
+      motes(ctx,p.x,p.y-20,time,"#ffe284",5);
       return lamp(ctx, p, time);
     case "circle":
     case "ellipse":
       return outlinedDisc(ctx, p.x, p.y, p.r ?? 20, p.color ?? "#3a4438", "#12161a");
     default:
       return planksBox(ctx, p);
+  }
+}
+
+function motes(ctx: CanvasRenderingContext2D, x: number, y: number, time: number, color: string, count: number) {
+  for (let i = 0; i < count; i++) {
+    const phase = (time / 2400 + hash(i, x)) % 1;
+    const dx = (hash(x, i, 7) - 0.5) * 40 + Math.sin(time / 550 + i) * 6;
+    if (phase < 0.86) rect(ctx, x + dx, y - phase * 48, 2, phase < 0.3 ? 4 : 2, color);
+  }
+}
+
+function bunting(ctx: CanvasRenderingContext2D, p: SceneProp, time: number) {
+  const w = p.w ?? 190,
+    x = p.x - w / 2,
+    y = p.y - (p.h ?? 110) / 2 - 30;
+  const colors = ["#df754c", "#eec265", "#66b5a5", "#c17bb1"];
+  for (let i = 0; i <= w; i += 2) {
+    const drop = Math.sin((i / w) * Math.PI) * 12;
+    rect(ctx, x + i, y + drop, 2, 2, "#997654");
+    if (i % 22 !== 10) continue;
+    const color = colors[Math.floor(i / 22) % 4]!;
+    for (let j = 0; j < 6; j++)
+      rect(
+        ctx,
+        x + i - 6 + j + Math.sin(time / 410 + i) * j * 0.65,
+        y + drop + j * 2 + 2,
+        12 - j * 2,
+        2,
+        j === 0 ? shade(color, 0.3) : color,
+      );
+  }
+  for (const end of [x, x + w]) rect(ctx, end, y - 4, 4, 38, "#604328");
+}
+
+function pier(ctx: CanvasRenderingContext2D, p: SceneProp, time: number) {
+  const w = p.w ?? 260,
+    h = p.h ?? 60,
+    x = p.x - w / 2,
+    y = p.y - h / 2;
+  rect(ctx, x, y, w, h, "#173946");
+  for (let i = 0; i < 40; i++) {
+    const phase = time / 760 + i * 2;
+    const px = x + 12 + hash(i, p.x) * (w - 40) + Math.sin(phase) * 6;
+    const py = y + hash(i, p.y) * h + Math.sin(phase * 0.7) * 2;
+    rect(ctx, px, py, 6 + hash(i, 3) * 12, 2, Math.sin(phase) > 0.65 ? "#78b7b5" : "#295968");
+  }
+  for (let i = 0; i < w - 10; i += 14) {
+    const top = y + 10 + Math.floor(hash(i, 7) * 3) * 2;
+    rect(ctx, x + i, top, 14, h - 22, "#271d20");
+    rect(ctx, x + i, top, 12, h - 26, shade("#836046", hash(i, p.x) * 0.27 - 0.12));
+    rect(ctx, x + i, top, 12, 2, "#c49564");
+    rect(ctx, x + i + 4, top + 6, 2, 14, "#6d4b37");
+    rect(ctx, x + i + 8, top + h - 32, 2, 2, "#312731");
+  }
+  for (const dx of [10, w / 2, w - 12]) {
+    rect(ctx, x + dx - 6, y - 4, 12, 26, "#392829");
+    rect(ctx, x + dx - 4, y - 4, 4, 26, "#805535");
+    outlinedDisc(ctx, x + dx, y - 4, 7, "#b58b57", "#302027");
+    for (let i = 0; i < 3; i++) rect(ctx, x + dx - 8, y + 6 + i * 4, 16, 2, "#cbac72");
   }
 }
 
