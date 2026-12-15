@@ -37,6 +37,10 @@ type Props = {
   movement?: { used: number; max: number } | null;
   /** Throttled report of distance walked this combat turn. */
   onCombatMovement?: (used: number) => void;
+  /** The monster being fought — drawn at its live position instead of its spot. */
+  combatMonster?: { hotspotId: string; x: number; y: number } | null;
+  /** Throttled report of where the player stands (drives reach checks in the UI). */
+  onCombatPosition?: (pos: { x: number; y: number }) => void;
   /** Throttled position sync (world coords + the location we're standing in) */
   onPositionChange?: (x: number, y: number, locationId: string) => void;
   onInteractSprite?: (sprite: RemoteSprite) => void;
@@ -73,6 +77,8 @@ export function ScenePlayfield({
   slainSpots,
   movement,
   onCombatMovement,
+  combatMonster,
+  onCombatPosition,
   onPositionChange,
   onInteractSprite,
   onInteractNpc,
@@ -101,6 +107,7 @@ export function ScenePlayfield({
   /** Distance walked this combat turn (server `used` + local walking). */
   const walkedRef = useRef(0);
   const lastWalkReportRef = useRef(0);
+  const lastPosReportRef = useRef(0);
   const lastSyncRef = useRef(0);
   const lastSentRef = useRef({ x: 0, y: 0, at: 0 });
   const lastExitRef = useRef<{ id: string; at: number } | null>(null);
@@ -115,6 +122,8 @@ export function ScenePlayfield({
     slainSpots: new Set(slainSpots ?? []),
     movement: movement ?? null,
     onCombatMovement,
+    combatMonster: combatMonster ?? null,
+    onCombatPosition,
     onPositionChange,
     onInteractSprite,
     onInteractNpc,
@@ -136,6 +145,8 @@ export function ScenePlayfield({
     slainSpots: new Set(slainSpots ?? []),
     movement: movement ?? null,
     onCombatMovement,
+    combatMonster: combatMonster ?? null,
+    onCombatPosition,
     onPositionChange,
     onInteractSprite,
     onInteractNpc,
@@ -420,12 +431,19 @@ export function ScenePlayfield({
           })),
         ];
 
+        // report where the player stands while a fight is on (reach checks)
+        if (p.onCombatPosition && (p.combatMonster || budget) && now - lastPosReportRef.current > 250) {
+          lastPosReportRef.current = now;
+          p.onCombatPosition({ x: Math.round(posRef.current.x), y: Math.round(posRef.current.y) });
+        }
+
         try {
           drawScene(ctx, p.layout, {
             time: now,
             view: { x: cam.x, y: cam.y, w: vp.width, h: vp.height },
             discoveredClues: p.discoveredClues,
             slainSpots: p.slainSpots,
+            combatMonster: p.combatMonster,
             nearHotspot: p.inputLocked ? null : nearestThing(),
             sprites,
             dm: p.layout.dm && p.dmName ? { x: p.layout.dm.x, y: p.layout.dm.y, name: p.dmName, snark: p.dmSnark, near: !p.inputLocked && dmHotspot() != null } : null,

@@ -92,9 +92,14 @@ engine in `src/server/combat.ts`):
   player ends a turn. The round advances when the initiative cursor wraps.
 - **One action per turn** — ATTACK, DASH (movement doubled), DISENGAGE (no
   opportunity attacks), DODGE (attacks against you at disadvantage), then
-  END TURN (`POST /combat/turn` with `{ action, movementUsed }`).
-- **Reactions** — breaking away from a live monster provokes its opportunity
-  attack unless you Disengaged.
+  END TURN (`POST /combat/turn` with `{ action, movementUsed, playerPos }`).
+- **Reach** — melee only connects within 6 ft (60 px); the server rejects
+  attacks from further away and the combat bar shows OUT OF REACH.
+- **Monsters move** — on its slot the monster closes distance (up to its
+  Speed) and strikes if it arrives within reach; its live position is in
+  `combat.monsterPos` and the sprite is drawn there.
+- **Reactions** — breaking away from *within the monster's reach* provokes
+  its opportunity attack unless you Disengaged.
 - **Movement** — Speed 30 ft at 10 px/ft: during a fight the playfield
   enforces a 300 px per-turn budget (walking stops when it's spent; Dash
   doubles it). The walked distance is reported with each action.

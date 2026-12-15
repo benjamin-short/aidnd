@@ -923,19 +923,16 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
 .playfield-chip { position: absolute; top: 0.75rem; left: 0.75rem; padding: 0.4rem 0.7rem; border-radius: 0; background: #120d0a; border: 2px solid #8a6a3a; box-shadow: 0 0 0 2px #120d0a; color: #f0e4c8; font-family: "Press Start 2P", "Courier New", monospace; font-size: 0.55rem; line-height: 1; pointer-events: none; }
 .playfield-error { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; padding: 2rem; }
 
-/* BG3-style combat strip under the playfield */
-.combat-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; width: 100%; max-width: 960px; padding: 0.55rem 0.75rem; background: #120d0a; border: 2px solid #8a6a3a; box-shadow: 0 0 0 2px #120d0a; font-family: "Press Start 2P", "Courier New", monospace; }
-.combat-bar-banner { display: flex; flex-direction: column; gap: 0.3rem; }
-.combat-turn { color: #f4d878; font-size: 0.6rem; line-height: 1; }
-.combat-meta { color: #b09a7a; font-size: 0.5rem; line-height: 1; }
-.combat-flags { display: flex; gap: 0.6rem; font-size: 0.45rem; line-height: 1; color: #bfe0c4; }
-.combat-flags b.spent { color: #e89090; }
-.combat-bar-move { display: flex; align-items: center; gap: 0.45rem; }
-.combat-move-label { color: #b09a7a; font-size: 0.5rem; line-height: 1; }
-.combat-move-num { color: #f0e4c8; font-size: 0.55rem; line-height: 1; }
-.combat-move-num.spent { color: #e89090; }
-.combat-bar-actions { display: flex; gap: 0.4rem; flex-wrap: wrap; }
-.combat-bar .px-btn { font-size: 0.5rem; padding: 0.55rem 0.6rem; }
+/* BG3-style combat strip under the playfield — one compact line */
+.combat-bar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; width: 100%; max-width: 960px; padding: 0.3rem 0.55rem; background: #120d0a; border: 2px solid #8a6a3a; box-shadow: 0 0 0 2px #120d0a; font-family: "Press Start 2P", "Courier New", monospace; }
+.combat-turn { color: #f4d878; font-size: 0.5rem; line-height: 1; white-space: nowrap; }
+.combat-meta { color: #b09a7a; font-size: 0.42rem; line-height: 1.4; }
+.combat-meta b.spent { color: #e89090; font-weight: 400; }
+.combat-move { color: #f0e4c8; font-size: 0.45rem; line-height: 1; white-space: nowrap; }
+.combat-move.spent { color: #e89090; }
+.combat-outlaw { color: #e89090; font-size: 0.42rem; line-height: 1; }
+.combat-bar-actions { display: flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; margin-left: auto; }
+.combat-bar .px-btn { font-size: 0.42rem; padding: 0.38rem 0.45rem; }
 
 /* NPC/narrator dialogue — pixel-art speech bubble, bottom-right corner */
 .npc-dialog-overlay { position: fixed; inset: 0; background: rgba(8, 10, 12, 0.25); display: flex; align-items: flex-end; justify-content: flex-end; z-index: 50; padding: 1.25rem; }

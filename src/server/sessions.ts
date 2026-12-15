@@ -29,6 +29,8 @@ import {
   monsterHpBar,
   playerAttack,
   MOVEMENT_PER_TURN,
+  PX_PER_FT,
+  REACH_PX,
   type MonsterStats,
   type PlayerCombatAction,
 } from "./combat.js";
@@ -487,6 +489,7 @@ export async function startCombat(
   actorUserId: string | null,
   monsterName = "goblin",
   source?: { scene: string; hotspotId: string } | null,
+  monsterPos?: { x: number; y: number } | null,
 ): Promise<GameSession> {
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found. Start a new adventure.");
@@ -498,7 +501,7 @@ export async function startCombat(
   const actor0 = characterFor(session, actorUserId);
   // Initiative: d20 + DEX mod (see data/rules/combat.md)
   const playerInit = { roll: 1 + Math.floor(Math.random() * 20), mod: abilityMod(actor0.stats.dex) };
-  session.combat = createCombat(stats.name, stats, playerInit, source);
+  session.combat = createCombat(stats.name, stats, playerInit, source, monsterPos);
   const combat = session.combat;
   const init = combat.initiative!;
   const chips: string[] = [];
@@ -542,14 +545,17 @@ export async function startCombat(
  * forward resolving any monster slots automatically, then refreshes the
  * player's turn resources.
  *
- * `movementUsed` is the distance the player walked this turn, reported by
- * the client (the playfield enforces the budget locally).
+ * `movementUsed` is the distance the player walked this turn and `playerPos`
+ * is where they stand — both reported by the client (the playfield enforces
+ * the movement budget locally). Reach is measured against the monster's
+ * position in the scene, which the monster updates as it closes distance.
  */
 export async function combatPlayerAction(
   sessionId: string,
   actorUserId: string | null,
   action: PlayerCombatAction = "attack",
   movementUsed?: number,
+  playerPos?: { x: number; y: number } | null,
 ): Promise<GameSession> {
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found. Start a new adventure.");
@@ -586,10 +592,25 @@ export async function combatPlayerAction(
 
   const finish = (narrative: string) => narrateCombat(session, chips.join("\n"), narrative, actorUserId);
 
+  /** Distance between the player and the monster, when both positions are known. */
+  const gap = (): number | null =>
+    combat.monsterPos && playerPos
+      ? Math.hypot(playerPos.x - combat.monsterPos.x, playerPos.y - combat.monsterPos.y)
+      : null;
+
   // --- The player's action for this turn ---
   if (action !== "end-turn") {
     if (combat.actionUsed) {
       throw new Error("You have already used your action this turn — end your turn to keep fighting.");
+    }
+    if (action === "attack") {
+      // Melee only connects within weapon reach — check before spending the action
+      const d = gap();
+      if (d != null && d > REACH_PX) {
+        throw new Error(
+          `Out of reach — you're ${Math.round(d / PX_PER_FT)} ft from the ${combat.monster.name}. Move closer or end your turn.`,
+        );
+      }
     }
     combat.actionUsed = true;
     if (action === "attack") {
@@ -629,15 +650,18 @@ export async function combatPlayerAction(
 
   // --- End turn: reactions first, then the initiative order takes over ---
   if (combat.monster.hp > 0) {
-    if (!combat.disengaged) {
-      // Breaking away from a live monster provokes its opportunity attack
-      if (monsterStrike("swings as you turn to leave (opportunity attack)", `You try to break away — the ${combat.monster.name} snaps at your back.`)) {
-        combat.active = false;
-        await finish(`${lines.join(" ")} You are down.`);
-        return session;
-      }
-    } else {
+    const d = gap();
+    if (combat.disengaged) {
       lines.push("You break away unhindered.");
+    } else if (d != null && d > REACH_PX) {
+      // Out of its reach — nothing to provoke
+      lines.push(`You break away — the ${combat.monster.name} can't follow.`);
+    } else if (
+      monsterStrike("swings as you turn to leave (opportunity attack)", `You try to break away — the ${combat.monster.name} snaps at your back.`)
+    ) {
+      combat.active = false;
+      await finish(`${lines.join(" ")} You are down.`);
+      return session;
     }
   }
 
@@ -651,10 +675,32 @@ export async function combatPlayerAction(
     };
     step();
     while (init.order[init.cursor] === "monster") {
-      if (combat.monster.hp > 0 && monsterStrike("attacks", `The ${combat.monster.name} seizes its opening.`)) {
-        combat.active = false;
-        await finish(`${lines.join(" ")} You are down.`);
-        return session;
+      if (combat.monster.hp > 0) {
+        // The monster closes distance up to its speed, then strikes if it
+        // arrives within reach. Practice fights (no positions) just swing.
+        if (combat.monsterPos && playerPos) {
+          const dx = playerPos.x - combat.monsterPos.x;
+          const dy = playerPos.y - combat.monsterPos.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > REACH_PX) {
+            const stride = Math.min(MOVEMENT_PER_TURN, dist - REACH_PX);
+            combat.monsterPos = {
+              x: combat.monsterPos.x + (dx / dist) * stride,
+              y: combat.monsterPos.y + (dy / dist) * stride,
+            };
+            lines.push(`The ${combat.monster.name} closes the distance.`);
+          }
+          const after = Math.hypot(playerPos.x - combat.monsterPos.x, playerPos.y - combat.monsterPos.y);
+          if (after <= REACH_PX && monsterStrike("attacks", `The ${combat.monster.name} seizes its opening.`)) {
+            combat.active = false;
+            await finish(`${lines.join(" ")} You are down.`);
+            return session;
+          }
+        } else if (monsterStrike("attacks", `The ${combat.monster.name} seizes its opening.`)) {
+          combat.active = false;
+          await finish(`${lines.join(" ")} You are down.`);
+          return session;
+        }
       }
       step();
     }
@@ -868,6 +914,9 @@ export function publicSession(session: GameSession) {
           disengaged: session.combat.disengaged === true,
           actionUsed: session.combat.actionUsed === true,
           movement: session.combat.movement ?? { used: 0, max: 300 },
+          // where the monster stands (world encounters) + which spot it came from
+          monsterPos: session.combat.monsterPos ?? null,
+          source: session.combat.source ?? null,
         }
       : null,
   };

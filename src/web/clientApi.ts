@@ -80,6 +80,9 @@ export type MonsterState = {
 /** One action per turn, BG3-style; "end-turn" lets the monster act. */
 export type PlayerCombatAction = "attack" | "dash" | "disengage" | "dodge" | "end-turn";
 
+/** Melee reach in world px — mirrors REACH_PX in src/server/combat.ts. */
+export const COMBAT_REACH_PX = 60;
+
 export type InitiativeRoll = {
   who: "player" | "monster";
   roll: number;
@@ -110,6 +113,10 @@ export type CombatState = {
   actionUsed?: boolean;
   /** Movement budget for this turn, world px */
   movement?: { used: number; max: number };
+  /** Where the monster stands (world px); it moves toward you on its turn */
+  monsterPos?: { x: number; y: number } | null;
+  /** World encounter this fight came from (scene + hotspot id) */
+  source?: { scene: string; hotspotId: string } | null;
 } | null;
 
 export type User = {
@@ -388,11 +395,23 @@ export function startCombat(sessionId: string, opts: { monster?: string; hotspot
   });
 }
 
-/** `movementUsed` reports how far the player walked this turn (px). */
-export function combatTurn(sessionId: string, action: PlayerCombatAction = "attack", movementUsed?: number) {
+/**
+ * `movementUsed` reports how far the player walked this turn (px);
+ * `playerPos` is where they stand — the server gates melee on reach.
+ */
+export function combatTurn(
+  sessionId: string,
+  action: PlayerCombatAction = "attack",
+  movementUsed?: number,
+  playerPos?: { x: number; y: number } | null,
+) {
   return request<SessionPayload>(`/api/session/${sessionId}/combat/turn`, {
     method: "POST",
-    body: JSON.stringify({ action, ...(movementUsed != null ? { movementUsed } : {}) }),
+    body: JSON.stringify({
+      action,
+      ...(movementUsed != null ? { movementUsed } : {}),
+      ...(playerPos ? { playerPos } : {}),
+    }),
   });
 }
 

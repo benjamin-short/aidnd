@@ -718,6 +718,7 @@ app.post("/api/session/:id/combat/start", async (c) => {
     const existingSession = await loadOrRemember(c.req.param("id"));
     let monster = typeof body?.monster === "string" ? body.monster : "goblin";
     let source: { scene: string; hotspotId: string } | null = null;
+    let monsterPos: { x: number; y: number } | null = null;
     const hotspotId = typeof body?.hotspotId === "string" ? body.hotspotId : "";
     if (hotspotId && existingSession?.scene) {
       // World encounter: the monster (and its spot) come from the scene layout
@@ -727,8 +728,9 @@ app.post("/api/session/:id/combat/start", async (c) => {
       if (!hotspot.refId) return c.json({ error: `Monster hotspot "${hotspotId}" has no monster reference` }, 400);
       monster = hotspot.refId;
       source = { scene: existingSession.scene, hotspotId };
+      monsterPos = { x: hotspot.x, y: hotspot.y };
     }
-    const session = await startCombat(c.req.param("id"), user?.id ?? null, monster, source);
+    const session = await startCombat(c.req.param("id"), user?.id ?? null, monster, source, monsterPos);
     return c.json({ ...publicSession(session), model: config.omlx.model });
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
@@ -747,8 +749,11 @@ app.post("/api/session/:id/combat/turn", async (c) => {
     return c.json({ error: `Unknown combat action "${action}"` }, 400);
   }
   const movementUsed = typeof body?.movementUsed === "number" ? body.movementUsed : undefined;
+  const pp = body?.playerPos;
+  const playerPos =
+    pp && typeof pp.x === "number" && typeof pp.y === "number" ? { x: pp.x, y: pp.y } : undefined;
   try {
-    const session = await combatPlayerAction(c.req.param("id"), user?.id ?? null, action as PlayerCombatAction, movementUsed);
+    const session = await combatPlayerAction(c.req.param("id"), user?.id ?? null, action as PlayerCombatAction, movementUsed, playerPos);
     return c.json({ ...publicSession(session), model: config.omlx.model });
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);

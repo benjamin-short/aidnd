@@ -27,7 +27,8 @@ Each round, combatants act in initiative order. On your turn you may:
 ## Actions
 
 - **Attack** — one weapon attack: d20 + attack bonus vs AC, damage dice +
-  STR mod.
+  STR mod. **Melee only connects within reach** (6 ft ≈ 60 world px); the
+  server rejects attacks from further away.
 - **Dash** — your movement for this turn is doubled.
 - **Disengage** — your movement does not provoke opportunity attacks this
   turn.
@@ -39,8 +40,14 @@ Each round, combatants act in initiative order. On your turn you may:
 - When a creature **leaves a hostile's reach** without Disengaging, that
   creature may make one attack as a reaction (an *opportunity attack*).
 - In aidnd the player moves through the walkable playfield: ending a combat
-  turn next to a live monster without Disengaging provokes its opportunity
-  attack.
+  turn within the monster's reach without Disengaging provokes its
+  opportunity attack. Breaking away from out of its reach is safe.
+
+## Monsters move
+
+- On its initiative slot a monster **closes distance** (up to its Speed,
+  300 px) and strikes if it ends the move within reach. Its position lives
+  in the combat state for the duration of the fight.
 
 ## Movement
 

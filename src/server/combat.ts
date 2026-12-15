@@ -38,6 +38,14 @@ export const COMBAT_SPEED_FT = 30;
 export const PX_PER_FT = 10;
 export const MOVEMENT_PER_TURN = COMBAT_SPEED_FT * PX_PER_FT;
 
+/**
+ * Melee reach: 6 ft at playfield scale. An attack (or an opportunity
+ * attack) only connects when the attacker is within this many world px of
+ * the target. The web client mirrors this as COMBAT_REACH_PX.
+ */
+export const MELEE_REACH_FT = 6;
+export const REACH_PX = MELEE_REACH_FT * PX_PER_FT;
+
 export type CombatState = {
   active: boolean;
   monster: MonsterStats;
@@ -67,6 +75,12 @@ export type CombatState = {
   /** Movement budget for this turn, in world px */
   movement: { used: number; max: number };
   /**
+   * Where the monster stands in the scene (world px). World encounters seed
+   * it from the hotspot; the monster moves toward the player on its turn.
+   * Null for practice fights — the monster is a set piece there.
+   */
+  monsterPos?: { x: number; y: number } | null;
+  /**
    * World encounter this fight came from — the scene + hotspot the monster
    * was placed at. Null for practice fights started from the menu. On victory
    * the spot is marked slain so the monster stays down for the session.
@@ -83,6 +97,7 @@ export function createCombat(
   stats: Partial<MonsterStats> = {},
   playerInitiative?: { roll: number; mod: number },
   source?: { scene: string; hotspotId: string } | null,
+  monsterPos?: { x: number; y: number } | null,
 ): CombatState {
   const hp = stats.hp ?? 7;
   const p = playerInitiative ?? { roll: d20(), mod: 0 };
@@ -111,6 +126,7 @@ export function createCombat(
     disengaged: false,
     actionUsed: false,
     movement: { used: 0, max: MOVEMENT_PER_TURN },
+    monsterPos: monsterPos ? { x: monsterPos.x, y: monsterPos.y } : null,
     monster: {
       name: name || stats.name || "Goblin",
       hp,

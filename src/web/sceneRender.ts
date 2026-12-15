@@ -35,6 +35,8 @@ export type DrawState = {
   discoveredClues: Set<string>;
   /** Defeated monster spots ("sceneId:hotspotId") — those monsters are not drawn */
   slainSpots?: Set<string>;
+  /** The monster being fought, drawn at its live combat position instead of the spot */
+  combatMonster?: { hotspotId: string; x: number; y: number } | null;
   nearHotspot: SceneHotspot | null;
   sprites: RenderSprite[];
   /** Winx + whether the player is close enough to hear her speech bubble */
@@ -77,10 +79,11 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
         draw: () => drawCharacter(ctx, h.x, h.y, h.label, npcStyle(h.refId ?? h.label), false, time, "#d8c8e8"),
       });
     } else if (h.kind === "monster") {
-      // hostile sprites get a red name label
+      // hostile sprites get a red name label; a live fight moves it off its spot
+      const pos = state.combatMonster?.hotspotId === h.id ? state.combatMonster : h;
       items.push({
-        y: h.y + 10,
-        draw: () => drawCharacter(ctx, h.x, h.y, h.label, monsterStyle(h.refId ?? h.label), false, time, "#e89090"),
+        y: pos.y + 10,
+        draw: () => drawCharacter(ctx, pos.x, pos.y, h.label, monsterStyle(h.refId ?? h.label), false, time, "#e89090"),
       });
     }
   }

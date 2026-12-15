@@ -5,6 +5,7 @@ import {
   type Character,
   type CombatState,
   type DiceResult,
+  COMBAT_REACH_PX,
   type PlayerCombatAction,
   type PublicWorldNpc,
   type SceneHotspot,
@@ -33,8 +34,12 @@ export type SceneActionHandlers = {
   combatStart: () => Promise<Narration | void>;
   /** Start a fight with a world monster hotspot (starts the encounter). */
   combatStartMonster: (hotspotId: string) => Promise<Narration | void>;
-  /** One action per turn; "end-turn" lets the monster act. `movementUsed` reports walked px. */
-  combatTurn: (action: PlayerCombatAction, movementUsed?: number) => Promise<Narration | void>;
+  /** One action per turn; "end-turn" lets the monster act. Reports walked px + position (reach). */
+  combatTurn: (
+    action: PlayerCombatAction,
+    movementUsed?: number,
+    playerPos?: { x: number; y: number } | null,
+  ) => Promise<Narration | void>;
   combatEnd: () => Promise<Narration | void>;
 };
 
@@ -178,11 +183,22 @@ export function SpriteScene({
   const [readyBusy, setReadyBusy] = useState(false);
   /** px walked this combat turn (playfield-reported; drives the combat bar) */
   const [combatWalked, setCombatWalked] = useState(0);
+  /** Where the player stands during a fight (playfield-reported; reach checks) */
+  const [playerPos, setPlayerPos] = useState<{ x: number; y: number } | null>(null);
 
   // Walking resets when a fight starts or ends
   useEffect(() => {
-    if (!combat?.active) setCombatWalked(0);
+    if (!combat?.active) {
+      setCombatWalked(0);
+      setPlayerPos(null);
+    }
   }, [combat?.active]);
+
+  // Can the player's melee reach the monster right now? (null = practice fight)
+  const inReach =
+    combat?.active && combat.monsterPos && playerPos
+      ? Math.hypot(playerPos.x - combat.monsterPos.x, playerPos.y - combat.monsterPos.y) <= COMBAT_REACH_PX
+      : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -348,7 +364,7 @@ export function SpriteScene({
     combatTurn: (action) =>
       runAction(
         action === "end-turn" ? "END TURN" : action.toUpperCase(),
-        () => actions.combatTurn(action, combatWalked),
+        () => actions.combatTurn(action, combatWalked, playerPos),
       ),
     combatEnd: () => runAction("END COMBAT", actions.combatEnd),
   };
@@ -380,6 +396,12 @@ export function SpriteScene({
           slainSpots={slainSpots}
           movement={combat?.active ? combat.movement ?? null : null}
           onCombatMovement={setCombatWalked}
+          combatMonster={
+            combat?.active && combat.source && combat.monsterPos
+              ? { hotspotId: combat.source.hotspotId, x: combat.monsterPos.x, y: combat.monsterPos.y }
+              : null
+          }
+          onCombatPosition={setPlayerPos}
           onPositionChange={onPositionChange}
           onInteractSprite={(sprite) =>
             handleWave({ userId: sprite.userId, x: sprite.x, y: sprite.y, username: sprite.username })
@@ -402,6 +424,7 @@ export function SpriteScene({
           combat={combat}
           busy={busy}
           walked={combatWalked}
+          inReach={inReach}
           onAction={(action) => menuActions.combatTurn(action)}
         />
       )}
