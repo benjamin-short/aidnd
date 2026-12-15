@@ -31,6 +31,9 @@ import {
   setScene,
   updateAppearance,
   explore,
+  activeNpcTalks,
+  endNpcTalk,
+  recordNpcTalk,
   sceneFor,
   restCharacter,
   endCombat,
@@ -388,6 +391,15 @@ app.post("/api/session/:id/explore", async (c) => {
   }
 });
 
+app.post("/api/session/:id/talk-end", async (c) => {
+  const user = await optionalUser(c);
+  const session = await loadOrRemember(c.req.param("id"));
+  if (!session || !isPlayer(session, user?.id ?? null)) return c.json({ error: "Not a player" }, 403);
+  const body = await c.req.json().catch(() => null);
+  await endNpcTalk(session.id, String(body?.npcId ?? ""));
+  return c.json({ npcTalks: activeNpcTalks(session) });
+});
+
 app.post("/api/session/:id/appearance", async (c) => {
   const user = await optionalUser(c);
   const session = await loadOrRemember(c.req.param("id"));
@@ -433,6 +445,7 @@ app.get("/api/session/:id/sprite", async (c) => {
   return c.json({
     ...narratorState(session, c.req.query("revision")),
     cellar: session.flags.filter(flag=>flag.startsWith("cellar:")),
+    npcTalks: activeNpcTalks(session),
     sprites: getSpritePositions(session.id, scene || undefined).map((sprite) => {
       const sheet = session.characters[sprite.userId];
       return { ...sprite, look: sheet && { race: sheet.race, name: sheet.name, appearance: sheet.appearance } };
@@ -467,6 +480,15 @@ app.post("/api/npcs/:id/talk", async (c) => {
       typeof body?.characterName === "string" ? body.characterName : undefined,
       sessionId,
     );
+    // Keep a live transcript on the session so partymates can listen in.
+    await recordNpcTalk(sessionId, {
+      npcId: result.npcId,
+      npcName: result.npcName,
+      userId: user.id,
+      username: user.username,
+      playerText: message,
+      reply: result.reply,
+    });
     return c.json(result);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

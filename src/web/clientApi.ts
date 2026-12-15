@@ -174,6 +174,16 @@ export type DiceResult = {
   timestamp: number;
 };
 
+export type NpcTalk = {
+  npcId: string;
+  npcName: string;
+  userId: string;
+  username: string;
+  lines: { speaker: "player" | "npc"; text: string }[];
+  startedAt: number;
+  updatedAt: number;
+};
+
 export type SessionPayload = {
   playerScenes?: Record<string,string>;
   id: string;
@@ -202,6 +212,7 @@ export type SessionPayload = {
   knownClues?: string[];
   /** Monster hotspots defeated this session ("scene:hotspotId") */
   slainSpots?: string[];
+  npcTalks?: Record<string, NpcTalk>;
   combat?: CombatState;
   error?: string;
 };
@@ -786,6 +797,7 @@ export function leavePlayfield(sessionId: string) {
 export function getSprites(sessionId: string, revision: string) {
   return request<{
     cellar: string[];
+    npcTalks: Record<string, NpcTalk>;
     sprites: SpriteEntry[];
     scene: string | null;
     combat: CombatState;
@@ -925,5 +937,13 @@ export function explore(sessionId: string, id: string, pos?: { x: number; y: num
   return request<SessionPayload>(`/api/session/${sessionId}/explore`, {
     method: "POST",
     body: JSON.stringify({ id, pos }),
+  });
+}
+
+/** The speaker closed the NPC dialog — end the shared conversation. */
+export function endNpcTalk(sessionId: string, npcId: string) {
+  return request<{ npcTalks: Record<string, NpcTalk> }>(`/api/session/${sessionId}/talk-end`, {
+    method: "POST",
+    body: JSON.stringify({ npcId }),
   });
 }

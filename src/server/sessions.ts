@@ -14,6 +14,7 @@ import {
   applyHpDelta,
   characterAbilitySummary,
   saveSession,
+  type NpcTalk,
   type SavedSession,
 } from "./persistence.js";
 import {
@@ -1000,6 +1001,51 @@ export async function rollDiceAction(
 const brewerSeals = ["rain", "barley", "flame"];
 const potion = "Health potion";
 
+/** A conversation older than this (no new exchange) is no longer "live". */
+const NPC_TALK_TTL = 180_000;
+
+/** Live NPC conversations for the poll payload — dropped once they go stale. */
+export function activeNpcTalks(session: GameSession): Record<string, NpcTalk> {
+  const out: Record<string, NpcTalk> = {};
+  for (const [id, talk] of Object.entries(session.npcTalks ?? {})) {
+    if (Date.now() - talk.updatedAt < NPC_TALK_TTL) out[id] = talk;
+  }
+  return out;
+}
+
+/** Append one exchange to an NPC's live conversation (a new speaker starts a new record). */
+export async function recordNpcTalk(
+  sessionId: string | undefined,
+  talk: { npcId: string; npcName: string; userId: string; username: string; playerText: string; reply: string },
+) {
+  const session = sessionId ? sessions.get(sessionId) : null;
+  if (!session) return;
+  const now = Date.now();
+  const prev = session.npcTalks?.[talk.npcId];
+  const sameSpeaker = prev?.userId === talk.userId;
+  const lines = sameSpeaker ? prev!.lines : [];
+  lines.push({ speaker: "player", text: talk.playerText }, { speaker: "npc", text: talk.reply });
+  if (lines.length > 40) lines.splice(0, lines.length - 40);
+  (session.npcTalks ??= {})[talk.npcId] = {
+    npcId: talk.npcId,
+    npcName: talk.npcName,
+    userId: talk.userId,
+    username: talk.username,
+    lines,
+    startedAt: sameSpeaker ? prev!.startedAt : now,
+    updatedAt: now,
+  };
+  await persist(session);
+}
+
+/** The speaker closed the dialog — the conversation is over for everyone listening. */
+export async function endNpcTalk(sessionId: string, npcId: string) {
+  const session = sessions.get(sessionId);
+  if (!session?.npcTalks?.[npcId]) return;
+  delete session.npcTalks[npcId];
+  await persist(session);
+}
+
 /** One shared vault per campaign. Read geometry before testing flags, then apply each interaction atomically. */
 export async function explore(session: GameSession, uid: string | null, id: string, pos?: Point) {
   const cellar = id === "drink" ? null : await loadSceneLayout("kettle-cellar");
@@ -1200,6 +1246,7 @@ export function publicSession(session: GameSession) {
     characters: session.characters,
     messages: session.uiMessages,
     flags: session.flags ?? [],
+    npcTalks: activeNpcTalks(session),
     scene: session.scene,
     playerScenes: session.playerScenes,
     shareCode: session.shareCode,

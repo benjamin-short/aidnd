@@ -225,6 +225,58 @@ try {
   assert.equal(playerAttack(a, isolated, foe).hit, false);
   Math.random = () => 0.999;
   assert.equal(playerAttack(a, isolated, foe).damage, 40);
+  // --- live NPC conversations (listen-in transcripts) ---
+  const { recordNpcTalk, endNpcTalk, activeNpcTalks } = await import("../src/server/sessions.js");
+  const talks: GameSession = { ...session, id: "talks", combat: null };
+  remember(talks);
+  const say = (userId: string, username: string) =>
+    recordNpcTalk("talks", { npcId: "pippa", npcName: "Pippa", userId, username, playerText: "Hello", reply: "Welcome!" });
+  await say("a", "Ada");
+  assert.equal(activeNpcTalks(talks).pippa?.lines.length, 2);
+  await say("a", "Ada");
+  assert.equal(activeNpcTalks(talks).pippa?.lines.length, 4);
+  // A different speaker takes the conversation over with a fresh transcript.
+  await say("b", "Bea");
+  const takeover = activeNpcTalks(talks).pippa!;
+  assert.equal(takeover.username, "Bea");
+  assert.equal(takeover.lines.length, 2);
+  await endNpcTalk("talks", "pippa");
+  assert.deepEqual(activeNpcTalks(talks), {});
+  // Stale conversations stop being live without a delete.
+  await say("a", "Ada");
+  talks.npcTalks!.pippa!.updatedAt = Date.now() - 400_000;
+  assert.deepEqual(activeNpcTalks(talks), {});
+  await cp("data/scenes", join(dir, "scenes"), { recursive: true });
+  const { explore } = await import("../src/server/sessions.js");
+  const { loadSceneLayout } = await import("../src/server/sceneLayout.js");
+  const vault = (await loadSceneLayout("kettle-cellar"))!;
+  const party: GameSession = {
+    ...session, id: "vault", combat: null, flags: [], uiMessages: [],
+    playerScenes: { a: vault.id, b: vault.id },
+    characters: { a: { ...a, hp: 25, inventory: [] }, b: { ...b, hp: 25, inventory: [] } },
+  };
+  remember(party);
+  const use = (id: string, uid = "a") => explore(party, uid, id, vault.hotspots.find(h => h.id === id));
+  Math.random = () => 0;
+  await use("arrow-west");
+  assert.equal(party.characters.a!.hp, 24);
+  await assert.rejects(use("arrow-west", "b"), /spent/);
+  await use("rain");
+  await use("flame", "b");
+  assert.ok(!party.flags.includes("cellar:rain"));
+  await use("rain");
+  await use("barley", "b");
+  await use("flame");
+  assert.ok(party.flags.includes("cellar:open"));
+  await assert.rejects(use("vault-chest"), /locked/);
+  party.flags.push("slain:kettle-cellar:vault-guard");
+  await use("vault-chest", "b");
+  await assert.rejects(use("vault-chest"), /empty/);
+  assert.equal(party.characters.b!.hp, 23);
+  assert.equal(party.characters.b!.inventory.length, 3);
+  await use("drink", "b");
+  assert.equal(party.characters.b!.hp, 27);
+  assert.equal((await loadSession("vault"))?.characters?.b?.inventory.length, 2);
   console.log("Combat: multiplayer handoff, proximity, targeting, reactions, defeat and victory passed");
 } finally {
   Math.random = random;

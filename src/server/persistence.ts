@@ -16,6 +16,17 @@ function normalizeSavedCombat(raw: unknown): CombatState | null {
   if (Array.isArray((raw as { combatants?: unknown }).combatants)) return raw as CombatState;
   return migrateLegacyCombat(raw);
 }
+/** One live NPC conversation, shared with the party so others can listen in. */
+export type NpcTalk = {
+  npcId: string;
+  npcName: string;
+  userId: string;
+  username: string;
+  lines: { speaker: "player" | "npc"; text: string }[];
+  startedAt: number;
+  updatedAt: number;
+};
+
 export type SavedMessage = {
   narrationId?: string;
   role: "user" | "assistant";
@@ -42,6 +53,8 @@ export type SavedSession = {
   invited: string[];
   /** Per-player character sheets, keyed by userId (or "unowned" for legacy saves) */
   characters: Record<string, Character>;
+  /** Live NPC conversations keyed by npcId — stale ones are ignored, not deleted */
+  npcTalks?: Record<string, NpcTalk>;
   /** Starting scene, and fallback for saves predating individual travel. */
   scene: string | null;
   playerScenes?: Record<string, string>;

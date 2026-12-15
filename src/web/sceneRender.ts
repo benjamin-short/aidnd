@@ -51,6 +51,8 @@ export type DrawState = {
   } | null;
   cellar: Set<string>;
   fired: Map<string, number>;
+  /** The NPC the local player is talking to — frozen, facing them */
+  talkingNpc?: { id: string; x: number; y: number; facing: Facing; t: number } | null;
   nearHotspot: SceneHotspot | null;
   sprites: RenderSprite[];
   /** Winx + whether the player is close enough to hear her speech bubble */
@@ -99,12 +101,18 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
   for (const h of layout.hotspots) {
     if (h.kind === "monster" && state.slainSpots?.has(`${layout.id}:${h.id}`)) continue; // slain — gone
     if (h.kind === "npc") {
-      const npc = festival ? festivalPosition(h, clock) : { ...h, moving: false, facing: undefined };
+      // Mid-conversation the NPC holds still and faces the speaker.
+      const frozen = state.talkingNpc && h.id === state.talkingNpc.id ? state.talkingNpc : null;
+      const npc = frozen
+        ? { ...h, x: frozen.x, y: frozen.y, moving: false, facing: frozen.facing }
+        : festival
+          ? festivalPosition(h, clock)
+          : { ...h, moving: false, facing: undefined };
       items.push({
         y: npc.y + 10,
         draw: () => {
           drawCharacter(ctx, npc.x, npc.y, h.label, npcStyle(h.refId ?? h.label), !!npc.moving, time, "#d8c8e8", false, undefined, overlays, npc.facing);
-          if (festival) performanceArt(ctx, npc, clock);
+          if (festival) performanceArt(ctx, npc, frozen ? frozen.t : clock);
         },
       });
     } else if (h.kind === "monster") {

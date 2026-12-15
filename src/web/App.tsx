@@ -6,6 +6,7 @@ import {
   type Difficulty,
   type SessionPayload,
   type UiMessage,
+  type NpcTalk,
   type User,
   type SessionSummary,
   getDifficulties,
@@ -24,6 +25,7 @@ import {
   listSessions,
   rollDice,
   explore,
+  endNpcTalk,
   setScene as setSceneApi,
   restCharacter,
   exportCase,
@@ -108,6 +110,7 @@ export function App() {
   const [knownClues, setKnownClues] = useState<string[]>([]);
   /** Monster spots defeated this session ("sceneId:hotspotId") */
   const [cellar,setCellar]=useState<string[]>([]);
+  const [npcTalks,setNpcTalks]=useState<Record<string, NpcTalk>>({});
   const [slainSpots, setSlainSpots] = useState<string[]>([]);
   const [onlineUsers, setOnlineUsers] = useState<{ userId: string; username: string }[]>([]);
   const [ambientOn, setAmbientOn] = useState(isAmbientRunning());
@@ -154,6 +157,7 @@ export function App() {
         setCombat(combat);
         if (character) setCharacter(character);
         setCellar(snapshot.cellar ?? []);
+        setNpcTalks(snapshot.npcTalks ?? {});
         setSlainSpots(slainSpots);
         setOtherSprites(sprites);
       } catch {
@@ -263,6 +267,7 @@ export function App() {
     setScene(payload.playerScenes?.[user?.id ?? ""] ?? payload.scene ?? null);
     setKnownClues(payload.knownClues ?? []);
     setCellar(payload.flags?.filter(f=>f.startsWith("cellar:")) ?? []);
+    setNpcTalks(payload.npcTalks ?? {});
     setSlainSpots(payload.slainSpots ?? []);
     setDiceHistory(payload.diceHistory ?? []);
     setDmName(payload.dmName ?? "Duke");
@@ -504,6 +509,11 @@ export function App() {
 
   const sceneActions: SceneActionHandlers = {
     explore: (spot,pos)=>runSessionCall(id=>explore(id,spot,pos)),
+    endNpcTalk: async (npcId) => {
+      if (!sessionId) return;
+      const res = await endNpcTalk(sessionId, npcId);
+      setNpcTalks(res.npcTalks ?? {});
+    },
     attack: () => runSessionCall((id) => performAction(id, "attack", {})),
     check: (skill) => runSessionCall((id) => performAction(id, "check", { skill, dc: 15 })),
     heal: () => runSessionCall((id) => performAction(id, "heal", { amount: 5 })),
@@ -578,6 +588,7 @@ export function App() {
         <SpriteScene
           myUserId={user?.id ?? ""}
           myUsername={user?.username ?? "You"}
+          npcTalks={npcTalks}
           isAdmin={Boolean(user?.admin)}
           character={character}
           combat={combat?.source && combat.source.scene !== scene ? null : combat ?? null}

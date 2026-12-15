@@ -1,6 +1,6 @@
 import { festivalPosition } from "../sceneEvents";
 import { useCallback, useEffect, useRef } from "react";
-import type { SceneLayout, SceneHotspot, Character, CombatEffect } from "../clientApi";
+import type { SceneLayout, SceneHotspot, Character, CombatEffect, NpcTalk } from "../clientApi";
 import {
   DM_RADIUS,
   arrivalPoint,
@@ -46,6 +46,10 @@ type Props = {
   /** Defeated monster spots ("sceneId:hotspotId") — drawn and interactable as cleared */
   cellar: string[];
   slainSpots?: string[];
+  /** Live NPC conversations — busy NPCs advertise a listen-in prompt */
+  npcTalks?: Record<string, NpcTalk>;
+  /** Hotspot id of the NPC the local player is talking to — it freezes and faces them */
+  talkingNpcId?: string | null;
   turnKey?: string;
   combatOrigin?: {x:number;y:number} | null;
   /** Combat movement budget in world px; null = free movement. Walking consumes it. */
@@ -97,6 +101,8 @@ export function ScenePlayfield({
   discoveredClues,
   cellar,
   slainSpots,
+  npcTalks,
+  talkingNpcId,
   turnKey,
   combatOrigin,
   movement,
@@ -157,6 +163,7 @@ export function ScenePlayfield({
     discoveredClues: new Set(discoveredClues ?? []),
     cellar: new Set(cellar),
     slainSpots: new Set(slainSpots ?? []),
+    npcTalks,
     movement: movement ?? null,
     onCombatMovement,
     combatFight: combatFight ?? null,
@@ -182,6 +189,7 @@ export function ScenePlayfield({
     discoveredClues: new Set(discoveredClues ?? []),
     cellar: new Set(cellar),
     slainSpots: new Set(slainSpots ?? []),
+    npcTalks,
     movement: movement ?? null,
     onCombatMovement,
     combatFight: combatFight ?? null,
@@ -213,6 +221,22 @@ export function ScenePlayfield({
     solidsRef.current = buildSolids(layout);
   }, [layout]);
   const fired = useRef(new Map<string, number>());
+  // While talking, the NPC holds still at the spot the conversation began.
+  const frozenRef = useRef<{ id: string; x: number; y: number; t: number } | null>(null);
+  useEffect(() => {
+    if (!talkingNpcId) {
+      frozenRef.current = null;
+      return;
+    }
+    const h = layout.hotspots.find((hot) => hot.id === talkingNpcId);
+    if (!h) {
+      frozenRef.current = null;
+      return;
+    }
+    const now = Date.now();
+    const pos = layout.id === "market-square" ? festivalPosition(h, now) : h;
+    frozenRef.current = { id: talkingNpcId, x: pos.x, y: pos.y, t: now };
+  }, [talkingNpcId, layout]);
   useEffect(() => {
     fired.current.clear();
     for (const flag of propsRef.current.cellar) fired.current.set(flag, -Infinity);
@@ -275,7 +299,15 @@ export function ScenePlayfield({
   /** Hotspots that still matter — slain monsters are gone. */
   const liveHotspots = useCallback((): SceneHotspot[] => {
     const p = propsRef.current;
-    if (p.layout.id === "market-square") return p.layout.hotspots.map(h => festivalPosition(h));
+    if (p.layout.id === "market-square") {
+      return p.layout.hotspots.map((h) => {
+        const talk = h.refId ? p.npcTalks?.[h.refId] : undefined;
+        const pos = festivalPosition(h);
+        return talk && talk.userId !== p.actorId
+          ? { ...pos, prompt: `${talk.username} is talking to ${h.label} — listen in` }
+          : pos;
+      });
+    }
     return p.layout.hotspots.filter((h) => !h.id.startsWith("arrow-") && !(h.kind === "monster" && (h.id === p.combatFight?.hideHotspotId || p.slainSpots.has(`${p.layout.id}:${h.id}`))));
   }, []);
 
@@ -545,6 +577,9 @@ export function ScenePlayfield({
             view: { x: cam.x, y: cam.y, w: vp.width, h: vp.height },
             discoveredClues: p.discoveredClues,
             cellar: p.cellar, fired: fired.current,
+            talkingNpc: frozenRef.current
+              ? { ...frozenRef.current, facing: (Math.sign(posRef.current.x - frozenRef.current.x) || 0) as Facing }
+              : null,
             slainSpots: p.slainSpots,
             combatFight: p.combatFight ? { monsters: fightMonsters, hideHotspotId: p.combatFight.hideHotspotId } : null,
             nearHotspot: p.inputLocked ? null : nearestThing(),

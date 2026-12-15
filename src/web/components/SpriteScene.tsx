@@ -9,6 +9,7 @@ import {
   COMBAT_REACH_PX,
   type PlayerCombatAction,
   type PublicWorldNpc,
+  type NpcTalk,
   type SceneHotspot,
   type SceneLayout,
   type SessionPayload,
@@ -28,6 +29,8 @@ export type Narration = { text: string; chip?: string };
 /** Game-state actions the scene can trigger; each resolves to the narrator's write-up. */
 export type SceneActionHandlers = {
   explore: (id:string,pos?:{x:number;y:number}|null)=>Promise<Narration|void>;
+  /** Close the shared NPC conversation (speaker only). */
+  endNpcTalk: (npcId: string) => Promise<unknown>;
   attack: () => Promise<Narration | void>;
   check: (skill: "str" | "dex") => Promise<Narration | void>;
   heal: () => Promise<Narration | void>;
@@ -74,6 +77,8 @@ type Props = {
   /** Monster spots defeated this session ("sceneId:hotspotId") — not drawn. */
   cellar: string[];
   slainSpots?: string[];
+  /** Live NPC conversations, keyed by npcId — others can listen in. */
+  npcTalks?: Record<string, NpcTalk>;
   onPositionChange: (x: number, y: number, locationId: string) => void;
   onInteract: (sprite: Sprite) => void;
   onNpc?: (hotspot: SceneHotspot, npc: PublicWorldNpc | null) => void;
@@ -150,6 +155,7 @@ export function SpriteScene({
   otherSprites,
   discoveredClues,
   cellar,
+  npcTalks,
   slainSpots,
   onPositionChange,
   onInteract,
@@ -190,6 +196,12 @@ export function SpriteScene({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [npcs, setNpcs] = useState<Map<string, PublicWorldNpc>>(new Map());
   const [talkingTo, setTalkingTo] = useState<PublicWorldNpc | null>(null);
+  const [listeningNpcId, setListeningNpcId] = useState<string | null>(null);
+  const listeningTalk = listeningNpcId ? npcTalks?.[listeningNpcId] : undefined;
+  // The speaker wrapped up (or went stale) while we were listening.
+  useEffect(() => {
+    if (listeningNpcId && !listeningTalk) setListeningNpcId(null);
+  }, [listeningNpcId, listeningTalk]);
   const [narratorOpen, setNarratorOpen] = useState(false);
   /** In-scene read-only message (clue found, sign, wave) shown in the dialog band. */
   const [notice, setNotice] = useState<{ title: string; eyebrow: string; text: string; chip?: string; busy: boolean } | null>(null);
@@ -265,6 +277,15 @@ export function SpriteScene({
 
   const handleNpc = (hotspot: SceneHotspot) => {
     const npc = hotspot.refId ? npcs.get(hotspot.refId) ?? null : null;
+    const talk = hotspot.refId ? npcTalks?.[hotspot.refId] : undefined;
+    if (npc && talk && talk.userId !== myUserId) {
+      // Someone else is mid-conversation — offer the transcript instead.
+      setNarratorOpen(false);
+      setNotice(null);
+      setTalkingTo(null);
+      setListeningNpcId(hotspot.refId!);
+      return;
+    }
     if (npc) {
       // Open an in-character dialogue with the NPC.
       setNarratorOpen(false);
@@ -359,7 +380,7 @@ export function SpriteScene({
   };
 
   const reply = !talkingTo && !narratorOpen && !notice && !readyOpen && !menuOpen ? pendingReplies[0] : undefined;
-  const dialogOpen = playing || talkingTo !== null || narratorOpen || notice !== null || readyOpen || !!reply;
+  const dialogOpen = playing || talkingTo !== null || narratorOpen || notice !== null || readyOpen || !!reply || !!listeningTalk;
 
   const openMenu = () => {
     setTalkingTo(null);
@@ -473,6 +494,8 @@ export function SpriteScene({
           }))}
           discoveredClues={discoveredClues}
           cellar={cellar}
+          npcTalks={npcTalks}
+          talkingNpcId={talkingTo?.id ?? null}
           slainSpots={slainSpots}
           movement={combat?.active && hero ? myTurn ? combat.movement : {used:0,max:0} : null}
           turnKey={combat?.active && hero ? `${combat.round}:${current}` : undefined}
@@ -520,6 +543,9 @@ export function SpriteScene({
         />
       )}
       {playing && <RingToss close={()=>setPlaying(false)}/>}
+      {listeningNpcId && listeningTalk && npcs.get(listeningNpcId) && (
+        <ListenDialog npc={npcs.get(listeningNpcId)!} talk={listeningTalk} close={() => setListeningNpcId(null)} />
+      )}
       {talkingTo && (
         <NpcDialog
           inline
@@ -527,7 +553,10 @@ export function SpriteScene({
           npc={talkingTo}
           sessionId={sessionId}
           characterName={characterName}
-          onClose={() => setTalkingTo(null)}
+          onClose={() => {
+            setTalkingTo(null);
+            void actions.endNpcTalk(talkingTo.id).catch(() => undefined);
+          }}
         />
       )}
       {notice && !talkingTo && !narratorOpen && (
@@ -708,6 +737,45 @@ function RingToss({ close }: { close: () => void }) {
           {throws.filter(Boolean).length}/3 · Play again
         </button>
       )}
+    </div>
+  );
+}
+
+/** Read-only transcript of a party member's live NPC conversation. */
+function ListenDialog({ npc, talk, close }: { npc: PublicWorldNpc; talk: NpcTalk; close: () => void }) {
+  const logRef = useRef<HTMLDivElement>(null);
+  // New exchanges arrive through polling — follow the newest line.
+  useEffect(() => {
+    logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
+  }, [talk.lines.length]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [close]);
+  return (
+    <div className="npc-dialog panel inline-band" role="dialog" aria-label={`Listening to ${talk.username}`}>
+      <header className="npc-dialog-head">
+        <div>
+          <p className="eyebrow">listening in</p>
+          <h3>
+            {talk.username} · {npc.name}
+          </h3>
+        </div>
+        <button type="button" className="ghost small-btn" onClick={close}>
+          Leave
+        </button>
+      </header>
+      <div ref={logRef} className="listen-log" role="log" tabIndex={0} aria-label="Conversation">
+        {talk.lines.map((line, i) => (
+          <p key={i} className={line.speaker === "npc" ? "listen-npc" : "listen-player"}>
+            <b>{line.speaker === "npc" ? talk.npcName : talk.username}:</b> {line.text}
+          </p>
+        ))}
+      </div>
+      <p className="notice-hint">Esc to stop listening</p>
     </div>
   );
 }
