@@ -24,7 +24,7 @@ export type SceneProp = {
   label?: string;
 };
 
-export type SceneHotspotKind = "npc" | "clue" | "sign";
+export type SceneHotspotKind = "npc" | "clue" | "sign" | "monster";
 
 export type SceneHotspot = {
   id: string;
@@ -71,6 +71,7 @@ export type SceneLayout = {
 
 export type NpcOption = { id: string; name: string; type?: string; disposition?: string };
 export type ClueOption = { id: string; name: string; description?: string };
+export type MonsterOption = { id: string; name: string; hp?: number; ac?: number };
 export type SceneSummary = {
   id: string;
   name: string;
@@ -88,6 +89,7 @@ export type ScenesApi = {
   create(id: string, name: string): Promise<SceneLayout>;
   npcs(): Promise<NpcOption[]>;
   clues(): Promise<ClueOption[]>;
+  monsters(): Promise<MonsterOption[]>;
 };
 
 export function emptyScene(id: string, name: string): SceneLayout {

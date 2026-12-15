@@ -56,10 +56,11 @@ async function load(id: string) {
 }
 
 async function refreshLists() {
-  const [scenes, npcs, clues] = await Promise.all([api.list(), api.npcs(), api.clues()]);
+  const [scenes, npcs, clues, monsters] = await Promise.all([api.list(), api.npcs(), api.clues(), api.monsters()]);
   state.scenes = scenes;
   state.npcs = npcs;
   state.clues = clues;
+  state.monsters = monsters;
   const select = $<HTMLSelectElement>("#scene-select")!;
   select.innerHTML = scenes.map((s) => `<option value="${s.id}" ${s.id === state.scene.id ? "selected" : ""}>${s.name}</option>`).join("");
 }
@@ -238,7 +239,7 @@ function handleDown(e: PointerEvent) {
       return;
     }
     if (state.tool === "hotspot") {
-      const hot = newHotspot(state.hotspotKind, world.x, world.y, state.npcs, state.clues);
+      const hot = newHotspot(state.hotspotKind, world.x, world.y, state.npcs, state.clues, state.monsters);
       state.scene.hotspots.push(hot);
       select({ kind: "hotspot", id: hot.id });
       setDirty();

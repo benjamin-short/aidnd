@@ -52,12 +52,12 @@ export type SceneProp = {
   label?: string;
 };
 
-export type SceneHotspotKind = "npc" | "clue" | "sign";
+export type SceneHotspotKind = "npc" | "clue" | "sign" | "monster";
 
 export type SceneHotspot = {
   id: string;
   kind: SceneHotspotKind;
-  /** References a world npc id or a mystery clue id */
+  /** References a world npc id, a mystery clue id, or a monster id (data/monsters/) */
   refId?: string;
   x: number;
   y: number;
@@ -146,7 +146,7 @@ function parseProp(raw: Record<string, unknown>): SceneProp | null {
 
 function parseHotspot(raw: Record<string, unknown>): SceneHotspot | null {
   const kind = str(raw.kind);
-  if (kind !== "npc" && kind !== "clue" && kind !== "sign") return null;
+  if (kind !== "npc" && kind !== "clue" && kind !== "sign" && kind !== "monster") return null;
   return {
     id: str(raw.id) ?? "hotspot",
     kind,

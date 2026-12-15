@@ -42,6 +42,16 @@
       "radius": 48,
       "label": "The pier",
       "prompt": "Gulls circle a moored boat, keeping a respectful distance."
+    },
+    {
+      "id": "monster-goblin",
+      "kind": "monster",
+      "refId": "goblin",
+      "x": 680,
+      "y": 690,
+      "radius": 56,
+      "label": "Goblin",
+      "prompt": "Something crouches behind the crates, watching you."
     }
   ],
   "exits": [

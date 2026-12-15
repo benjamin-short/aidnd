@@ -127,6 +127,8 @@ export type SessionPayload = {
   resumed?: boolean;
   flags?: string[];
   knownClues?: string[];
+  /** Monster hotspots defeated this session ("scene:hotspotId") */
+  slainSpots?: string[];
   combat?: CombatState;
   error?: string;
 };
@@ -351,10 +353,11 @@ export function performAction(
   });
 }
 
-export function startCombat(sessionId: string, monster = "goblin") {
+/** Practice fight (monster id) or a world encounter (hotspotId from the scene layout). */
+export function startCombat(sessionId: string, opts: { monster?: string; hotspotId?: string } = {}) {
   return request<SessionPayload>(`/api/session/${sessionId}/combat/start`, {
     method: "POST",
-    body: JSON.stringify({ monster }),
+    body: JSON.stringify(opts),
   });
 }
 
@@ -717,7 +720,7 @@ export type SceneProp = {
 
 export type SceneHotspot = {
   id: string;
-  kind: "npc" | "clue" | "sign";
+  kind: "npc" | "clue" | "sign" | "monster";
   refId?: string;
   x: number;
   y: number;

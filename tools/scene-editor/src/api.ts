@@ -1,4 +1,4 @@
-import type { SceneLayout, SceneSummary, NpcOption, ClueOption, ScenesApi } from "./types";
+import type { SceneLayout, SceneSummary, NpcOption, ClueOption, MonsterOption, ScenesApi } from "./types";
 
 async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
@@ -44,6 +44,10 @@ export const api: ScenesApi = {
   async clues() {
     const { clues } = await request<{ clues: ClueOption[] }>("/api/clues");
     return clues;
+  },
+  async monsters() {
+    const { monsters } = await request<{ monsters: MonsterOption[] }>("/api/monsters");
+    return monsters;
   },
 };
 

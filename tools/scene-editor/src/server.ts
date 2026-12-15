@@ -17,6 +17,7 @@ const root = path.resolve(here, "..", "..", ".."); // repo root
 const editorRoot = path.resolve(here, "..");
 const scenesDir = path.join(root, "data", "scenes");
 const npcsDir = path.join(root, "data", "npcs");
+const monstersDir = path.join(root, "data", "monsters");
 const storyDir = path.join(root, "data", "story", "mysteries");
 const mapsDir = path.join(root, "data", "maps");
 const scenesFile = (id: string) => path.join(scenesDir, `${id}.json`);
@@ -94,6 +95,24 @@ async function listClues() {
   return out;
 }
 
+async function listMonsters() {
+  const files = (await fs.readdir(monstersDir)).filter((f) => f.endsWith(".json"));
+  const out = [];
+  for (const f of files) {
+    try {
+      const m = await readJson(path.join(monstersDir, f));
+      out.push({
+        id: String(m.id ?? f.replace(/\.json$/, "")),
+        name: String(m.name ?? f.replace(/\.json$/, "")),
+        hp: m.hp,
+        ac: m.ac,
+      });
+    } catch { /* skip */ }
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name));
+  return out;
+}
+
 async function listMapScenes() {
   const files = (await fs.readdir(mapsDir)).filter((f) => f.endsWith(".json"));
   const out = [];
@@ -129,6 +148,7 @@ function validate(layout: Record<string, unknown>): string[] {
     if (!hot.label || typeof hot.label !== "string") errors.push(`hotspot "${hot.id ?? "?"}" needs a label`);
     if (hot.kind === "npc" && !hot.refId) errors.push(`npc hotspot "${hot.id}" needs a refId (pick an NPC)`);
     if (hot.kind === "clue" && !hot.refId) errors.push(`clue hotspot "${hot.id}" needs a refId (pick a clue)`);
+    if (hot.kind === "monster" && !hot.refId) errors.push(`monster hotspot "${hot.id}" needs a refId (pick a monster)`);
   }
   for (const exit of (layout.exits ?? []) as Record<string, unknown>[]) {
     if (!exit.to || typeof exit.to !== "string") errors.push(`exit "${exit.id ?? "?"}" needs a target scene`);
@@ -252,6 +272,7 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse) {
   }
   if (req.method === "GET" && p === "/api/npcs") return send(res, 200, { npcs: await listNpcs() });
   if (req.method === "GET" && p === "/api/clues") return send(res, 200, { clues: await listClues() });
+  if (req.method === "GET" && p === "/api/monsters") return send(res, 200, { monsters: await listMonsters() });
   return send(res, 404, { error: "not found" });
 }
 

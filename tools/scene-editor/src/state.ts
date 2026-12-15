@@ -1,4 +1,4 @@
-import type { SceneLayout, SceneProp, SceneHotspot, SceneExit, SceneWall, NpcOption, ClueOption, SceneSummary } from "./types";
+import type { SceneLayout, SceneProp, SceneHotspot, SceneHotspotKind, SceneExit, SceneWall, NpcOption, ClueOption, MonsterOption, SceneSummary } from "./types";
 
 export type Selection =
   | { kind: "prop"; id: string }
@@ -23,10 +23,11 @@ export type EditState = {
   scenes: SceneSummary[];
   npcs: NpcOption[];
   clues: ClueOption[];
+  monsters: MonsterOption[];
   selected: Selection;
   tool: Tool;
   propKind: string;
-  hotspotKind: "npc" | "clue" | "sign";
+  hotspotKind: SceneHotspotKind;
   dirty: boolean;
   error: string | null;
   errors: string[];
@@ -41,6 +42,7 @@ export function makeState(scene: SceneLayout): EditState {
     scenes: [],
     npcs: [],
     clues: [],
+    monsters: [],
     selected: null,
     tool: "select",
     propKind: "rect",
@@ -93,8 +95,8 @@ export function newProp(kind: string, x: number, y: number): SceneProp {
   return prop;
 }
 
-export function newHotspot(kind: "npc" | "clue" | "sign", x: number, y: number, npcs: NpcOption[], clues: ClueOption[]): SceneHotspot {
-  const label = kind === "npc" ? "New NPC" : kind === "clue" ? "New clue" : "Sign";
+export function newHotspot(kind: SceneHotspotKind, x: number, y: number, npcs: NpcOption[], clues: ClueOption[], monsters: MonsterOption[]): SceneHotspot {
+  const label = kind === "npc" ? "New NPC" : kind === "clue" ? "New clue" : kind === "monster" ? "New monster" : "Sign";
   return {
     id: uid("hotspot"),
     kind,
@@ -102,8 +104,8 @@ export function newHotspot(kind: "npc" | "clue" | "sign", x: number, y: number, 
     y,
     radius: 56,
     label,
-    prompt: kind === "sign" ? "A sign." : undefined,
-    refId: kind === "npc" ? npcs[0]?.id : kind === "clue" ? clues[0]?.id : undefined,
+    prompt: kind === "sign" ? "A sign." : kind === "monster" ? "It hasn't noticed you yet." : undefined,
+    refId: kind === "npc" ? npcs[0]?.id : kind === "clue" ? clues[0]?.id : kind === "monster" ? monsters[0]?.id : undefined,
   };
 }
 
@@ -128,6 +130,7 @@ export function validateScene(s: SceneLayout, scenes: string[]): string[] {
   for (const hot of s.hotspots) {
     if (hot.kind === "npc" && !hot.refId) errors.push(`NPC hotspot "${hot.label}" needs an NPC`);
     if (hot.kind === "clue" && !hot.refId) errors.push(`Clue hotspot "${hot.label}" needs a clue`);
+    if (hot.kind === "monster" && !hot.refId) errors.push(`Monster hotspot "${hot.label}" needs a monster`);
   }
   for (const exit of s.exits) {
     if (!exit.to) errors.push(`Exit "${exit.label}" needs a target scene`);

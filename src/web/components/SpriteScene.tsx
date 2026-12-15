@@ -29,6 +29,8 @@ export type SceneActionHandlers = {
   damage: () => Promise<Narration | void>;
   rest: () => Promise<Narration | void>;
   combatStart: () => Promise<Narration | void>;
+  /** Start a fight with a world monster hotspot (starts the encounter). */
+  combatStartMonster: (hotspotId: string) => Promise<Narration | void>;
   combatTurn: () => Promise<Narration | void>;
   combatDefend: () => Promise<Narration | void>;
   combatEnd: () => Promise<Narration | void>;
@@ -56,6 +58,8 @@ type Props = {
   otherSprites: Sprite[];
   /** Clue ids already discovered (rendered as collected). */
   discoveredClues?: string[];
+  /** Monster spots defeated this session ("sceneId:hotspotId") — not drawn. */
+  slainSpots?: string[];
   onPositionChange: (x: number, y: number, locationId: string) => void;
   onInteract: (sprite: Sprite) => void;
   onNpc?: (hotspot: SceneHotspot, npc: PublicWorldNpc | null) => void;
@@ -130,6 +134,7 @@ export function SpriteScene({
   locationId = "twisted-tea-kettle",
   otherSprites,
   discoveredClues,
+  slainSpots,
   onPositionChange,
   onInteract,
   onNpc,
@@ -205,6 +210,15 @@ export function SpriteScene({
   const handleSign = (hotspot: SceneHotspot) => {
     onNpc?.(hotspot, null);
     setNotice({ title: hotspot.label, eyebrow: "sign", text: hotspot.prompt ?? "Nothing new here.", busy: false });
+  };
+
+  /** Engage a monster hotspot — the fight starts and the narrator writes it up. */
+  const handleMonster = (hotspot: SceneHotspot) => {
+    if (combat?.active) {
+      setNotice({ title: hotspot.label, eyebrow: "monster", text: "A fight is already in progress.", busy: false });
+      return;
+    }
+    runAction(`FIGHT — ${hotspot.label.toUpperCase()}`, () => actions.combatStartMonster(hotspot.id));
   };
 
   const handleClue = async (hotspot: SceneHotspot, alreadyFound: boolean) => {
@@ -351,6 +365,7 @@ export function SpriteScene({
             username: s.username ?? "Player",
           }))}
           discoveredClues={discoveredClues}
+          slainSpots={slainSpots}
           onPositionChange={onPositionChange}
           onInteractSprite={(sprite) =>
             handleWave({ userId: sprite.userId, x: sprite.x, y: sprite.y, username: sprite.username })
@@ -358,6 +373,7 @@ export function SpriteScene({
           onInteractNpc={handleNpc}
           onInteractClue={(h, found) => void handleClue(h, found)}
           onInteractSign={handleSign}
+          onInteractMonster={handleMonster}
           onInteractNothing={openNarrator}
           onExit={onExit}
           dmName={dmName}

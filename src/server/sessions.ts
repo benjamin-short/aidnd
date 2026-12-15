@@ -482,16 +482,18 @@ export async function startCombat(
   sessionId: string,
   actorUserId: string | null,
   monsterName = "goblin",
+  source?: { scene: string; hotspotId: string } | null,
 ): Promise<GameSession> {
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found. Start a new adventure.");
+  if (session.combat?.active) throw new Error("A fight is already in progress.");
 
   const stats = await loadMonsterStats(monsterName);
   if (!stats) throw new Error(`Monster "${monsterName}" not found in data/monsters/`);
 
   const actor0 = characterFor(session, actorUserId);
   const playerInit = 1 + Math.floor(Math.random() * 20) + abilityMod(actor0.stats.dex);
-  session.combat = createCombat(stats.name, stats, playerInit);
+  session.combat = createCombat(stats.name, stats, playerInit, source);
   const chip = `Combat begins — ${session.combat.monster.name} HP ${session.combat.monster.hp}/${session.combat.monster.maxHp} · AC ${session.combat.monster.ac}`;
   const narrative = `The ${session.combat.monster.name} emerges! ${stats.notes ?? ""}`.trim();
   await narrateCombat(session, chip, narrative, actorUserId);
@@ -544,6 +546,11 @@ export async function combatPlayerTurn(
       combat.active = false;
       lines.push(`The ${combat.monster.name} falls!`);
       chips.push(playerChip);
+      // World encounter won — the spot stays cleared for the rest of the session
+      if (combat.source) {
+        const slainFlag = `slain:${combat.source.scene}:${combat.source.hotspotId}`;
+        if (!(session.flags ?? []).includes(slainFlag)) session.flags = [...(session.flags ?? []), slainFlag];
+      }
       const combined = chips.join("\n");
       const charCtx = characterBlock(characterFor(session, actorUserId), session.scene);
       const lore = await retrieveLore("combat", 2);
@@ -772,6 +779,8 @@ export function publicSession(session: GameSession) {
     ready: session.ready ?? [],
     diceHistory: session.diceHistory,
     knownClues: (session.flags ?? []).filter((f) => f.startsWith("clue:")).map((f) => f.slice(5)),
+    // Monster hotspots defeated this session ("scene:hotspotId") — stay cleared
+    slainSpots: (session.flags ?? []).filter((f) => f.startsWith("slain:")).map((f) => f.slice(6)),
     combat: session.combat
       ? {
           active: session.combat.active,

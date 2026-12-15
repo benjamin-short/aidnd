@@ -715,7 +715,20 @@ app.post("/api/session/:id/combat/start", async (c) => {
   }
   const body = await c.req.json().catch(() => ({}));
   try {
-    const session = await startCombat(c.req.param("id"), user?.id ?? null, typeof body?.monster === "string" ? body.monster : "goblin");
+    const existingSession = await loadOrRemember(c.req.param("id"));
+    let monster = typeof body?.monster === "string" ? body.monster : "goblin";
+    let source: { scene: string; hotspotId: string } | null = null;
+    const hotspotId = typeof body?.hotspotId === "string" ? body.hotspotId : "";
+    if (hotspotId && existingSession?.scene) {
+      // World encounter: the monster (and its spot) come from the scene layout
+      const layout = await loadSceneLayout(existingSession.scene);
+      const hotspot = layout?.hotspots.find((h) => h.id === hotspotId && h.kind === "monster");
+      if (!hotspot) return c.json({ error: `No monster hotspot "${hotspotId}" in ${existingSession.scene}` }, 400);
+      if (!hotspot.refId) return c.json({ error: `Monster hotspot "${hotspotId}" has no monster reference` }, 400);
+      monster = hotspot.refId;
+      source = { scene: existingSession.scene, hotspotId };
+    }
+    const session = await startCombat(c.req.param("id"), user?.id ?? null, monster, source);
     return c.json({ ...publicSession(session), model: config.omlx.model });
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);

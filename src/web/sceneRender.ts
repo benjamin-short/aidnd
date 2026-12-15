@@ -6,6 +6,7 @@ import {
   PLAYER_STYLE,
   REMOTE_STYLE,
   characterSprite,
+  monsterStyle,
   npcStyle,
   walkFrame,
   type CharStyle,
@@ -32,6 +33,8 @@ export type DrawState = {
   /** Visible world rect — used to blit only the visible terrain and clamp UI boxes. */
   view: { x: number; y: number; w: number; h: number };
   discoveredClues: Set<string>;
+  /** Defeated monster spots ("sceneId:hotspotId") — those monsters are not drawn */
+  slainSpots?: Set<string>;
   nearHotspot: SceneHotspot | null;
   sprites: RenderSprite[];
   /** Winx + whether the player is close enough to hear her speech bubble */
@@ -67,11 +70,19 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
     items.push({ y: sortY(p), draw: () => drawProp(ctx, p, time) });
   }
   for (const h of layout.hotspots) {
-    if (h.kind !== "npc") continue;
-    items.push({
-      y: h.y + 10,
-      draw: () => drawCharacter(ctx, h.x, h.y, h.label, npcStyle(h.refId ?? h.label), false, time, "#d8c8e8"),
-    });
+    if (h.kind === "monster" && state.slainSpots?.has(`${layout.id}:${h.id}`)) continue; // slain — gone
+    if (h.kind === "npc") {
+      items.push({
+        y: h.y + 10,
+        draw: () => drawCharacter(ctx, h.x, h.y, h.label, npcStyle(h.refId ?? h.label), false, time, "#d8c8e8"),
+      });
+    } else if (h.kind === "monster") {
+      // hostile sprites get a red name label
+      items.push({
+        y: h.y + 10,
+        draw: () => drawCharacter(ctx, h.x, h.y, h.label, monsterStyle(h.refId ?? h.label), false, time, "#e89090"),
+      });
+    }
   }
   for (const s of state.sprites) {
     items.push({
@@ -86,9 +97,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
   items.sort((a, b) => a.y - b.y);
   for (const item of items) item.draw();
 
-  // markers and UI above everything
+  // markers and UI above everything (npcs and monsters draw as characters)
   for (const h of layout.hotspots) {
-    if (h.kind !== "npc") drawHotspotMarker(ctx, h, state);
+    if (h.kind !== "npc" && h.kind !== "monster") drawHotspotMarker(ctx, h, state);
   }
   const mine = state.sprites.find((s) => s.isMine);
   for (const exit of layout.exits) drawExitLabel(ctx, exit, layout, mine);
@@ -250,7 +261,7 @@ function clampX(x: number, w: number, view: DrawState["view"]): number {
 function drawPrompt(ctx: CanvasRenderingContext2D, h: SceneHotspot, state: DrawState): void {
   const maxW = 232;
   const lines = wrapText(ctx, h.prompt ?? "", maxW);
-  const verb = h.kind === "clue" ? "inspect" : h.kind === "npc" ? "talk" : "read";
+  const verb = h.kind === "clue" ? "inspect" : h.kind === "npc" ? "talk" : h.kind === "monster" ? "fight" : "read";
   const hint = `[E] ${verb}`;
   const widest = Math.max(...lines.map((l) => ctx.measureText(l).width), 0);
   const w = snap(Math.max(widest, ctx.measureText(hint).width) + 24);

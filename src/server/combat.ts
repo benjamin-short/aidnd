@@ -24,12 +24,19 @@ export type CombatState = {
   } | null;
   /** "defending" = player takes less damage next round */
   defending: boolean;
+  /**
+   * World encounter this fight came from — the scene + hotspot the monster
+   * was placed at. Null for practice fights started from the menu. On victory
+   * the spot is marked slain so the monster stays down for the session.
+   */
+  source?: { scene: string; hotspotId: string } | null;
 };
 
 export function createCombat(
   name: string,
   stats: Partial<MonsterStats> = {},
   playerInitiative?: number,
+  source?: { scene: string; hotspotId: string } | null,
 ): CombatState {
   const hp = stats.hp ?? 7;
   const monsterInitiative = 1 + Math.floor(Math.random() * 20);
@@ -53,6 +60,7 @@ export function createCombat(
       damageDice: stats.damageDice ?? [1, 6],
       notes: stats.notes,
     },
+    source: source ?? null,
   };
 }
 

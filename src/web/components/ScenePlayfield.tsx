@@ -31,6 +31,8 @@ type Props = {
   myUsername: string;
   remoteSprites: RemoteSprite[];
   discoveredClues?: string[];
+  /** Defeated monster spots ("sceneId:hotspotId") — drawn and interactable as cleared */
+  slainSpots?: string[];
   /** Throttled position sync (world coords + the location we're standing in) */
   onPositionChange?: (x: number, y: number, locationId: string) => void;
   onInteractSprite?: (sprite: RemoteSprite) => void;
@@ -38,6 +40,8 @@ type Props = {
   /** alreadyFound = the clue was discovered before this interaction */
   onInteractClue?: (hotspot: SceneHotspot, alreadyFound: boolean) => void;
   onInteractSign?: (hotspot: SceneHotspot) => void;
+  /** Engage a monster hotspot — starts a fight with the placed monster. */
+  onInteractMonster?: (hotspot: SceneHotspot) => void;
   /** Interact key pressed while Winx is in reach — e.g. the ready-up or the narrator. */
   onInteractDm?: () => void;
   /** Interact key pressed with nothing in reach — e.g. open the narrator dialog. */
@@ -62,11 +66,13 @@ export function ScenePlayfield({
   myUsername,
   remoteSprites,
   discoveredClues,
+  slainSpots,
   onPositionChange,
   onInteractSprite,
   onInteractNpc,
   onInteractClue,
   onInteractSign,
+  onInteractMonster,
   onInteractNothing,
   onInteractDm,
   onExit,
@@ -97,11 +103,13 @@ export function ScenePlayfield({
     layout,
     remoteSprites,
     discoveredClues: new Set(discoveredClues ?? []),
+    slainSpots: new Set(slainSpots ?? []),
     onPositionChange,
     onInteractSprite,
     onInteractNpc,
     onInteractClue,
     onInteractSign,
+    onInteractMonster,
     onInteractNothing,
     onInteractDm,
     onExit,
@@ -114,11 +122,13 @@ export function ScenePlayfield({
     layout,
     remoteSprites,
     discoveredClues: new Set(discoveredClues ?? []),
+    slainSpots: new Set(slainSpots ?? []),
     onPositionChange,
     onInteractSprite,
     onInteractNpc,
     onInteractClue,
     onInteractSign,
+    onInteractMonster,
     onInteractNothing,
     onInteractDm,
     onExit,
@@ -174,15 +184,21 @@ export function ScenePlayfield({
     return { id: "dm", kind: "npc", refId: "dm", x: dm.x, y: dm.y, radius: DM_RADIUS, label: propsRef.current.dmName ?? "Narrator", prompt: `${propsRef.current.dmName ?? "The narrator"} awaits your answer` } as SceneHotspot;
   }, []);
 
+  /** Hotspots that still matter — slain monsters are gone. */
+  const liveHotspots = useCallback((): SceneHotspot[] => {
+    const p = propsRef.current;
+    return p.layout.hotspots.filter((h) => !(h.kind === "monster" && p.slainSpots.has(`${p.layout.id}:${h.id}`)));
+  }, []);
+
   const nearestThing = useCallback(() => {
-    const near = nearestHotspot(posRef.current, propsRef.current.layout.hotspots);
+    const near = nearestHotspot(posRef.current, liveHotspots());
     const dm = dmHotspot();
     if (!dm) return near;
     if (!near) return dm;
     const dd = Math.hypot(dm.x - posRef.current.x, dm.y - posRef.current.y);
     const nd = Math.hypot(near.x - posRef.current.x, near.y - posRef.current.y);
     return dd < nd ? dm : near;
-  }, [dmHotspot]);
+  }, [dmHotspot, liveHotspots]);
 
   const interact = useCallback((h: SceneHotspot) => {
     const p = propsRef.current;
@@ -190,9 +206,11 @@ export function ScenePlayfield({
       p.onInteractDm?.();
       return;
     }
+    if (h.kind === "monster" && p.slainSpots.has(`${p.layout.id}:${h.id}`)) return; // already slain
     const alreadyFound = h.kind === "clue" && h.refId != null && p.discoveredClues.has(h.refId);
     if (h.kind === "npc") p.onInteractNpc?.(h);
     else if (h.kind === "clue") p.onInteractClue?.(h, alreadyFound);
+    else if (h.kind === "monster") p.onInteractMonster?.(h);
     else p.onInteractSign?.(h);
   }, []);
 
@@ -369,6 +387,7 @@ export function ScenePlayfield({
             time: now,
             view: { x: cam.x, y: cam.y, w: vp.width, h: vp.height },
             discoveredClues: p.discoveredClues,
+            slainSpots: p.slainSpots,
             nearHotspot: p.inputLocked ? null : nearestThing(),
             sprites,
             dm: p.layout.dm && p.dmName ? { x: p.layout.dm.x, y: p.layout.dm.y, name: p.dmName, snark: p.dmSnark, near: !p.inputLocked && dmHotspot() != null } : null,
@@ -430,7 +449,7 @@ export function ScenePlayfield({
         return;
       }
       // 3. Hotspot? Walk over and interact on arrival.
-      for (const h of p.layout.hotspots) {
+      for (const h of liveHotspots()) {
         if (Math.hypot(h.x - x, h.y - y) <= hotspotRadius(h)) {
           pendingHotspotRef.current = h;
           clickTargetRef.current = approachPoint(posRef.current, h, solidsRef.current, p.layout);
@@ -451,7 +470,7 @@ export function ScenePlayfield({
       pendingHotspotRef.current = null;
       clickTargetRef.current = { x, y };
     },
-    [],
+    [liveHotspots],
   );
 
   const vp = viewportSize(layout);

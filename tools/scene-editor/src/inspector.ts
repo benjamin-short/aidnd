@@ -51,6 +51,8 @@ export function renderInspector(state: EditState, host: HTMLElement, targets: st
         lines.push(field("NPC", `<select class="select" id="h-ref">${state.npcs.map(n => `<option value="${esc(n.id)}" ${h.refId === n.id ? "selected" : ""}>${esc(n.name)} (${esc(n.id)})</option>`).join("")}</select>`));
       } else if (h.kind === "clue") {
         lines.push(field("Clue", `<select class="select" id="h-ref">${state.clues.map(c => `<option value="${esc(c.id)}" ${h.refId === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select>`));
+      } else if (h.kind === "monster") {
+        lines.push(field("Monster", `<select class="select" id="h-ref">${state.monsters.map(m => `<option value="${esc(m.id)}" ${h.refId === m.id ? "selected" : ""}>${esc(m.name)} (HP ${m.hp ?? "?"} · AC ${m.ac ?? "?"})</option>`).join("")}</select>`));
       }
       lines.push(`<button class="btn red wide" id="del-sel">Delete hotspot</button>`);
     }

@@ -103,6 +103,8 @@ export function App() {
   const [intro, setIntro] = useState<Narration | null>(null);
   const [otherSprites, setOtherSprites] = useState<SpriteEntry[]>([]);
   const [knownClues, setKnownClues] = useState<string[]>([]);
+  /** Monster spots defeated this session ("sceneId:hotspotId") */
+  const [slainSpots, setSlainSpots] = useState<string[]>([]);
   const [onlineUsers, setOnlineUsers] = useState<{ userId: string; username: string }[]>([]);
   const [ambientOn, setAmbientOn] = useState(isAmbientRunning());
 
@@ -219,6 +221,7 @@ export function App() {
     setCombat(payload.combat ?? null);
     setScene(payload.scene ?? null);
     setKnownClues(payload.knownClues ?? []);
+    setSlainSpots(payload.slainSpots ?? []);
     setDiceHistory(payload.diceHistory ?? []);
     setDmName(payload.dmName ?? "Duke");
     setSelectedDifficulty(payload.difficulty ?? "neutral");
@@ -461,7 +464,8 @@ export function App() {
     heal: () => runSessionCall((id) => performAction(id, "heal", { amount: 5 })),
     damage: () => runSessionCall((id) => performAction(id, "damage", { amount: 5 })),
     rest: () => runSessionCall((id) => restCharacter(id)),
-    combatStart: () => runSessionCall((id) => startCombat(id, "goblin")),
+    combatStart: () => runSessionCall((id) => startCombat(id, { monster: "goblin" })),
+    combatStartMonster: (hotspotId) => runSessionCall((id) => startCombat(id, { hotspotId })),
     combatTurn: () => runSessionCall((id) => combatTurn(id)),
     combatDefend: () => runSessionCall((id) => defendCombat(id)),
     combatEnd: () => runSessionCall((id) => endCombat(id)),
@@ -547,6 +551,7 @@ export function App() {
               username: onlineUsers.find((u) => u.userId === sp.userId)?.username ?? "Player",
             }))}
           discoveredClues={knownClues}
+          slainSpots={slainSpots}
           onPositionChange={(x, y, location) => {
             postSpritePosition(sessionId, x, y, location);
           }}

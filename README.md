@@ -60,7 +60,7 @@ carry players around the map to collect clues.
 - `data/scenes/<locationId>.json` defines one location: world `size` (may
   exceed the `viewport` — the camera follows the player), `spawn`, walls,
   props (tables, bar, fireplace, crates, trees, …), `hotspots`
-  (`npc` / `clue` / `sign`) and `exits` to other locations.
+  (`npc` / `clue` / `sign` / `monster`) and `exits` to other locations.
 - Layouts are served by `GET /api/scenes/:locationId/layout` through a strict
   field-whitelist projection (`publicSceneLayout`) — layout files must never
   contain clue descriptions or DM secrets; `scripts/check-data.mjs` and
@@ -73,6 +73,21 @@ carry players around the map to collect clues.
 - Engine: `src/web/sceneEngine.ts` (collision/camera/hotspots),
   `src/web/sceneRender.ts` (canvas drawing),
   `src/web/components/ScenePlayfield.tsx` (loop + input).
+- `tools/scene-editor/` is a local authoring tool for these layouts
+  (`npm run dev` inside it; writes `data/scenes/` in the repo's format).
+
+## Combat encounters
+
+Monster hotspots (`kind: "monster"`, `refId` → `data/monsters/<id>.json`)
+place a hostile sprite in a playfield. Pressing **E** near one (or clicking
+it) starts a fight with that monster via `POST /api/session/:id/combat/start`
+with `{ hotspotId }`; the fight itself is the existing turn-based system
+(FIGHT ROUND / DEFEND from the actions menu, `src/server/combat.ts`).
+
+- Victory records a `slain:<scene>:<hotspotId>` session flag, exposed as
+  `slainSpots` — the monster is not drawn again and the spot stays cleared
+  for the rest of the session.
+- The menu's "FIGHT GOBLIN" remains a practice fight (no hotspot source).
 
 ## Notes
 

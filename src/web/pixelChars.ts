@@ -114,6 +114,19 @@ export function npcStyle(name: string): CharStyle {
   return NPC_STYLES[Math.floor(hash(h, 7) * NPC_STYLES.length)]!;
 }
 
+const MONSTER_STYLES: CharStyle[] = [
+  { hat: "#5a2a2a", tunic: "#7a3a3a", hatKind: "bare" }, // goblin-ish
+  { hat: "#3a2a4a", tunic: "#5a3a5a", hatKind: "cap" }, // shadowy
+  { hat: "#4a3a20", tunic: "#6a4a2a", hatKind: "bare" }, // brute
+];
+
+/** Stable per-name monster look — hostile palettes, always bare or capped. */
+export function monsterStyle(name: string): CharStyle {
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) | 0;
+  return MONSTER_STYLES[Math.floor(hash(h, 11) * MONSTER_STYLES.length)]!;
+}
+
 /** Walk-cycle frame for a given clock. */
 export function walkFrame(moving: boolean, time: number): WalkFrame {
   if (!moving) return "idle";

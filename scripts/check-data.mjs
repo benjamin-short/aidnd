@@ -132,9 +132,19 @@ for (const file of listJson(path.join(dataDir, "npcs"))) {
   if (npc && isString(npc.id)) worldNpcIds.add(npc.id);
 }
 
+// --- monster ids (for scene monster hotspot refs; file name is the id) ---
+const monsterIds = new Set();
+for (const file of listJson(path.join(dataDir, "monsters"))) {
+  const monster = readJson(file);
+  if (!monster) continue;
+  const id = isString(monster.id) ? monster.id : path.basename(file, ".json");
+  if (!isString(monster.name)) errors.push(`${file}: monster missing name`);
+  monsterIds.add(id);
+}
+
 // --- scene layouts (walkable playfields) ---
 const PROP_KINDS = new Set(["rect", "circle", "ellipse", "table", "rug", "fireplace", "bar", "shelf", "crate", "barrel", "stall", "tree", "fountain", "lamp"]);
-const HOTSPOT_KINDS = new Set(["npc", "clue", "sign"]);
+const HOTSPOT_KINDS = new Set(["npc", "clue", "sign", "monster"]);
 const FLOOR_PATTERNS = new Set(["planks", "stones", "tiles", "grass", "sand", "none"]);
 
 function leaksSecret(where, text) {
@@ -182,6 +192,10 @@ for (const file of listJson(path.join(dataDir, "scenes"))) {
     }
     if (h.kind === "npc" && h.refId && !worldNpcIds.has(h.refId) && !mysteryNpcIds.has(h.refId)) {
       errors.push(`${file}: npc hotspot "${h.id}" references unknown npc "${h.refId}"`);
+    }
+    if (h.kind === "monster") {
+      if (!h.refId) errors.push(`${file}: monster hotspot "${h.id}" needs a refId (pick a monster)`);
+      else if (!monsterIds.has(h.refId)) errors.push(`${file}: monster hotspot "${h.id}" references unknown monster "${h.refId}"`);
     }
     leaksSecret(`${file}: hotspot "${h.id}" label`, h.label);
     leaksSecret(`${file}: hotspot "${h.id}" prompt`, h.prompt);
