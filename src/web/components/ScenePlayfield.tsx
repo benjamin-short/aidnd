@@ -603,6 +603,14 @@ export function ScenePlayfield({
         } finally {
           ctx.restore();
         }
+        // Ambient dimming for darker rooms (screen space, over everything).
+        const dim = p.layout.light ?? 1;
+        if (dim < 1) {
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = `rgba(6,6,20,${((1 - dim) * 0.85).toFixed(3)})`;
+          ctx.fillRect(0, 0, vp.width, vp.height);
+        }
       }
 
       raf = requestAnimationFrame(step);

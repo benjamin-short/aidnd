@@ -513,6 +513,13 @@ export type WorldLocation = {
   hub?: boolean;
   x: number;
   y: number;
+  /** Map-display footprint (fractions of the map width/height) */
+  w?: number;
+  h?: number;
+  /** Draw this room stacked on another (e.g. a cellar under its tavern) */
+  stackWith?: string;
+  /** Floor level for stacked rooms (0 ground, -1 basement…) */
+  level?: number;
   description: string;
   notes?: string;
   links: string[];
@@ -574,6 +581,10 @@ export type PublicWorldLocation = {
   hub?: boolean;
   x: number;
   y: number;
+  w?: number;
+  h?: number;
+  stackWith?: string;
+  level?: number;
   description: string;
   notes?: string;
   links: string[];
@@ -794,10 +805,17 @@ export function leavePlayfield(sessionId: string) {
   }).catch(() => {});
 }
 
+/** A live player's position, normalized to its room's size (0..1) for the map. */
+export type PartyDot = { userId: string; name: string; scene: string; nx: number; ny: number };
+
 export function getSprites(sessionId: string, revision: string) {
   return request<{
     cellar: string[];
     npcTalks: Record<string, NpcTalk>;
+    /** Locations this player has travelled through — map fog of war */
+    visited?: string[];
+    /** Where every live player stands, normalized per room */
+    party?: PartyDot[];
     sprites: SpriteEntry[];
     scene: string | null;
     combat: CombatState;
@@ -869,6 +887,8 @@ export type SceneLayout = {
   viewport?: { width: number; height: number };
   spawn?: { x: number; y: number };
   dm?: { x: number; y: number };
+  /** Ambient brightness 0 (pitch dark) … 1 (full daylight); default 1 */
+  light?: number;
   floor: { color?: string; pattern?: "planks" | "stones" | "tiles" | "grass" | "sand" | "none" };
   walls: SceneWall[];
   props: SceneProp[];
@@ -946,4 +966,20 @@ export function endNpcTalk(sessionId: string, npcId: string) {
     method: "POST",
     body: JSON.stringify({ npcId }),
   });
+}
+
+// --- admin scene playfields ---
+export function getAdminScene(sceneId: string) {
+  return request<{ layout: Record<string, unknown> | null }>(`/api/admin/scenes/${encodeURIComponent(sceneId)}`);
+}
+
+export function saveAdminScene(sceneId: string, layout: SceneLayout) {
+  return request<{ ok: true; layout: SceneLayout }>(`/api/admin/scenes/${encodeURIComponent(sceneId)}`, {
+    method: "PUT",
+    body: JSON.stringify(layout),
+  });
+}
+
+export function deleteAdminScene(sceneId: string) {
+  return request<{ ok: true }>(`/api/admin/scenes/${encodeURIComponent(sceneId)}`, { method: "DELETE" });
 }

@@ -10,6 +10,7 @@ import {
   type PlayerCombatAction,
   type PublicWorldNpc,
   type NpcTalk,
+  type PartyDot,
   type SceneHotspot,
   type SceneLayout,
   type SessionPayload,
@@ -79,6 +80,9 @@ type Props = {
   slainSpots?: string[];
   /** Live NPC conversations, keyed by npcId — others can listen in. */
   npcTalks?: Record<string, NpcTalk>;
+  /** Live party positions + explored rooms for the in-game map */
+  party?: PartyDot[];
+  visited?: string[];
   onPositionChange: (x: number, y: number, locationId: string) => void;
   onInteract: (sprite: Sprite) => void;
   onNpc?: (hotspot: SceneHotspot, npc: PublicWorldNpc | null) => void;
@@ -156,6 +160,8 @@ export function SpriteScene({
   discoveredClues,
   cellar,
   npcTalks,
+  party,
+  visited,
   slainSpots,
   onPositionChange,
   onInteract,
@@ -622,6 +628,8 @@ export function SpriteScene({
           currentUserId={myUserId || null}
           sessionId={sessionId}
           scene={locationId}
+          party={party}
+          visited={visited}
           diceHistory={diceHistory}
           busy={busy}
           isAdmin={isAdmin}

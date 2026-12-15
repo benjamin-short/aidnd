@@ -7,6 +7,7 @@ import {
   type SessionPayload,
   type UiMessage,
   type NpcTalk,
+  type PartyDot,
   type User,
   type SessionSummary,
   getDifficulties,
@@ -111,6 +112,8 @@ export function App() {
   /** Monster spots defeated this session ("sceneId:hotspotId") */
   const [cellar,setCellar]=useState<string[]>([]);
   const [npcTalks,setNpcTalks]=useState<Record<string, NpcTalk>>({});
+  const [party,setParty]=useState<PartyDot[]>([]);
+  const [visited,setVisited]=useState<string[]>([]);
   const [slainSpots, setSlainSpots] = useState<string[]>([]);
   const [onlineUsers, setOnlineUsers] = useState<{ userId: string; username: string }[]>([]);
   const [ambientOn, setAmbientOn] = useState(isAmbientRunning());
@@ -158,6 +161,8 @@ export function App() {
         if (character) setCharacter(character);
         setCellar(snapshot.cellar ?? []);
         setNpcTalks(snapshot.npcTalks ?? {});
+        setParty(snapshot.party ?? []);
+        setVisited(snapshot.visited ?? []);
         setSlainSpots(slainSpots);
         setOtherSprites(sprites);
       } catch {
@@ -589,6 +594,8 @@ export function App() {
           myUserId={user?.id ?? ""}
           myUsername={user?.username ?? "You"}
           npcTalks={npcTalks}
+          party={party}
+          visited={visited}
           isAdmin={Boolean(user?.admin)}
           character={character}
           combat={combat?.source && combat.source.scene !== scene ? null : combat ?? null}

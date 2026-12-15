@@ -100,6 +100,8 @@ export type SceneLayout = {
   spawn?: { x: number; y: number };
   /** Where the DM stands (optional) */
   dm?: { x: number; y: number };
+  /** Ambient brightness 0 (pitch dark) … 1 (full daylight); default 1 */
+  light?: number;
   floor: SceneFloor;
   walls: SceneWall[];
   props: SceneProp[];
@@ -197,6 +199,7 @@ function parseLayout(raw: Record<string, unknown>): SceneLayout | null {
       : undefined,
     spawn: spawn ? { x: num(spawn.x, 400), y: num(spawn.y, 260) } : undefined,
     dm: dm ? { x: num(dm.x, 0), y: num(dm.y, 0) } : undefined,
+    light: typeof raw.light === "number" && Number.isFinite(raw.light) ? Math.max(0, Math.min(1, raw.light)) : undefined,
     floor: {
       color: str(floor.color),
       pattern: (() => {
@@ -240,6 +243,8 @@ function parseLayout(raw: Record<string, unknown>): SceneLayout | null {
 
 /** Parsed layouts, keyed by location, with the file mtime they were read at. */
 const cache = new Map<string, { layout: SceneLayout | null; mtimeMs: number }>();
+
+export { parseLayout };
 
 export async function loadSceneLayout(locationId: string): Promise<SceneLayout | null> {
   const file = path.join(config.dataDir, "scenes", `${locationId}.json`);
@@ -288,6 +293,7 @@ export function publicSceneLayout(layout: SceneLayout): SceneLayout {
       : {}),
     ...(layout.spawn ? { spawn: { x: layout.spawn.x, y: layout.spawn.y } } : {}),
     ...(layout.dm ? { dm: { x: layout.dm.x, y: layout.dm.y } } : {}),
+    ...(layout.light !== undefined ? { light: layout.light } : {}),
     floor: {
       ...(layout.floor.color ? { color: layout.floor.color } : {}),
       ...(layout.floor.pattern ? { pattern: layout.floor.pattern } : {}),

@@ -1,6 +1,6 @@
 import {Wardrobe} from "./LookPicker";
 import { useEffect, useState } from "react";
-import type { Character, CombatState, DiceResult, PlayerCombatAction, UiMessage } from "../clientApi";
+import type { Character, CombatState, DiceResult, PartyDot, PlayerCombatAction, UiMessage } from "../clientApi";
 import { MapScreen } from "./MapScreen";
 import { CasePanel } from "./CasePanel";
 import { DicePanel } from "./DicePanel";
@@ -43,6 +43,9 @@ type Props = {
   currentUserId: string | null;
   sessionId: string;
   scene: string | null;
+  /** Live party positions + explored rooms for the in-game map */
+  party?: PartyDot[];
+  visited?: string[];
   diceHistory: DiceResult[];
   busy: boolean;
   isAdmin: boolean;
@@ -314,7 +317,7 @@ export function PixelMenu(props: Props) {
           {page === "map" && (
             <div className="px-page">
               <h2 className="px-h">MAP</h2>
-              <MapScreen embedded currentLocationId={props.scene} onClose={onClose} />
+              <MapScreen embedded currentLocationId={props.scene} visited={props.visited} party={props.party} myUserId={props.currentUserId} onClose={onClose} />
             </div>
           )}
           {page === "case" && (

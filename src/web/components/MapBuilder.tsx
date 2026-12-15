@@ -10,13 +10,14 @@ import {
   deleteAdminNpc,
 } from "../clientApi";
 import { MapBuilderCanvas } from "./MapBuilderCanvas";
+import { SceneEditor } from "./SceneEditor";
 
 type Selection =
   | { kind: "location"; id: string }
   | { kind: "scene"; id: string }
   | { kind: "npc"; id: string };
 
-const LOCATION_TYPES = ["room", "area", "tavern", "plaza", "port", "cave", "dungeon", "field", "region"];
+const LOCATION_TYPES = ["room", "area", "tavern", "inn", "plaza", "port", "cave", "dungeon", "field", "wilderness", "region"];
 const SCENE_TYPES = ["scene", "moment", "beat", "event"];
 
 function slugify(s: string): string {
@@ -32,6 +33,7 @@ export function MapBuilder({ onClose }: { onClose: () => void }) {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [draft, setDraft] = useState<Record<string, unknown> | null>(null);
   const [busy, setBusy] = useState(false);
+  const [editingScene, setEditingScene] = useState<string | null>(null);
 
   const selectedMap = useMemo(
     () => world?.maps.find((m) => m.id === selectedMapId) ?? null,
@@ -241,6 +243,10 @@ export function MapBuilder({ onClose }: { onClose: () => void }) {
       notes: String(draft.notes ?? "") || undefined,
       x: Math.max(0, Math.min(1, Number(draft.x ?? selectedLocation.x))),
       y: Math.max(0, Math.min(1, Number(draft.y ?? selectedLocation.y))),
+      w: Math.max(0.05, Math.min(1, Number(draft.w ?? selectedLocation.w ?? 0.2))),
+      h: Math.max(0.05, Math.min(1, Number(draft.h ?? selectedLocation.h ?? 0.14))),
+      stackWith: String(draft.stackWith ?? "") || undefined,
+      level: String(draft.level ?? "") === "" ? undefined : Number(draft.level),
     };
     updateMap((map) => ({
       ...map,
@@ -481,6 +487,31 @@ export function MapBuilder({ onClose }: { onClose: () => void }) {
                       <input type="number" min={0} max={1} step={0.01} value={String(draft.y ?? 0.5)} onChange={(e) => setDraft({ ...draft, y: e.target.value })} />
                     </label>
                   </div>
+                  <div className="mb-xy-row">
+                    <label className="field">
+                      <span>Map width</span>
+                      <input type="number" min={0.05} max={1} step={0.01} value={String(draft.w ?? 0.2)} onChange={(e) => setDraft({ ...draft, w: e.target.value })} />
+                    </label>
+                    <label className="field">
+                      <span>Map height</span>
+                      <input type="number" min={0.05} max={1} step={0.01} value={String(draft.h ?? 0.14)} onChange={(e) => setDraft({ ...draft, h: e.target.value })} />
+                    </label>
+                  </div>
+                  <div className="mb-xy-row">
+                    <label className="field">
+                      <span>Stack on</span>
+                      <select value={String(draft.stackWith ?? "")} onChange={(e) => setDraft({ ...draft, stackWith: e.target.value })}>
+                        <option value="">— own spot —</option>
+                        {selectedMap?.locations.filter((l) => l.id !== selectedLocation.id).map((l) => (
+                          <option key={l.id} value={l.id}>{l.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="field">
+                      <span>Level (−1 = B1)</span>
+                      <input type="number" step={1} value={String(draft.level ?? "")} onChange={(e) => setDraft({ ...draft, level: e.target.value })} placeholder="0" />
+                    </label>
+                  </div>
                   <label className="field">
                     <span>Description</span>
                     <textarea rows={3} value={String(draft.description ?? "")} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
@@ -496,6 +527,9 @@ export function MapBuilder({ onClose }: { onClose: () => void }) {
                       onClick={() => setHub(selectedMap?.hub === selectedLocation.id ? null : selectedLocation.id)}
                     >
                       {selectedMap?.hub === selectedLocation.id ? "★ Hub (click to clear)" : "Set as hub"}
+                    </button>
+                    <button type="button" className="ghost small-btn" onClick={() => setEditingScene(selectedLocation.id)}>
+                      Edit playfield…
                     </button>
                     <button type="button" className="ghost small-btn danger" onClick={() => deleteLocation(selectedLocation.id)}>Delete</button>
                   </div>
@@ -659,6 +693,14 @@ export function MapBuilder({ onClose }: { onClose: () => void }) {
             )}
           </aside>
         </div>
+      )}
+      {editingScene && (
+        <SceneEditor
+          locationId={editingScene}
+          npcs={(world?.npcs ?? []).map((n) => ({ id: n.id, name: n.name }))}
+          locations={allLocations.map((l) => ({ id: l.id, name: l.name }))}
+          onClose={() => setEditingScene(null)}
+        />
       )}
     </div>
   );

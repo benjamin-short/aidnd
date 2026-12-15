@@ -9,6 +9,13 @@ export type WorldLocation = {
   hub?: boolean;
   x: number;
   y: number;
+  /** Map-display footprint (fractions of the map width/height) */
+  w?: number;
+  h?: number;
+  /** Draw this room stacked on another (e.g. a cellar under its tavern) */
+  stackWith?: string;
+  /** Floor level for stacked rooms (0 ground, -1 basement…) */
+  level?: number;
   description: string;
   notes?: string;
   links: string[];
@@ -113,6 +120,10 @@ export async function loadWorld(): Promise<WorldData> {
           hub: Boolean(loc.hub),
           x: Number(loc.x ?? 0.5),
           y: Number(loc.y ?? 0.5),
+          w: typeof loc.w === "number" ? loc.w : undefined,
+          h: typeof loc.h === "number" ? loc.h : undefined,
+          stackWith: typeof loc.stackWith === "string" && loc.stackWith ? loc.stackWith : undefined,
+          level: typeof loc.level === "number" ? loc.level : undefined,
           description: String(loc.description ?? ""),
           notes: loc.notes ? String(loc.notes) : undefined,
           links: Array.isArray(loc.links) ? loc.links.map(String) : [],
@@ -164,6 +175,10 @@ export type PublicWorldLocation = {
   hub?: boolean;
   x: number;
   y: number;
+  w?: number;
+  h?: number;
+  stackWith?: string;
+  level?: number;
   description: string;
   notes?: string;
   links: string[];
@@ -222,6 +237,10 @@ export function publicWorld(world: WorldData): PublicWorld {
         hub: l.hub,
         x: l.x,
         y: l.y,
+        w: l.w,
+        h: l.h,
+        stackWith: l.stackWith,
+        level: l.level,
         description: l.description,
         notes: l.notes,
         links: l.links,

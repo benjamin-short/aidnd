@@ -442,10 +442,27 @@ app.get("/api/session/:id/sprite", async (c) => {
   }
   const scene = sceneFor(session, user?.id ?? null);
   const { combat, slainSpots } = publicSession(session);
+  // Fog of war: rooms this player has travelled through (plus where they stand).
+  const visited = [...new Set([...(session.visitedScenes?.[user?.id ?? ""] ?? []), ...(scene ? [scene] : [])])];
+  // Where every live player stands, normalized to each room's size for the map.
+  const party: { userId: string; name: string; scene: string; nx: number; ny: number }[] = [];
+  for (const sprite of getSpritePositions(session.id)) {
+    const layout = sprite.scene ? await loadSceneLayout(sprite.scene) : null;
+    if (!layout) continue;
+    party.push({
+      userId: sprite.userId,
+      name: session.characters[sprite.userId]?.name ?? "Player",
+      scene: sprite.scene,
+      nx: sprite.x / layout.size.width,
+      ny: sprite.y / layout.size.height,
+    });
+  }
   return c.json({
     ...narratorState(session, c.req.query("revision")),
     cellar: session.flags.filter(flag=>flag.startsWith("cellar:")),
     npcTalks: activeNpcTalks(session),
+    visited,
+    party,
     sprites: getSpritePositions(session.id, scene || undefined).map((sprite) => {
       const sheet = session.characters[sprite.userId];
       return { ...sprite, look: sheet && { race: sheet.race, name: sheet.name, appearance: sheet.appearance } };

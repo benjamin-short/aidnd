@@ -53,6 +53,8 @@ export type SavedSession = {
   invited: string[];
   /** Per-player character sheets, keyed by userId (or "unowned" for legacy saves) */
   characters: Record<string, Character>;
+  /** Locations each player has travelled through, keyed by userId — powers map fog */
+  visitedScenes?: Record<string, string[]>;
   /** Live NPC conversations keyed by npcId — stale ones are ignored, not deleted */
   npcTalks?: Record<string, NpcTalk>;
   /** Starting scene, and fallback for saves predating individual travel. */

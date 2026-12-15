@@ -246,6 +246,14 @@ try {
   await say("a", "Ada");
   talks.npcTalks!.pippa!.updatedAt = Date.now() - 400_000;
   assert.deepEqual(activeNpcTalks(talks), {});
+  // --- map fog of war + playfield lighting ---
+  await setScene("talks", "a", "market-square");
+  assert.ok((await loadSession("talks"))?.visitedScenes?.a?.includes("market-square"));
+  assert.ok(!(await loadSession("talks"))?.visitedScenes?.b?.includes("market-square"));
+  const { parseLayout } = await import("../src/server/sceneLayout.js");
+  assert.equal(parseLayout({ id: "x", light: 2 })?.light, 1);
+  assert.equal(parseLayout({ id: "x", light: 0.4 })?.light, 0.4);
+  assert.equal(parseLayout({ id: "x" })?.light, undefined);
   await cp("data/scenes", join(dir, "scenes"), { recursive: true });
   const { explore } = await import("../src/server/sessions.js");
   const { loadSceneLayout } = await import("../src/server/sceneLayout.js");

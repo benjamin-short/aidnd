@@ -4,6 +4,7 @@ import type { Hono } from "hono";
 import { config } from "./config.js";
 import { authenticateTokenAsync, type User } from "./auth.js";
 import { loadWorld } from "./world.js";
+import { parseLayout, clearSceneLayoutCache } from "./sceneLayout.js";
 
 function bearerToken(c: { req: { header: (n: string) => string | undefined } }): string | undefined {
   const auth = c.req.header("authorization");
@@ -18,6 +19,27 @@ function mapsDir(): string {
 
 function npcsDir(): string {
   return path.join(config.dataDir, "npcs");
+}
+
+function scenesDir(): string {
+  return path.join(config.dataDir, "scenes");
+}
+
+/** Every location id across every map — exits must point at one of these. */
+async function knownLocationIds(): Promise<Set<string>> {
+  const ids = new Set<string>();
+  try {
+    for (const file of await fs.readdir(mapsDir())) {
+      if (!file.endsWith(".json")) continue;
+      const map = await readJsonFile(path.join(mapsDir(), file));
+      for (const l of (map?.locations ?? []) as Record<string, unknown>[]) {
+        if (typeof l?.id === "string") ids.add(l.id);
+      }
+    }
+  } catch {
+    // no maps dir — exits will be rejected, which is the safe outcome
+  }
+  return ids;
 }
 
 async function readJsonFile(filePath: string): Promise<Record<string, unknown> | null> {
@@ -74,6 +96,11 @@ function normalizeLocations(v: unknown): Record<string, unknown>[] {
       hub: Boolean(l.hub),
       x: asNumber(l.x, 0.5),
       y: asNumber(l.y, 0.5),
+      // Map-display hints: room footprint (fractions of the map) and stacking.
+      w: typeof l.w === "number" && Number.isFinite(l.w) ? l.w : undefined,
+      h: typeof l.h === "number" && Number.isFinite(l.h) ? l.h : undefined,
+      stackWith: typeof l.stackWith === "string" && l.stackWith ? l.stackWith : undefined,
+      level: typeof l.level === "number" && Number.isFinite(l.level) ? l.level : undefined,
       description: asString(l.description),
       notes: asString(l.notes) || undefined,
       links: asStringArray(l.links),
@@ -236,6 +263,49 @@ export function adminRoutes(app: Hono): void {
     const filePath = path.join(npcsDir(), `${id}.json`);
     if (!(await readJsonFile(filePath))) return c.json({ error: "NPC not found." }, 404);
     await fs.unlink(filePath);
+    return c.json({ ok: true });
+  });
+
+  // --- scene playfields (walls, props, hotspots, exits, lighting) ---
+  app.get("/api/admin/scenes/:sceneId", async (c) => {
+    const { error } = await requireAdmin(c);
+    if (error) return c.json({ error: error.message }, error.status);
+    const id = slugify(c.req.param("sceneId"));
+    const raw = await readJsonFile(path.join(scenesDir(), `${id}.json`));
+    return c.json({ layout: raw });
+  });
+
+  app.put("/api/admin/scenes/:sceneId", async (c) => {
+    const { error } = await requireAdmin(c);
+    if (error) return c.json({ error: error.message }, error.status);
+    const id = slugify(c.req.param("sceneId"));
+    const body = await c.req.json().catch(() => null);
+    const layout = parseLayout({ ...(body as Record<string, unknown>), id });
+    if (!layout) return c.json({ error: "Scene layout is missing an id or is not valid JSON." }, 400);
+    const locations = await knownLocationIds();
+    for (const exit of layout.exits) {
+      if (!locations.has(exit.to)) {
+        return c.json({ error: `Exit "${exit.id}" leads to unknown location "${exit.to}".` }, 400);
+      }
+    }
+    const ids = new Set<string>();
+    for (const item of [...layout.props, ...layout.hotspots]) {
+      if (ids.has(item.id)) return c.json({ error: `Duplicate id "${item.id}" in the scene.` }, 400);
+      ids.add(item.id);
+    }
+    await writeJsonFile(path.join(scenesDir(), `${id}.json`), layout);
+    clearSceneLayoutCache();
+    return c.json({ ok: true, layout });
+  });
+
+  app.delete("/api/admin/scenes/:sceneId", async (c) => {
+    const { error } = await requireAdmin(c);
+    if (error) return c.json({ error: error.message }, error.status);
+    const id = slugify(c.req.param("sceneId"));
+    const filePath = path.join(scenesDir(), `${id}.json`);
+    if (!(await readJsonFile(filePath))) return c.json({ error: "Playfield not found." }, 404);
+    await fs.unlink(filePath);
+    clearSceneLayoutCache();
     return c.json({ ok: true });
   });
 }

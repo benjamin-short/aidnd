@@ -7,6 +7,8 @@
   "locations": [
     {
       "id": "twisted-tea-kettle",
+      "w": 0.24,
+      "h": 0.2,
       "name": "The Twisted Tea Kettle",
       "type": "tavern",
       "hub": true,
@@ -22,6 +24,8 @@
     },
     {
       "id": "market-square",
+      "w": 0.34,
+      "h": 0.3,
       "name": "Market Square",
       "type": "plaza",
       "hub": false,
@@ -35,6 +39,10 @@
     },
     {
       "id": "kettle-cellar",
+      "w": 0.18,
+      "h": 0.14,
+      "stackWith": "twisted-tea-kettle",
+      "level": -1,
       "name": "The Kettle Cellar",
       "type": "dungeon",
       "x": 0.78,
@@ -43,7 +51,10 @@
       "links": ["twisted-tea-kettle"]
     },
     {
-      "id": "docks",
+            "id": "docks",
+      "w": 0.42,
+      "h": 0.24,
+"id": "docks",
       "name": "The Docks",
       "type": "port",
       "hub": false,

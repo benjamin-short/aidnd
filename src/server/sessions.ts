@@ -1130,6 +1130,9 @@ export async function setScene(sessionId: string, actorUserId: string | null, sc
   if (actorUserId) {
     (session.playerScenes ??= {})[actorUserId] = sceneId;
     clearSpritePosition(sessionId, actorUserId);
+    // Remember the place for the map's fog of war.
+    const visited = session.visitedScenes?.[actorUserId] ?? [];
+    if (!visited.includes(sceneId)) (session.visitedScenes ??= {})[actorUserId] = [...visited, sceneId];
   } else session.scene = sceneId;
   const chip = `Scene: ${sceneId}`;
   session.uiMessages.push({ role: "assistant", content: chip, chip });
