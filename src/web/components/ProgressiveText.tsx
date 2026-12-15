@@ -21,6 +21,7 @@ type Props = {
   replace?: boolean;
   /** Enter (with nothing typed) also advances, like pressing A. */
   advanceOnEnter?: boolean;
+  autoSeconds?: number;
   /** With advanceOnEnter: Enter on the final page calls this (e.g. close the dialog). */
   onDone?: () => void;
   /** How long a chunk lingers before the arrow appears. */
@@ -73,7 +74,7 @@ export function splitChunks(text: string): string[] {
   return out.length > 0 ? out : text.trim() ? [text.trim()] : [];
 }
 
-export function ProgressiveText({ text, streaming = false, instant = false, replace = false, advanceOnEnter = false, onDone, dwellMs = 700 }: Props) {
+export function ProgressiveText({ text, streaming = false, instant = false, replace = false, advanceOnEnter = false, autoSeconds, onDone, dwellMs = 700 }: Props) {
   const chunks = useMemo(() => splitChunks(text), [text]);
   const [shown, setShown] = useState(1);
   const [arrowReady, setArrowReady] = useState(false);
@@ -103,6 +104,23 @@ export function ProgressiveText({ text, streaming = false, instant = false, repl
   const showArrow = !instant && !streaming && arrowReady && hasMore;
 
   const pageMode = replace && !instant;
+  const [remaining, setRemaining] = useState(autoSeconds);
+  // Party polling recreates the close callback. It must not restart the timer.
+  const doneRef = useRef(onDone);
+  useEffect(() => { doneRef.current = onDone; }, [onDone]);
+  useEffect(() => {
+    if (!autoSeconds || !pageMode || streaming) return;
+    let seconds = autoSeconds;
+    setRemaining(seconds);
+    const timer = window.setInterval(() => {
+      seconds--;
+      if (seconds > 0) return setRemaining(seconds);
+      window.clearInterval(timer);
+      if (hasMore) setShown(shown + 1);
+      else doneRef.current?.();
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [autoSeconds, pageMode, streaming, shown, hasMore, text]);
 
   // Enter on an empty input turns the page; on the last page it can finish the dialog.
   // A typed message still sends.
@@ -113,6 +131,7 @@ export function ProgressiveText({ text, streaming = false, instant = false, repl
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Enter" || e.repeat) return;
       const t = e.target;
+      if (t instanceof HTMLElement && t.closest(".party-log")) return;
       if (t instanceof HTMLInputElement && t.value.trim()) return;
       e.preventDefault();
       if (showArrow) setShown((s) => Math.min(s + 1, chunks.length));
@@ -124,6 +143,9 @@ export function ProgressiveText({ text, streaming = false, instant = false, repl
 
   return (
     <div className={`progressive-text${pageMode ? " progressive-replace" : ""}`}>
+      {autoSeconds && pageMode && !streaming && (
+        <span className="page-timer">{hasMore ? "Next" : "Close"} in {remaining ?? autoSeconds}s</span>
+      )}
       {pageMode ? (
         <div className="progressive-body progressive-body-fixed" ref={bodyRef}>
           {chunks[shown - 1] != null && (

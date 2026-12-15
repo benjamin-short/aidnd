@@ -184,6 +184,16 @@ export function SpriteScene({
   const [narratorOpen, setNarratorOpen] = useState(false);
   /** In-scene read-only message (clue found, sign, wave) shown in the dialog band. */
   const [notice, setNotice] = useState<{ title: string; eyebrow: string; text: string; chip?: string; busy: boolean } | null>(null);
+  const [logOpen, setLogOpen] = useState(false);
+  // Ignore historical replies on load. A combat reply can replace an older
+  // entry in place, so checking just the tail would miss delayed narration.
+  const seenReplies = useRef(new Set(messages.map(m => m.narrationId)));
+  const [pendingReplies, setPendingReplies] = useState<UiMessage[]>([]);
+  useEffect(() => {
+    const fresh = messages.filter(m => m.narrationId && !seenReplies.current.has(m.narrationId));
+    for (const m of fresh) seenReplies.current.add(m.narrationId);
+    if (fresh.length && !narratorOpen) setPendingReplies(queue => [...queue, ...fresh]);
+  }, [messages, narratorOpen]);
   const [menuOpen, setMenuOpen] = useState(false);
   const [readyOpen, setReadyOpen] = useState(false);
   const [readyBusy, setReadyBusy] = useState(false);
@@ -333,7 +343,8 @@ export function SpriteScene({
     setNarratorOpen(true);
   };
 
-  const dialogOpen = talkingTo !== null || narratorOpen || notice !== null || readyOpen;
+  const reply = !talkingTo && !narratorOpen && !notice && !readyOpen && !menuOpen ? pendingReplies[0] : undefined;
+  const dialogOpen = talkingTo !== null || narratorOpen || notice !== null || readyOpen || !!reply;
 
   const openMenu = () => {
     setTalkingTo(null);
@@ -483,7 +494,7 @@ export function SpriteScene({
           dmName={dmName}
           dmSnark={dmSnark}
           onInteractDm={handleDm}
-          inputLocked={(dialogOpen && !combat?.active) || readyOpen || menuOpen || busy || !!(hero && combat?.active && combat.resolving)}
+          inputLocked={(dialogOpen && !reply && !combat?.active) || readyOpen || menuOpen || busy || !!(hero && combat?.active && combat.resolving)}
           spawnFrom={spawnFrom}
         />
       )}
@@ -501,6 +512,7 @@ export function SpriteScene({
         <NoticeDialog
           title={notice.title}
           eyebrow={notice.eyebrow}
+          autoSeconds={combat?.active && notice.eyebrow === "narrator" ? 6 : undefined}
           text={notice.text}
           chip={notice.chip}
           busy={notice.busy}
@@ -520,7 +532,15 @@ export function SpriteScene({
           onClose={() => setNarratorOpen(false)}
         />
       )}
-      {!narratorOpen && !talkingTo && !notice && <PartyFeed messages={messages} liveText={liveText} dm={dmName ?? "Narrator"}/>}
+      {reply && (
+        <NoticeDialog key={reply.narrationId} title={dmName ?? "Narrator"} eyebrow="narrator"
+          autoSeconds={combat?.active ? 6 : undefined}
+          text={reply.content} busy={false} onClose={() => setPendingReplies(queue => queue.slice(1))} />
+      )}
+      {!menuOpen && (
+        <PartyLog open={logOpen} toggle={() => setLogOpen(open => !open)} messages={messages}
+          liveText={liveText} exchange={combat?.resolving ? combat.lastExchange : undefined} dm={dmName ?? "Narrator"} />
+      )}
       {error && <p className="px-toast" role="alert">{error}</p>}
       <div className="sprite-hud">
         <span className="sprite-hint">WASD move · E interact · Esc menu</span>
@@ -574,34 +594,57 @@ export function SpriteScene({
   );
 }
 
-function PartyFeed({ messages, liveText, dm }: { messages: UiMessage[]; liveText: string; dm: string }) {
+function PartyLog({ open, toggle, messages, liveText, exchange, dm }: {
+  open: boolean;
+  toggle: () => void;
+  messages: UiMessage[];
+  liveText: string;
+  exchange?: string;
+  dm: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   useEffect(() => {
+    if (!open) follow.current = true;
     const el = ref.current;
     if (el && follow.current) el.scrollTop = el.scrollHeight;
-  }, [messages, liveText]);
+  }, [open, messages, liveText, exchange]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      toggle();
+    };
+    window.addEventListener("keydown", close, true);
+    return () => window.removeEventListener("keydown", close, true);
+  }, [open, toggle]);
   return (
-    <div
-      ref={ref}
-      className="party-feed"
-      role="log"
-      aria-label="Party narration"
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 16;
-      }}
-    >
-      {messages.slice(-16).map((m, i) => (
-        <p key={i}>
-          <b>{m.role === "assistant" ? dm : (m.username ?? "Player")}</b> {m.content}
-        </p>
-      ))}
-      {liveText && (
-        <p>
-          <b>{dm}</b> {liveText}
-        </p>
-      )}
-    </div>
+    <aside className="party-log" aria-label="Party history">
+      <button type="button" className="px-btn log-bubble" aria-controls="party-history" aria-expanded={open}
+        aria-label={open ? "Close party log" : "Open party log"} title="Party log" onClick={toggle}>
+        <svg width="28" height="26" viewBox="0 0 28 26" aria-hidden="true" fill="currentColor">
+          <path d="M4 1h20v2h3v15h-3v2H12l-6 5v-5H4v-2H1V3h3z"/>
+          <path fill="#241b17" d="M6 9h3v3H6zm6 0h3v3h-3zm6 0h3v3h-3z"/>
+        </svg>
+      </button>
+      <section hidden={!open} id="party-history" className="px-panel log-panel">
+        <header>PARTY LOG<button type="button" className="px-btn" onClick={toggle}>Close</button></header>
+        {open && <div ref={ref} className="party-feed" role="log" tabIndex={0} aria-label="Narration and combat"
+          onScroll={e => {
+            const el = e.currentTarget;
+            follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 16;
+          }}>
+          {messages.length === 0 && !liveText && !exchange && <p>No messages yet.</p>}
+          {messages.map((m,i) => <article key={i}>
+            <b>{m.role === "assistant" ? dm : m.username ?? "Player"}</b>
+            {m.chip && <div className="log-roll">{m.chip}</div>}
+            {m.content !== m.chip && <p>{m.content}</p>}
+          </article>)}
+          {exchange && <div className="log-roll">{exchange}</div>}
+          {liveText && <p><b>{dm}</b> {liveText}</p>}
+        </div>}
+      </section>
+    </aside>
   );
 }

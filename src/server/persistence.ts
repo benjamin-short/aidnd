@@ -17,6 +17,7 @@ function normalizeSavedCombat(raw: unknown): CombatState | null {
   return migrateLegacyCombat(raw);
 }
 export type SavedMessage = {
+  narrationId?: string;
   role: "user" | "assistant";
   content: string;
   chip?: string;

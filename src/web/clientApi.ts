@@ -54,6 +54,7 @@ export type Character = {
 };
 
 export type UiMessage = {
+  narrationId?: string;
   role: "user" | "assistant";
   content: string;
   chip?: string;

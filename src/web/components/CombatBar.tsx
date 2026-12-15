@@ -158,11 +158,6 @@ export function CombatBar({
             </span>
           </>
         )}
-        {combat.lastExchange && (
-          <span role="status" className="combat-log" title={combat.lastExchange}>
-            {combat.lastExchange}
-          </span>
-        )}
       </div>
     </div>
   );

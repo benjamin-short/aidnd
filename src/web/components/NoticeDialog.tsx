@@ -13,6 +13,7 @@ export function NoticeDialog({
   text,
   chip,
   busy,
+  autoSeconds,
   onClose,
 }: {
   title: string;
@@ -21,6 +22,7 @@ export function NoticeDialog({
   text: string;
   chip?: string;
   busy: boolean;
+  autoSeconds?: number;
   onClose: () => void;
 }) {
   // Escape closes too, so a keyboard player is never stuck.
@@ -50,7 +52,7 @@ export function NoticeDialog({
           ) : (
             <>
               {chip && <span className="dialog-chip">{chip}</span>}
-              <ProgressiveText text={text} replace advanceOnEnter onDone={onClose} />
+              <ProgressiveText text={text} replace advanceOnEnter autoSeconds={autoSeconds} onDone={onClose} />
             </>
           )}
         </div>

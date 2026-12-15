@@ -926,7 +926,6 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
 /* BG3-style combat strip above the playfield: initiative-ordered avatar
    cards + a one-line action row */
 .combat-bar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; width: 100%; max-width: 960px; padding: 0.3rem 0.45rem; background: #120d0a; border: 2px solid #8a6a3a; box-shadow: 0 0 0 2px #120d0a; font-family: "Press Start 2P", "Courier New", monospace; }
-.combat-log { flex: 1 0 100%; min-width: 0; white-space: pre-line; max-height: 4.5em; overflow-y: auto; color: #ccb99a; font-size: 0.42rem; line-height: 1.5; }
 .combat-distance { font-size: 0.4rem; color: #e89090; }
 .combat-distance.near { color: #bfe0c4; }
 .combat-cards { max-width: 100%; overflow-x: auto; padding: 2px; display: flex; align-items: stretch; gap: 0.3rem; }
@@ -972,6 +971,7 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
 .npc-dialog-log .progressive-para { margin: 0; font-size: 0.6rem; line-height: 2; }
 .npc-dialog-log .continue-arrow { position: absolute; right: 0.9rem; bottom: 0.5rem; margin: 0; }
 .notice-hint { margin: 0; font-family: inherit; font-size: 0.45rem; line-height: 1.6; color: #6a5f4c; text-align: right; }
+.page-timer { align-self: flex-end; color: #f3cd7d; font-size: .5rem; line-height: 1.6; margin-bottom: .25rem; }
 .npc-wait { color: #e8c050; animation: arrow-blink 1s steps(2, jump-none) infinite; }
 .npc-dialog-wrap { position: relative; display: flex; }
 /* stepped pixel tail pointing up out of the bubble */
@@ -1389,10 +1389,18 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
   .map-builder-left, .map-builder-right { max-height: none; }
 }
 
-.party-feed { width: 100%; max-width: 960px; height: 4.5rem; flex: none; overflow-y: auto; background: #171219; padding: .5rem .8rem; border-left: 3px solid #b69857; color: #e6d8bb; font: 15px/1.4 Georgia, serif; }
-.party-feed:empty { display:none; }
-.party-feed p { margin:0 0 .28rem; overflow-wrap:anywhere; }
-.party-feed b { color:#f3cd7d; margin-right:.45rem; }
+.party-log { position: fixed; right: 1rem; bottom: max(1rem, env(safe-area-inset-bottom)); z-index: 45; }
+.party-log .log-bubble { display: grid; place-items: center; width: 3rem; height: 3rem; padding: 0; color: #f3cd7d; }
+.party-log .log-bubble[aria-expanded=true] { color: #fff5d8; border-color: #f3cd7d; }
+.party-log .log-panel { position: absolute; bottom: 3.65rem; right: 0; width: min(25rem, calc(100vw - 2rem)); padding: 0; background: #171219; box-shadow: 0 6px 24px #0009; }
+.party-log .log-panel[hidden] { display: none; }
+.log-panel header { display:flex; justify-content:space-between; align-items:center; background:#32251d; padding:.55rem .8rem; font-size:.58rem; color:#f3cd7d; border-bottom:2px solid #766041; }
+.party-feed { height:min(50dvh, 26rem); overflow-y:auto; overscroll-behavior:contain; padding:.75rem 1rem; color:#e6d8bb; font:16px/1.45 Georgia,serif; overflow-wrap:anywhere; }
+.party-feed article + article { margin-top:.7rem; border-top:1px solid #514134; padding-top:.7rem; }
+.party-feed p { white-space:pre-wrap; margin:.2rem 0; }
+.party-feed b { color:#f3cd7d; }
+.party-feed .log-roll { color:#b5d7c4; white-space:pre-wrap; font:13px/1.45 monospace; margin:.25rem 0; }
+@media (max-width: 1100px) { .px-play .sprite-hud { padding-right:4.25rem; } }
 .look-picker { display:grid; grid-template-columns: minmax(90px,1fr) 1.3fr; gap:.8rem; padding:.9rem; background:#16151f; border:1px solid #766041; }
 .look-stage { display:flex; flex-direction:column; justify-content:center; align-items:center; gap:1rem; background:radial-gradient(ellipse,#3a4055,#181925 75%); border:1px solid #494359; color:#e5c88e; font: 12px monospace; letter-spacing:.13em; text-transform:uppercase; }
 .look-stage .combat-avatar { width:min(100%,130px); filter:drop-shadow(0 6px 0 #100e18); }

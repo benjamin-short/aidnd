@@ -499,22 +499,26 @@ function askNarrator(session: GameSession, prompt: string, onChunk?: (text: stri
 
 async function narrateCombat(session: GameSession, chip: string, narrative: string, actorUserId: string | null) {
   const actor = characterFor(session, actorUserId);
-  const line = { role: "assistant" as const, content: `${actor.name} · ${narrative}`, chip };
+  // Publish the roll immediately, but open the dialog only once the prose is ready.
+  const line: GameSession["uiMessages"][number] = {
+    role: "assistant", content: `${actor.name} · ${narrative}`, chip,
+    narrationId: config.omlx.apiKey ? undefined : randomUUID(),
+  };
   session.uiMessages.push(line);
   if (session.combat) session.combat.lastExchange = chip || narrative;
   const prompt = `${characterBlock(actor, sceneFor(session, actorUserId))}\n${narrative}\n${chip}\nNarrate this exchange briefly for the whole party. Name the actors. Do not invent rolls or damage.`;
   await persist(session);
   if (config.omlx.apiKey) {
     void askNarrator(session, prompt)
+      .catch(() => line.content)
       .then(async (reply) => {
-        if (!reply || sessions.get(session.id) !== session) return;
-        line.content = reply;
+        if (sessions.get(session.id) !== session) return;
+        line.content = reply || line.content;
+        line.narrationId = randomUUID();
         revisions.set(session, (revisions.get(session) ?? 0) + 1);
         await persist(session);
       })
-      .catch(() => {
-        /* The deterministic exchange stays in the journal if narration fails. */
-      });
+      .catch((error) => console.error("Could not save combat narration", error));
   }
   return session;
 }
@@ -1054,7 +1058,7 @@ export async function sendPlayerMessageStream(
   if (locationBlock) augmented += `\n\n${locationBlock}`;
 
   const reply = await askNarrator(session, augmented, onChunk);
-  session.uiMessages.push({ role: "assistant", content: reply });
+  session.uiMessages.push({ role: "assistant", content: reply, narrationId: randomUUID() });
   await persist(session);
   return session;
 }
@@ -1100,7 +1104,7 @@ export async function sendPlayerMessage(
   if (locationBlock) augmented += `\n\n${locationBlock}`;
 
   const reply = await askNarrator(session, augmented);
-  session.uiMessages.push({ role: "assistant", content: reply });
+  session.uiMessages.push({ role: "assistant", content: reply, narrationId: randomUUID() });
   await persist(session);
   return session;
 }
