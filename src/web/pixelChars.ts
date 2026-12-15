@@ -73,7 +73,7 @@ export function characterSprite(
     rows.forEach((row, i) => stamp(13 - Math.floor(row.length / 2), y + i, row));
   const foot = dwarf || gob ? 29 : race === "Elf" ? 33 : 32;
   const wide = orc || dwarf || gender === "Man";
-  // Draw a true right profile and mirror it at bake time. Flex faces the camera.
+  // Three-quarter pose: a narrower far eye and a turned shoulder.
   const profile = facing !== 0 && !flex;
   if (profile) {
     const swing = frame === "a" ? 1 : frame === "b" ? -1 : 0;
@@ -81,15 +81,15 @@ export function characterSprite(
     for (const side of [-1, 1]) {
       const stride = side * swing;
       const hip = side === 1 ? 10 : 13;
-      const toe = swing ? 11 + stride * 4 : hip;
+      const toe = swing ? 11 + stride * 3 : hip;
       const sole = foot - (stride < 0 ? 1 : 0);
       for (let y = 25; y < sole; y++) {
         const x = Math.round(hip + ((toe - hip) * (y - 25)) / (sole - 25));
-        stamp(x, y, side === 1 ? "bBBb" : "bbbb");
+        stamp(x, y, "bbbb");
       }
       stamp(toe, sole - 1, "bbBBBb", "oooooo");
     }
-    if (swing > 0) stamp(16, 20, "TT", "TTT", ".SSS", ".SSS");
+    stamp(16, 18, "TTT", "TTTT", "TTTT", "TTTT", ".SSS", ".SSS");
     layer(
       17,
       ".gggggggg.",
@@ -104,10 +104,9 @@ export function characterSprite(
     );
     if (wide) stamp(7, 18, "TT", "TT", "TT", "TT", "TT", "bb", "TT", "TT");
     if (gender === "Woman") layer(25, "TtttttttttT", "TgggggggggT");
-    if (gender === "Nonbinary") stamp(13, 19, "...gg", "..gg", ".gg", "gg");
+    if (gender === "Nonbinary") stamp(13, 19, "...g", "..g", ".g", "g");
     for (let i = 0; i < 7; i++)
-      stamp(10 - Math.round(swing * i * 0.85), 18 + i, [".LL.", "TttT", "TttT", "TttT", ".bb.", ".ss.", ".SS."][i]!);
-    // Single visible eye, stepped nose and chin, hair mass behind the ear.
+      stamp(8 - Math.round(swing * i * 0.5), 18 + i, [".tt.", "TttT", "TttT", "TttT", ".TT.", ".ss.", ".SS."][i]!);
     stamp(
       7,
       7,
@@ -116,14 +115,14 @@ export function characterSprite(
       "Ssssssssssss",
       "Ssssssssssss",
       "Ssssssssssss",
-      "Sssssssssees",
-      "Ssssssssseesss",
-      ".SssssssssssSS",
+      "Ssssseessses",
+      "SsssseesssesS",
+      ".Sssssssssss",
       "..Ssssssssss",
       "...SSSSSSSSS",
     );
-    if (gender === "Woman") stamp(17, 15, "rr");
-    if (orc || gob) stamp(17, 13, "..SSss", ".wsssS", ".wwSS");
+    if (gender === "Woman") stamp(15, 15, "rr");
+    if (orc || gob) stamp(12, 14, "w.....w", "wwSooSw");
     if (style.beard !== "None") {
       stamp(12, 14, "Hh.....", "Hhhhhhh", ".HhhhhhH", "..HhhhH", "...HHH");
       if (style.beard === "Braided") stamp(15, 19, "hHh", "Hhh", "ggg", ".H");
@@ -188,7 +187,7 @@ export function characterSprite(
   }
   if (hair !== "Bald") {
     layer(6, "..hhhhhhhh..", ".hllhhhhhhh.", "hlhhhhhhhhhH", "hhhhhHHhhhHH", "HHH......HHH");
-    if (profile) stamp(7, 9, "hhhhhhh", "hhhhhhH", "hhhhhH", "hhhhhH", "hhhhH", "hhhH", "HHH");
+    if (profile) stamp(7, 9, "hhhhhh", "hhhhH", "hhhH", "hhhH", "hhH", "hhH");
     if (hair === "Sweep") layer(9, "hhhhhhHHhhHH", "HhhhHH....HH", "HhH.......HH", "HH.........H");
     if (hair === "Crest") layer(3, "..lHH.", ".llhhH", "lhhhhH", ".hhhhh", ".HhhhH", "..HHH.");
     if (hair === "Curls")
@@ -249,7 +248,7 @@ export function characterSprite(
       );
       for (let y = 10; y < 18; y++) {
         stamp(5, y, "aD");
-        if (profile) stamp(6, y, "DaaaaD");
+        if (profile) stamp(6, y, "DaaaD");
         else stamp(19, y, "aD");
       }
       break;
@@ -260,7 +259,7 @@ export function characterSprite(
   }
   if (profile) {
     if (race === "Elf" || gob || orc) stamp(5, 10, "s......", "sss....", ".Ssssss", "..SSssS", "....Sg.");
-    else if (headwear !== "Hood") stamp(10, 12, "ssS", "sSS", ".S.");
+    else if (headwear !== "Hood") stamp(9, 12, "ssS", "sSS");
     if (mystic) stamp(17, 10, "q");
     if (headwear === "Feather cap") stamp(18, 9, "DDDD");
   }
@@ -293,12 +292,12 @@ export function characterSprite(
       S: shade(skin, -0.24),
       h: hairColor,
       H: shade(hairColor, -0.37),
-      l: shade(hairColor, 0.27),
+      l: hairColor,
       t: tunic,
       T: shade(tunic, -0.39),
-      L: shade(tunic, 0.35),
+      L: tunic,
       a: hatColor,
-      A: shade(hatColor, 0.32),
+      A: hatColor,
       D: shade(hatColor, -0.37),
       g: trim,
       G: shade(trim, 0.48),
