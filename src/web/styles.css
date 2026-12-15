@@ -923,15 +923,30 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
 .playfield-chip { position: absolute; top: 0.75rem; left: 0.75rem; padding: 0.4rem 0.7rem; border-radius: 0; background: #120d0a; border: 2px solid #8a6a3a; box-shadow: 0 0 0 2px #120d0a; color: #f0e4c8; font-family: "Press Start 2P", "Courier New", monospace; font-size: 0.55rem; line-height: 1; pointer-events: none; }
 .playfield-error { display: flex; flex-direction: column; align-items: center; gap: 0.75rem; padding: 2rem; }
 
-/* BG3-style combat strip under the playfield — one compact line */
-.combat-bar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; width: 100%; max-width: 960px; padding: 0.3rem 0.55rem; background: #120d0a; border: 2px solid #8a6a3a; box-shadow: 0 0 0 2px #120d0a; font-family: "Press Start 2P", "Courier New", monospace; }
-.combat-turn { color: #f4d878; font-size: 0.5rem; line-height: 1; white-space: nowrap; }
-.combat-meta { color: #b09a7a; font-size: 0.42rem; line-height: 1.4; }
-.combat-meta b.spent { color: #e89090; font-weight: 400; }
+/* BG3-style combat strip above the playfield: initiative-ordered avatar
+   cards + a one-line action row */
+.combat-bar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; width: 100%; max-width: 960px; padding: 0.3rem 0.45rem; background: #120d0a; border: 2px solid #8a6a3a; box-shadow: 0 0 0 2px #120d0a; font-family: "Press Start 2P", "Courier New", monospace; }
+.combat-log { flex: 1 0 100%; width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #ccb99a; font-size: 0.42rem; line-height: 1.5; }
+.combat-distance { font-size: 0.4rem; color: #e89090; }
+.combat-distance.near { color: #bfe0c4; }
+.combat-cards { max-width: 100%; overflow-x: auto; padding: 2px; display: flex; align-items: stretch; gap: 0.3rem; }
+.combat-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0.2rem; min-width: 58px; padding: 0.25rem 0.3rem 0.3rem; background: #1a1410; border: 2px solid #4a3a2a; cursor: pointer; color: #e8dcc8; font-family: inherit; text-align: center; }
+.combat-card.mine { cursor: default; border-color: #6a5a3a; }
+.combat-card.selected { border-color: #f4d878; box-shadow: 0 0 0 1px #f4d878, 0 0 12px rgba(244, 216, 120, 0.25); }
+.combat-card.acting { border-color: #bfe0c4; }
+.combat-card.dead { opacity: 0.4; filter: grayscale(0.9); cursor: default; }
+.combat-card:not(.mine):not(.dead):hover { border-color: #c9a84c; }
+.combat-avatar { width: 25px; height: auto; image-rendering: pixelated; }
+.combat-card-name { font-size: 0.34rem; line-height: 1.3; max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.combat-card-hp { font-size: 0.38rem; color: #b09a7a; }
+.combat-card.dead .combat-card-hp { color: #e89090; }
+.combat-card-init { position: absolute; top: 0.15rem; right: 0.2rem; font-size: 0.4rem; color: #f4d878; }
+.combat-controls { flex: 1 1 380px; display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; margin-left: auto; }
 .combat-move { color: #f0e4c8; font-size: 0.45rem; line-height: 1; white-space: nowrap; }
 .combat-move.spent { color: #e89090; }
-.combat-outlaw { color: #e89090; font-size: 0.42rem; line-height: 1; }
-.combat-bar-actions { display: flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; margin-left: auto; }
+.combat-flag { color: #bfe0c4; font-size: 0.4rem; line-height: 1; white-space: nowrap; }
+.combat-flag.spent { color: #e89090; }
+.combat-bar-actions { display: flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; }
 .combat-bar .px-btn { font-size: 0.42rem; padding: 0.38rem 0.45rem; }
 
 /* NPC/narrator dialogue — pixel-art speech bubble, bottom-right corner */

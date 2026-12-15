@@ -83,31 +83,23 @@ place a hostile sprite in a playfield. Pressing **E** near one (or clicking
 it) starts a fight with that monster via `POST /api/session/:id/combat/start`
 with `{ hotspotId }`.
 
-Fights use **Baldur's Gate 3 / D&D 5e rules** (see `data/rules/combat.md`,
-engine in `src/server/combat.ts`):
+The Docks hotspot has `"group": ["goblin"]`, so its lead goblin brings a
+second goblin. Each gets its own initiative, position, turn and HP. Click an
+enemy sprite or its card above the map to select a target. Gold marks your
+target and green marks the acting combatant. Melee reach is 6 ft (60 px).
 
-- **Initiative** — d20 + DEX mod for everyone, rolled once, highest acts
-  first (ties favor the player). The order stands all fight: a monster that
-  wins strikes as combat begins, and thereafter acts on its slot when the
-  player ends a turn. The round advances when the initiative cursor wraps.
-- **One action per turn** — ATTACK, DASH (movement doubled), DISENGAGE (no
-  opportunity attacks), DODGE (attacks against you at disadvantage), then
-  END TURN (`POST /combat/turn` with `{ action, movementUsed, playerPos }`).
-- **Reach** — melee only connects within 6 ft (60 px); the server rejects
-  attacks from further away and the combat bar shows OUT OF REACH.
-- **Monsters move** — on its slot the monster closes distance (up to its
-  Speed) and strikes if it arrives within reach; its live position is in
-  `combat.monsterPos` and the sprite is drawn there.
-- **Reactions** — breaking away from *within the monster's reach* provokes
-  its opportunity attack unless you Disengaged.
-- **Movement** — Speed 30 ft at 10 px/ft: during a fight the playfield
-  enforces a 300 px per-turn budget (walking stops when it's spent; Dash
-  doubles it). The walked distance is reported with each action.
-- **Combat bar** — a BG3-style strip under the playfield shows the turn
-  banner, movement meter, and the action buttons (`src/web/components/
-  CombatBar.tsx`); the menu keeps the fight intel and END COMBAT.
-- Bonus actions exist as a slot but nothing grants one at level 1.
-
+- **Multiplayer:** session players within 30 ft of a living foe in the same
+  scene join automatically, including mid-fight. `JOIN_RADIUS` in
+  `src/server/combat.ts` controls that distance. Players outside the fight
+  can still move. A participant can skip a disconnected player's turn after
+  their sprite presence expires (10 s). The host or initiator can end combat.
+- **Turns:** d20 + DEX, highest first, ties favor heroes. Move 30 ft and
+  attack, Dash, Dodge or Disengage, then END TURN. Fighters can use Second
+  Wind once per encounter as a bonus action. See `data/rules/combat.md`.
+- **API:** `POST /combat/turn` accepts `action`, `targetId`, `movementUsed`,
+  `playerPos` and the `path` since the previous action. The server validates
+  turn ownership, movement budget, reach and targets. A route leaving melee
+  reach provokes an opportunity attack unless Disengage was active.
 - Victory records a `slain:<scene>:<hotspotId>` session flag, exposed as
   `slainSpots` — the monster is not drawn again and the spot stays cleared
   for the rest of the session.
@@ -117,5 +109,5 @@ engine in `src/server/combat.ts`):
 
 - API key stays on the server; browser only talks to `/api/*`.
 - Saves are written on every turn.
-- Combat is turn-based (goblin) with HP tracked on the sheet.
+- Combat is turn-based (heroes and monster groups) with HP tracked on the sheet.
 - oMLX may handle only one heavy request at a time — avoid parallel chat calls.

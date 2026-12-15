@@ -4,10 +4,17 @@ import { config } from "./config.js";
 import { buildCharacter, type Character, type CharacterInput } from "./character.js";
 import { abilityMod } from "./tools.js";
 import type { DiceResult } from "./dice.js";
-import type { CombatState } from "./combat.js";
+import { migrateLegacyCombat, type CombatState } from "./combat.js";
+
 import type { AdventureId } from "./adventures.js";
 import type { DifficultyId } from "./difficulty.js";
 
+/** Saves from before combatants existed carry a single `monster` field. */
+function normalizeSavedCombat(raw: unknown): CombatState | null {
+  if (!raw || typeof raw !== "object") return null;
+  if (Array.isArray((raw as { combatants?: unknown }).combatants)) return raw as CombatState;
+  return migrateLegacyCombat(raw);
+}
 export type SavedMessage = {
   role: "user" | "assistant";
   content: string;
@@ -106,7 +113,7 @@ export async function loadSession(id: string): Promise<SavedSession | null> {
             [data.ownerId ?? "unowned"]: buildCharacter(data.character as CharacterInput),
           },
       flags: data.flags ?? [],
-      combat: data.combat ?? null,
+      combat: normalizeSavedCombat(data.combat),
       uiMessages: data.uiMessages ?? [],
       llmMessages: data.llmMessages ?? [],
     };

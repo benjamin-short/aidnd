@@ -1,3 +1,4 @@
+import { getSpritePositions } from "./spritePresence.js";
 import { randomUUID, randomBytes } from "node:crypto";
 import { getOrCreateHero, saveCharacter, type Character } from "./character.js";
 import { loadRosterCharacter, updateRosterCharacter } from "./characterStore.js";
@@ -24,13 +25,17 @@ import { abilityMod } from "./tools.js";
 import type { DifficultyId } from "./difficulty.js";
 import { getAdventure, getDifficultyForAdventure, type AdventureId } from "./adventures.js";
 import {
+  addHero, JOIN_RADIUS, type PlayerCombatant,
   createCombat,
+  livingMonsters,
   monsterAttack,
   monsterHpBar,
   playerAttack,
   MOVEMENT_PER_TURN,
-  PX_PER_FT,
   REACH_PX,
+  type CombatState,
+  type MonsterCombatant,
+  type MonsterSeed,
   type MonsterStats,
   type PlayerCombatAction,
 } from "./combat.js";
@@ -327,6 +332,8 @@ export async function joinLobby(
     session.players.push(userId);
     session.ready = [];
   }
+  // Reconnecting cannot swap a combatant's sheet mid-fight.
+  if (session.combat?.active && heroes(session.combat).some(h => owner(session,h) === userId)) return session;
   // Give the joiner their own sheet — loaded from their roster (character travels with the player)
   let resolved = character;
   if (characterId) {
@@ -432,23 +439,33 @@ async function narrateAction(
   return session;
 }
 
+const resolving = new WeakSet<GameSession>();
+
 async function narrateCombat(
   session: GameSession,
   chip: string,
   narrative: string,
   actorUserId: string | null,
 ): Promise<GameSession> {
-  const charCtx = characterBlock(characterFor(session, actorUserId), session.scene);
-  const lore = await retrieveLore("combat encounter goblin", 2);
-  const loreBlock = formatLoreContext(lore);
-  let augmented = `${charCtx}\n\n${narrative}\n${chip}`;
-  if (loreBlock) augmented += `\n\nRelevant Info:\n${loreBlock}`;
-  augmented += `\n\nNarrate the combat outcome vividly but concisely. Do not invent damage beyond the tool results.`;
-
-  const { reply, messages } = await generateResponse(session.llmMessages, augmented);
-  session.llmMessages = messages;
-  session.uiMessages.push({ role: "assistant", content: reply, chip });
-  await persist(session);
+  resolving.add(session);
+  try {
+    const charCtx = characterBlock(characterFor(session, actorUserId), session.scene);
+    let content = narrative;
+    try {
+      const lore = formatLoreContext(await retrieveLore("combat encounter goblin", 2));
+      const prompt = `${charCtx}\n${lore}\n${narrative}\n${chip}\nNarrate this exchange concisely. Do not invent rolls or damage.`;
+      const result = await generateResponse(session.llmMessages, prompt);
+      session.llmMessages = result.messages;
+      content = result.reply || narrative;
+    } catch {
+      // Narrator downtime must not lose a resolved turn or invite a duplicate action.
+    }
+    if (session.combat) session.combat.lastExchange = chip || narrative;
+    session.uiMessages.push({ role: "assistant", content, chip });
+    await persist(session);
+  } finally {
+    resolving.delete(session);
+  }
   return session;
 }
 
@@ -462,6 +479,7 @@ export async function performAction(
   if (!session) throw new Error("Session not found. Start a new adventure.");
 
   const char = characterFor(session, actorUserId);
+  if (session.combat?.active) throw new Error("Use combat actions during combat.");
   let result: ActionResult;
 
   switch (kind) {
@@ -484,54 +502,189 @@ export async function performAction(
   return narrateAction(session, result, opts.userText ?? result.label, actorUserId);
 }
 
+type Point = { x: number; y: number };
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+const heroes = (combat: CombatState) => combat.combatants.filter((c): c is PlayerCombatant => c.kind === "player");
+const owner = (session: GameSession, hero: PlayerCombatant) => hero.userId ?? session.ownerId;
+
+function offlineTurn(session: GameSession) {
+  const fight = session.combat;
+  if (!fight?.active || !fight.source || !fight.initiative) return false;
+  const { order, cursor } = fight.initiative;
+  const actor = heroes(fight).find((h) => h.id === order[cursor]);
+  return !!actor && !getSpritePositions(session.id, fight.source.scene).some((p) => p.userId === owner(session, actor));
+}
+
+export async function recruitNearby(session: GameSession, opening = false) {
+  const fight = session.combat;
+  if (!fight?.active || !fight.source) return;
+  let changed = false;
+  for (const point of getSpritePositions(session.id, fight.source.scene)) {
+    const id = point.userId;
+    const sheet = session.characters[id];
+    if (!session.players.includes(id) || !sheet || sheet.hp <= 0 || heroes(fight).some((h) => owner(session, h) === id))
+      continue;
+    if (!livingMonsters(fight).some((m) => m.pos && distance(m.pos, point) <= JOIN_RADIUS)) continue;
+    addHero(fight, id, sheet, point, opening);
+    changed = true;
+  }
+  if (changed && !opening) await persist(session);
+}
+
+/** Resolve automatic slots, stopping at the next conscious hero. */
+function advance(session: GameSession, fight: CombatState, chips: string[], lines: string[], opening = false) {
+  const init = fight.initiative!;
+  const step = () => {
+    init.cursor = (init.cursor + 1) % init.order.length;
+    if (!init.cursor) fight.round++;
+  };
+  if (!opening) step();
+  while (true) {
+    const living = heroes(fight).filter((h) => characterFor(session, owner(session, h)).hp > 0);
+    if (!living.length) {
+      fight.active = false;
+      lines.push("The party is down.");
+      return;
+    }
+    const c = fight.combatants.find((c) => c.id === init.order[init.cursor])!;
+    if (c.kind === "player" && living.includes(c)) {
+      c.dodging = fight.dodging = fight.disengaged = fight.actionUsed = false;
+      fight.movement = { used: 0, max: MOVEMENT_PER_TURN };
+      return;
+    }
+    if (c.kind === "monster" && c.alive) {
+      c.reacted = false;
+      const gap = (h: PlayerCombatant) => (c.pos && h.pos ? distance(c.pos, h.pos) : 0);
+      const target = living.sort((a, b) => gap(a) - gap(b))[0]!;
+      const uid = owner(session, target);
+      monsterSlotStrike(session, uid, fight, characterFor(session, uid), c, target.pos ?? null, chips, lines);
+    }
+    step();
+  }
+}
+
+function monsterSlotStrike(
+  session: GameSession,
+  actorUserId: string | null,
+  combat: CombatState,
+  actor: Character,
+  monster: MonsterCombatant,
+  playerPos: { x: number; y: number } | null,
+  chips: string[],
+  lines: string[],
+  opts: { chipLabel?: string; line?: string } = {},
+): boolean {
+  if (monster.pos && playerPos) {
+    const dx = playerPos.x - monster.pos.x;
+    const dy = playerPos.y - monster.pos.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > REACH_PX) {
+      const stride = Math.min(MOVEMENT_PER_TURN, dist - (REACH_PX - 1));
+      monster.pos = {
+        x: monster.pos.x + (dx / dist) * stride,
+        y: monster.pos.y + (dy / dist) * stride,
+      };
+      // Fan out around the target rather than stacking on a single pixel.
+      const others = livingMonsters(combat).filter((m) => m !== monster);
+      const clear = (point: Point) => others.every((m) => !m.pos || distance(m.pos, point) >= 38);
+      if (!clear(monster.pos) && dist - stride <= REACH_PX) {
+        const angle = Math.atan2(-dy, -dx);
+        for (const offset of [1, -1, 2, -2, 3]) {
+          const candidate = {
+            x: playerPos.x + (REACH_PX - 1) * Math.cos(angle + offset),
+            y: playerPos.y + (REACH_PX - 1) * Math.sin(angle + offset),
+          };
+          if (
+            clear(candidate) &&
+            distance(candidate, { x: playerPos.x - dx, y: playerPos.y - dy }) <= MOVEMENT_PER_TURN
+          ) {
+            monster.pos = candidate;
+            break;
+          }
+        }
+      }
+      lines.push(`The ${monster.name} closes the distance.`);
+    }
+    const after = Math.hypot(playerPos.x - monster.pos.x, playerPos.y - monster.pos.y);
+    if (after > REACH_PX) return false; // still out of reach — no swing this slot
+  }
+  const mResult = monsterAttack(
+    actor,
+    monster,
+    !!heroes(combat).find((h) => owner(session, h) === actorUserId)?.dodging,
+  );
+  actor.hp = mResult.characterHpAfter;
+  setCharacter(session, actorUserId, actor);
+  combat.lastAction = "monster";
+  chips.push(
+    `${monster.name} vs ${actor.name} ${opts.chipLabel ?? "attacks"}: ${mResult.hit ? "HIT" : "MISS"} · ${mResult.attackRoll} vs AC ${actor.ac}${mResult.disadvantage ? " · disadvantage" : ""} · damage ${mResult.damage} (${mResult.dmgBreakdown})`,
+  );
+  lines.push(opts.line ?? `The ${monster.name} seizes its opening.`);
+  return mResult.defeated;
+}
+
 export async function startCombat(
   sessionId: string,
   actorUserId: string | null,
   monsterName = "goblin",
   source?: { scene: string; hotspotId: string } | null,
   monsterPos?: { x: number; y: number } | null,
+  group: string[] = [],
+  startPos?: Point,
 ): Promise<GameSession> {
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found. Start a new adventure.");
-  if (session.combat?.active) throw new Error("A fight is already in progress.");
+  if (resolving.has(session) || session.combat?.active) throw new Error("A fight is already in progress.");
 
-  const stats = await loadMonsterStats(monsterName);
-  if (!stats) throw new Error(`Monster "${monsterName}" not found in data/monsters/`);
-
+  if (source && session.flags.includes(`slain:${source.scene}:${source.hotspotId}`))
+    throw new Error("Encounter already cleared.");
   const actor0 = characterFor(session, actorUserId);
-  // Initiative: d20 + DEX mod (see data/rules/combat.md)
-  const playerInit = { roll: 1 + Math.floor(Math.random() * 20), mod: abilityMod(actor0.stats.dex) };
-  session.combat = createCombat(stats.name, stats, playerInit, source, monsterPos);
+  if (actor0.hp <= 0) throw new Error("Rest before starting another encounter.");
+  const sprite = source && getSpritePositions(session.id, source.scene).find((p) => p.userId === actorUserId);
+  // The engaged monster leads; any `group` members join, spread around it
+  const refIds = [monsterName, ...(group ?? [])];
+  const seeds: MonsterSeed[] = [];
+  for (let i = 0; i < refIds.length; i++) {
+    const stats = await loadMonsterStats(refIds[i]!);
+    if (!stats) throw new Error(`Monster "${refIds[i]}" not found in data/monsters/`);
+    let pos: { x: number; y: number } | null = null;
+    if (monsterPos) {
+      if (i === 0) pos = { ...monsterPos };
+      else {
+        const angle = i * 2.1; // ring around the origin
+        pos = { x: monsterPos.x + Math.cos(angle) * 42, y: monsterPos.y + Math.sin(angle) * 42 };
+      }
+    }
+    seeds.push({ refId: refIds[i]!, stats, pos, hotspotId: source?.hotspotId });
+  }
+
+  // Initiative: d20 + DEX mod per combatant (see data/rules/combat.md)
+  if (resolving.has(session) || session.combat?.active) throw new Error("A fight is already in progress.");
+  session.combat = createCombat({
+    playerName: actor0.name,
+    playerDexMod: abilityMod(actor0.stats.dex),
+    monsters: seeds,
+    source,
+  });
   const combat = session.combat;
   const init = combat.initiative!;
   const chips: string[] = [];
-  const lines: string[] = [`The ${combat.monster.name} emerges! ${stats.notes ?? ""}`.trim()];
+  const monsterNames = livingMonsters(combat).map((m) => m.name);
+  const lines: string[] = [
+    `${monsterNames.join(", ")} ${monsterNames.length > 1 ? "emerge" : "emerges"} from the shadows! ${seeds[0]!.stats.notes ?? ""}`.trim(),
+  ];
 
-  // Whoever rolled highest acts first — resolve monster initiative slots
-  // before the player's first turn (a monster that won strikes now).
-  let down = false;
-  while (init.order[init.cursor] === "monster") {
-    const mResult = monsterAttack(actor0, combat);
-    actor0.hp = mResult.characterHpAfter;
-    setCharacter(session, actorUserId, actor0);
-    combat.lastAction = "monster";
-    chips.push(
-      `${combat.monster.name} strikes first: ${mResult.hit ? "HIT" : "MISS"} · ${mResult.attackRoll} vs AC ${actor0.ac} · damage ${mResult.damage} (${mResult.dmgBreakdown})`,
-    );
-    lines.push(`The ${combat.monster.name} is quicker — it strikes before you can act.`);
-    init.cursor = (init.cursor + 1) % init.order.length;
-    if (init.cursor === 0) combat.round += 1;
-    down = actor0.hp <= 0;
-    break; // one slot per round — the cursor now sits on the player
-  }
-  if (down) combat.active = false;
+  const leader = heroes(combat)[0]!;
+  leader.userId = actorUserId;
+  leader.pos = startPos ?? (sprite ? { x: sprite.x, y: sprite.y } : monsterPos);
+  await recruitNearby(session, true);
+  advance(session, combat, chips, lines, true);
 
-  const initLine = `Initiative: ${init.rolls.map((r) => `${r.who === "player" ? "you" : combat.monster.name} ${r.total}`).join(" · ")}`;
-  const chip = [
-    `Combat begins — ${monsterHpBar(combat)}`,
-    initLine,
-    ...chips,
-  ].join("\n");
+  const initLine = `Initiative: ${[...combat.combatants]
+    .sort((a, b) => init.order.indexOf(a.id) - init.order.indexOf(b.id))
+    .map((c) => `${c.name} ${c.initiative.total}`)
+    .join(" · ")}`;
+  const chip = [`Combat begins — ${monsterHpBar(combat)}`, initLine, ...chips].join("\n");
   await narrateCombat(session, chip, lines.join(" "), actorUserId);
   return session;
 }
@@ -547,8 +700,8 @@ export async function startCombat(
  *
  * `movementUsed` is the distance the player walked this turn and `playerPos`
  * is where they stand — both reported by the client (the playfield enforces
- * the movement budget locally). Reach is measured against the monster's
- * position in the scene, which the monster updates as it closes distance.
+ * the movement budget locally). `targetId` picks which monster the attack
+ * swings at; a pack requires an explicit target.
  */
 export async function combatPlayerAction(
   sessionId: string,
@@ -556,9 +709,12 @@ export async function combatPlayerAction(
   action: PlayerCombatAction = "attack",
   movementUsed?: number,
   playerPos?: { x: number; y: number } | null,
+  targetId?: string | null,
+  path: Point[] = [],
 ): Promise<GameSession> {
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found. Start a new adventure.");
+  if (resolving.has(session)) throw new Error("The previous turn is resolving.");
   if (!session.combat?.active) throw new Error("No combat is active.");
 
   const combat = session.combat;
@@ -566,62 +722,86 @@ export async function combatPlayerAction(
   const lines: string[] = [];
   const chips: string[] = [];
 
-  // Legacy saves predate the cursor — resume from the top of the order
-  if (combat.initiative && combat.initiative.cursor == null) combat.initiative.cursor = 0;
-
-  // Record how far the player walked this turn (clamped to the budget)
-  if (typeof movementUsed === "number" && Number.isFinite(movementUsed)) {
-    combat.movement = {
-      used: Math.max(0, Math.min(combat.movement.max, Math.round(movementUsed))),
-      max: combat.movement.max,
-    };
+  const init = combat.initiative!;
+  const hero = heroes(combat).find((h) => h.id === init.order[init.cursor]);
+  if (action === "skip-offline") {
+    const participant = heroes(combat).some((h) => owner(session, h) === actorUserId && h !== hero);
+    if (!hero || !participant || !offlineTurn(session)) throw new Error("That turn cannot be skipped.");
+    lines.push(`${hero.name} is offline and passes their turn.`);
+    advance(session, combat, chips, lines);
+    return narrateCombat(session, chips.join("\n"), lines.join(" "), actorUserId);
   }
-
-  /** The monster swings at the player; returns true if it brought her down. */
-  const monsterStrike = (chipLabel: string, line: string): boolean => {
-    const mResult = monsterAttack(actor, combat);
-    actor.hp = mResult.characterHpAfter;
+  if (!hero || owner(session, hero) !== actorUserId || actor.hp <= 0) throw new Error("It is not your turn.");
+  const finish = (narrative: string) =>
+    narrateCombat(session, `${actor.name} · ${chips.join("\n") || narrative}`, narrative, actorUserId);
+  const before = hero.pos;
+  if (before && (!playerPos || !Number.isFinite(playerPos.x) || !Number.isFinite(playerPos.y)))
+    throw new Error("Position required.");
+  const route = before && playerPos ? [before, ...path, playerPos] : [];
+  let moved = 0;
+  for (let i = 1; i < route.length; i++) moved += distance(route[i - 1]!, route[i]!);
+  const used = Math.max(movementUsed ?? 0, combat.movement.used + moved);
+  if (!Number.isFinite(used) || used > combat.movement.max + 0.01) throw new Error("Movement budget exceeded.");
+  if (
+    action === "second-wind" &&
+    (hero.windUsed || actor.charClass.toLowerCase() !== "fighter" || actor.hp >= actor.maxHp)
+  )
+    throw new Error("Second Wind unavailable.");
+  if (action !== "end-turn" && action !== "second-wind" && combat.actionUsed) throw new Error("Action already spent.");
+  const foes = livingMonsters(combat);
+  const target = foes.find((m) => m.id === targetId) ?? (!targetId && foes.length === 1 ? foes[0] : null);
+  if (action === "attack") {
+    if (!target) throw new Error("Select a living enemy.");
+    if (target.pos && (!playerPos || distance(target.pos, playerPos) > REACH_PX))
+      throw new Error("Out of reach — move closer.");
+  }
+  combat.movement.used = Math.min(used, combat.movement.max);
+  if (playerPos && combat.source) hero.pos = { x: playerPos.x, y: playerPos.y };
+  // Resolve exits before the requested action (including Disengage).
+  if (before && playerPos && !combat.disengaged) {
+    for (const m of foes) {
+      const pos = m.pos;
+      if (
+        !pos ||
+        m.reacted ||
+        !route.some((pt, i) => i > 0 && distance(route[i - 1]!, pos) <= REACH_PX && distance(pt, pos) > REACH_PX)
+      )
+        continue;
+      m.reacted = true;
+      if (
+        monsterSlotStrike(session, actorUserId, combat, actor, m, null, chips, lines, {
+          chipLabel: "opportunity attack",
+        })
+      ) {
+        advance(session, combat, chips, lines);
+        return finish(`${actor.name} falls while moving. ${lines.join(" ")}`);
+      }
+    }
+  }
+  if (action === "second-wind") {
+    hero.windUsed = true;
+    const healed = Math.min(actor.maxHp - actor.hp, 2 + Math.floor(Math.random() * 10));
+    actor.hp += healed;
     setCharacter(session, actorUserId, actor);
-    combat.lastAction = "monster";
-    chips.push(
-      `${combat.monster.name} ${chipLabel}: ${mResult.hit ? "HIT" : "MISS"} · ${mResult.attackRoll} vs AC ${actor.ac}${mResult.disadvantage ? " · disadvantage" : ""} · damage ${mResult.damage} (${mResult.dmgBreakdown})`,
-    );
-    lines.push(line);
-    return mResult.defeated;
-  };
-
-  const finish = (narrative: string) => narrateCombat(session, chips.join("\n"), narrative, actorUserId);
-
-  /** Distance between the player and the monster, when both positions are known. */
-  const gap = (): number | null =>
-    combat.monsterPos && playerPos
-      ? Math.hypot(playerPos.x - combat.monsterPos.x, playerPos.y - combat.monsterPos.y)
-      : null;
+    chips.push(`Second Wind · +${healed} HP`);
+    return finish(`${actor.name} uses Second Wind for ${healed} HP. ${lines.join(" ")}`);
+  }
 
   // --- The player's action for this turn ---
   if (action !== "end-turn") {
-    if (combat.actionUsed) {
-      throw new Error("You have already used your action this turn — end your turn to keep fighting.");
-    }
-    if (action === "attack") {
-      // Melee only connects within weapon reach — check before spending the action
-      const d = gap();
-      if (d != null && d > REACH_PX) {
-        throw new Error(
-          `Out of reach — you're ${Math.round(d / PX_PER_FT)} ft from the ${combat.monster.name}. Move closer or end your turn.`,
-        );
-      }
-    }
     combat.actionUsed = true;
-    if (action === "attack") {
+    if (action === "attack" && target) {
       combat.lastAction = "player";
-      const result = playerAttack(actor, combat);
-      combat.monster.hp = result.monsterHpAfter;
-      chips.push(`Attack: ${result.hit ? "HIT" : "MISS"} · ${result.attackRoll} vs AC ${combat.monster.ac} · damage ${result.damage} (${result.dmgBreakdown})`);
-      lines.push(`You attack the ${combat.monster.name}.`);
-      if (result.monsterDefeated) {
+      const result = playerAttack(actor, combat, target);
+      chips.push(
+        `Attack vs ${target.name}: ${result.hit ? "HIT" : "MISS"} · ${result.attackRoll} vs AC ${target.ac} · damage ${result.damage} (${result.dmgBreakdown})`,
+      );
+      lines.push(`You attack the ${target.name}.`);
+      if (result.targetDefeated) {
+        lines.push(`The ${target.name} falls!`);
+      }
+      if (result.allDown) {
         combat.active = false;
-        lines.push(`The ${combat.monster.name} falls!`);
         // World encounter won — the spot stays cleared for the rest of the session
         if (combat.source) {
           const slainFlag = `slain:${combat.source.scene}:${combat.source.hotspotId}`;
@@ -640,80 +820,16 @@ export async function combatPlayerAction(
       chips.push("Disengage — your movement won't provoke opportunity attacks this turn");
       lines.push("You slip aside carefully, keeping your distance.");
     } else if (action === "dodge") {
-      combat.dodging = true;
+      hero.dodging = combat.dodging = true;
       chips.push("Dodge — attacks against you have disadvantage until your next turn");
-      lines.push(`You duck into cover, tracking the ${combat.monster.name}'s every move.`);
+      lines.push("You duck into cover, tracking every move in the brawl.");
     }
     await finish(lines.join(" "));
     return session;
   }
 
-  // --- End turn: reactions first, then the initiative order takes over ---
-  if (combat.monster.hp > 0) {
-    const d = gap();
-    if (combat.disengaged) {
-      lines.push("You break away unhindered.");
-    } else if (d != null && d > REACH_PX) {
-      // Out of its reach — nothing to provoke
-      lines.push(`You break away — the ${combat.monster.name} can't follow.`);
-    } else if (
-      monsterStrike("swings as you turn to leave (opportunity attack)", `You try to break away — the ${combat.monster.name} snaps at your back.`)
-    ) {
-      combat.active = false;
-      await finish(`${lines.join(" ")} You are down.`);
-      return session;
-    }
-  }
-
-  // Advance the initiative cursor; monster slots resolve automatically and
-  // the round advances whenever the cursor wraps past the end of the order.
-  const init = combat.initiative;
-  if (init?.order?.length) {
-    const step = () => {
-      init.cursor = (init.cursor + 1) % init.order.length;
-      if (init.cursor === 0) combat.round += 1;
-    };
-    step();
-    while (init.order[init.cursor] === "monster") {
-      if (combat.monster.hp > 0) {
-        // The monster closes distance up to its speed, then strikes if it
-        // arrives within reach. Practice fights (no positions) just swing.
-        if (combat.monsterPos && playerPos) {
-          const dx = playerPos.x - combat.monsterPos.x;
-          const dy = playerPos.y - combat.monsterPos.y;
-          const dist = Math.hypot(dx, dy);
-          if (dist > REACH_PX) {
-            const stride = Math.min(MOVEMENT_PER_TURN, dist - REACH_PX);
-            combat.monsterPos = {
-              x: combat.monsterPos.x + (dx / dist) * stride,
-              y: combat.monsterPos.y + (dy / dist) * stride,
-            };
-            lines.push(`The ${combat.monster.name} closes the distance.`);
-          }
-          const after = Math.hypot(playerPos.x - combat.monsterPos.x, playerPos.y - combat.monsterPos.y);
-          if (after <= REACH_PX && monsterStrike("attacks", `The ${combat.monster.name} seizes its opening.`)) {
-            combat.active = false;
-            await finish(`${lines.join(" ")} You are down.`);
-            return session;
-          }
-        } else if (monsterStrike("attacks", `The ${combat.monster.name} seizes its opening.`)) {
-          combat.active = false;
-          await finish(`${lines.join(" ")} You are down.`);
-          return session;
-        }
-      }
-      step();
-    }
-  } else {
-    combat.round += 1;
-  }
-
-  // The player's next turn: resources refresh
-  combat.actionUsed = false;
-  combat.dodging = false;
-  combat.disengaged = false;
-  combat.movement = { used: 0, max: MOVEMENT_PER_TURN };
-
+  lines.push(`${actor.name} ends their turn.`);
+  advance(session, combat, chips, lines);
   await finish(lines.join(" "));
   return session;
 }
@@ -721,6 +837,7 @@ export async function combatPlayerAction(
 export async function endCombat(sessionId: string): Promise<GameSession> {
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found.");
+  if (resolving.has(session)) throw new Error("Wait for the current action.");
   session.combat = null;
   await persist(session);
   return session;
@@ -734,6 +851,7 @@ export async function restCharacter(
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found.");
   const actor = characterFor(session, actorUserId);
+  if (session.combat?.active) throw new Error("Cannot rest during combat.");
   const healed = Math.min(actor.maxHp - actor.hp, 10);
   actor.hp = Math.min(actor.maxHp, actor.hp + healed);
   setCharacter(session, actorUserId, actor);
@@ -770,6 +888,7 @@ export async function setScene(
 ): Promise<GameSession> {
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found.");
+  if (session.combat?.active) throw new Error("Finish combat before moving the party.");
   session.scene = sceneId;
   const chip = `Scene: ${sceneId}`;
   session.uiMessages.push({ role: "assistant", content: chip, chip });
@@ -899,23 +1018,41 @@ export function publicSession(session: GameSession) {
     combat: session.combat
       ? {
           active: session.combat.active,
-          monster: {
-            name: session.combat.monster.name,
-            hp: session.combat.monster.hp,
-            maxHp: session.combat.monster.maxHp,
-            ac: session.combat.monster.ac,
-            attackBonus: session.combat.monster.attackBonus,
-            damageDice: session.combat.monster.damageDice,
-          },
+          resolving: resolving.has(session),
+          lastExchange: session.combat.lastExchange,
+          offlineTurn: offlineTurn(session),
+          // everyone in the fight, in spawn order; initiative order is separate
+          combatants: session.combat.combatants.map((c) =>
+            c.kind === "player"
+              ? {
+                  ...c,
+                  userId: owner(session, c),
+                  hp: characterFor(session, owner(session, c)).hp,
+                  maxHp: characterFor(session, owner(session, c)).maxHp,
+                }
+              : {
+                  id: c.id,
+                  kind: c.kind,
+                  refId: c.refId,
+                  name: c.name,
+                  hp: c.hp,
+                  maxHp: c.maxHp,
+                  ac: c.ac,
+                  attackBonus: c.attackBonus,
+                  damageDice: c.damageDice,
+                  pos: c.pos,
+                  hotspotId: c.hotspotId,
+                  alive: c.alive,
+                  initiative: c.initiative,
+                },
+          ),
           round: session.combat.round,
           initiative: session.combat.initiative,
-          // legacy saves used "defending" (AC +2) before Dodge replaced it
-          dodging: session.combat.dodging === true || session.combat.defending === true,
+          dodging: session.combat.dodging === true,
           disengaged: session.combat.disengaged === true,
           actionUsed: session.combat.actionUsed === true,
           movement: session.combat.movement ?? { used: 0, max: 300 },
-          // where the monster stands (world encounters) + which spot it came from
-          monsterPos: session.combat.monsterPos ?? null,
+          // which spot the encounter came from (slain tracking)
           source: session.combat.source ?? null,
         }
       : null,

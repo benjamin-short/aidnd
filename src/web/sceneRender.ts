@@ -35,8 +35,15 @@ export type DrawState = {
   discoveredClues: Set<string>;
   /** Defeated monster spots ("sceneId:hotspotId") — those monsters are not drawn */
   slainSpots?: Set<string>;
-  /** The monster being fought, drawn at its live combat position instead of the spot */
-  combatMonster?: { hotspotId: string; x: number; y: number } | null;
+  /**
+   * Live fight: monsters drawn at their combat positions (they move between
+   * slots). `hideHotspotId` suppresses the encounter's source hotspot so the
+   * fight sprites replace it.
+   */
+  combatFight?: {
+    monsters: { id: string; name: string; refId?: string; selected?: boolean; moving?: boolean; x: number; y: number }[];
+    hideHotspotId?: string | null;
+  } | null;
   nearHotspot: SceneHotspot | null;
   sprites: RenderSprite[];
   /** Winx + whether the player is close enough to hear her speech bubble */
@@ -79,13 +86,31 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
         draw: () => drawCharacter(ctx, h.x, h.y, h.label, npcStyle(h.refId ?? h.label), false, time, "#d8c8e8"),
       });
     } else if (h.kind === "monster") {
-      // hostile sprites get a red name label; a live fight moves it off its spot
-      const pos = state.combatMonster?.hotspotId === h.id ? state.combatMonster : h;
+      if (state.combatFight?.hideHotspotId === h.id) continue; // the fight draws it instead
+      // hostile sprites get a red name label
       items.push({
-        y: pos.y + 10,
-        draw: () => drawCharacter(ctx, pos.x, pos.y, h.label, monsterStyle(h.refId ?? h.label), false, time, "#e89090"),
+        y: h.y + 10,
+        draw: () => drawCharacter(ctx, h.x, h.y, h.label, monsterStyle(h.refId ?? h.label), false, time, "#e89090"),
       });
     }
+  }
+  for (const m of state.combatFight?.monsters ?? []) {
+    // live fight monsters, at their current positions
+    items.push({
+      y: m.y + 10,
+      draw: () => {
+        if (m.selected) {
+          ctx.save();
+          ctx.strokeStyle = "#f4d878";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(m.x,m.y,18,7,0,0,Math.PI*2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        drawCharacter(ctx, m.x, m.y, m.name, monsterStyle(m.refId ?? m.name), !!m.moving, time, m.selected ? "#f4d878" : "#e89090");
+      },
+    });
   }
   for (const s of state.sprites) {
     items.push({

@@ -196,6 +196,9 @@ for (const file of listJson(path.join(dataDir, "scenes"))) {
     if (h.kind === "monster") {
       if (!h.refId) errors.push(`${file}: monster hotspot "${h.id}" needs a refId (pick a monster)`);
       else if (!monsterIds.has(h.refId)) errors.push(`${file}: monster hotspot "${h.id}" references unknown monster "${h.refId}"`);
+      for (const g of Array.isArray(h.group) ? h.group : []) {
+        if (!monsterIds.has(g)) errors.push(`${file}: monster hotspot "${h.id}" group references unknown monster "${g}"`);
+      }
     }
     leaksSecret(`${file}: hotspot "${h.id}" label`, h.label);
     leaksSecret(`${file}: hotspot "${h.id}" prompt`, h.prompt);

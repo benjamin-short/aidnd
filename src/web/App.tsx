@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type Adventure,
   type Character,
@@ -119,6 +119,7 @@ export function App() {
     }
   }
 
+  const syncVersion = useRef(0);
   // Live presence in the scene (other adventurers walking around). While the
   // session is still a lobby we also watch for the host starting the adventure.
   useEffect(() => {
@@ -127,7 +128,13 @@ export function App() {
     let prevStatus: string | undefined = sessionStatus;
     const poll = async () => {
       try {
-        const { sprites } = await getSprites(sessionId);
+        const version = ++syncVersion.current;
+        const { sprites, combat, character, slainSpots, scene } = await getSprites(sessionId);
+        if (cancelled || version !== syncVersion.current) return;
+        setScene(scene);
+        setCombat(combat);
+        if (character) setCharacter(character);
+        setSlainSpots(slainSpots);
         const { online } = await getPresence();
         if (cancelled) return;
         setOtherSprites(sprites);
@@ -211,6 +218,7 @@ export function App() {
   }
 
   function applySession(payload: SessionPayload) {
+    syncVersion.current++;
     setSessionId(payload.id);
     const adventure = payload.adventure ? adventures.find((a) => a.id === payload.adventure) : undefined;
     if (adventure) setSelectedAdventure(adventure);
@@ -465,8 +473,8 @@ export function App() {
     damage: () => runSessionCall((id) => performAction(id, "damage", { amount: 5 })),
     rest: () => runSessionCall((id) => restCharacter(id)),
     combatStart: () => runSessionCall((id) => startCombat(id, { monster: "goblin" })),
-    combatStartMonster: (hotspotId) => runSessionCall((id) => startCombat(id, { hotspotId })),
-    combatTurn: (action, movementUsed, playerPos) => runSessionCall((id) => combatTurn(id, action, movementUsed, playerPos)),
+    combatStartMonster: (hotspotId, playerPos) => runSessionCall((id) => startCombat(id, { hotspotId, playerPos })),
+    combatTurn: (action, movementUsed, playerPos, targetId, path) => runSessionCall((id) => combatTurn(id, action, movementUsed, playerPos, targetId, path)),
     combatEnd: () => runSessionCall((id) => endCombat(id)),
   };
 

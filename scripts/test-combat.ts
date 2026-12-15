@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { cp, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { GameSession } from "../src/server/sessions.js";
+
+// Keep both save files and character writes out of the developer's campaign.
+const dir = await mkdtemp(join(tmpdir(), "aidnd-combat-"));
+process.env.AIDND_DATA_DIR = dir;
+process.env.OMLX_API_KEY = "";
+const random = Math.random;
+try {
+  await cp("data/monsters", join(dir, "monsters"), { recursive: true });
+  const { remember, startCombat, recruitNearby, combatPlayerAction } = await import("../src/server/sessions.js");
+  const { setSpritePosition, clearSpritePosition } = await import("../src/server/spritePresence.js");
+  const { buildCharacter } = await import("../src/server/character.js");
+  const { livingMonsters } = await import("../src/server/combat.js");
+  const a = buildCharacter({
+    name: "A",
+    charClass: "Fighter",
+    hp: 50,
+    maxHp: 60,
+    attackBonus: 20,
+    damageDice: [1, 20],
+  });
+  const b = buildCharacter({ name: "B", hp: 50 });
+  a.stats.dex = 18;
+  b.stats.dex = 16;
+  const session: GameSession = {
+    id: "test",
+    ownerId: "a",
+    players: ["a", "b"],
+    characters: { a, b },
+    character: a,
+    name: "Combat",
+    difficulty: "neutral",
+    adventure: "murder",
+    status: "playing",
+    invited: [],
+    scene: "docks",
+    diceHistory: [],
+    createdAt: 0,
+    updatedAt: 0,
+    uiMessages: [],
+    llmMessages: [],
+    flags: [],
+  };
+  remember(session);
+  Math.random = () => 0.5;
+  const origin = { x: 500, y: 500 };
+  const source = { scene: "docks", hotspotId: "pack" };
+  setSpritePosition("test", "b", 500, 500, "elsewhere");
+  await startCombat("test", "a", "goblin", source, origin, ["goblin"]);
+  const fight = session.combat!;
+  assert.equal(fight.combatants.length, 3);
+  setSpritePosition("test", "b", 801, 500, "docks");
+  await recruitNearby(session);
+  assert.equal(fight.combatants.length, 3);
+  setSpritePosition("test", "b", 800, 500, "docks");
+  await recruitNearby(session);
+  await recruitNearby(session);
+  const init = fight.initiative!;
+  assert.deepEqual(init.order, ["player", "hero:b", "goblin-1", "goblin-2"]);
+  const turn = (id: string, action: Parameters<typeof combatPlayerAction>[2], x = 500, target?: string) =>
+    combatPlayerAction("test", id, action, 0, { x, y: 500 }, target);
+  await assert.rejects(turn("b", "end-turn", 800), /not your turn/);
+  await assert.rejects(turn("a", "attack"), /Select/);
+  await assert.rejects(turn("a", "attack", 500, "hero:b"), /Select/);
+  await assert.rejects(turn("a", "attack", 561, "goblin-1"), /reach/);
+  await assert.rejects(turn("a", "dash", 801), /budget/);
+  assert.equal(fight.actionUsed, false);
+  await turn("a", "attack", 500, "goblin-2");
+  assert.deepEqual(
+    livingMonsters(fight).map((m) => m.id),
+    ["goblin-1"],
+  );
+  assert.equal(session.flags.length, 0);
+  await assert.rejects(turn("a", "attack"), /spent/);
+  await turn("a", "second-wind");
+  assert.equal(a.hp, 57);
+  await assert.rejects(turn("a", "second-wind"), /unavailable/);
+  await turn("a", "end-turn");
+  assert.equal(a.hp, 57, "standing still must not provoke");
+  assert.equal(init.order[init.cursor], "hero:b");
+  assert.equal(fight.actionUsed, false);
+  await assert.rejects(turn("a", "skip-offline"), /cannot be skipped/);
+  clearSpritePosition("test", "b");
+  await turn("a", "skip-offline");
+  setSpritePosition("test", "b", 800, 500, "docks");
+  assert.equal(fight.round, 2);
+  assert.equal(b.hp, 50);
+  assert.equal(a.hp, 53);
+  await combatPlayerAction("test", "a", "dodge", 200, origin, null, [{ x: 600, y: 500 }]);
+  assert.equal(a.hp, 49, "out-and-back provokes once");
+  await turn("a", "end-turn", 600);
+  assert.equal(a.hp, 49, "reaction already spent");
+  await turn("b", "end-turn", 800);
+  await turn("a", "disengage", 600);
+  const hp = a.hp;
+  await turn("a", "end-turn", 700);
+  assert.equal(a.hp, hp);
+  await turn("b", "end-turn", 800);
+  await turn("a", "attack", 700, "goblin-1");
+  assert.equal(fight.active, false);
+  assert.deepEqual(session.flags, ["slain:docks:pack"]);
+
+  b.stats.dex = 20;
+  b.hp = 1;
+  setSpritePosition("test", "b", 500, 500, "docks");
+  await startCombat("test", "a", "goblin", { ...source, hotspotId: "another" }, origin, [], { x: 600, y: 500 });
+  await turn("b", "end-turn");
+  await turn("a", "end-turn", 600);
+  assert.equal(b.hp, 0);
+  assert.equal(session.combat!.active, true);
+  await turn("a", "dash", 600);
+  assert.equal(session.combat!.movement.max, 600);
+  // Higher-initiative arrivals wait for the next wrap instead of stealing a turn.
+  const { addHero, createCombat, playerAttack } = await import("../src/server/combat.js");
+  const isolated = createCombat({
+    playerName: "A",
+    playerDexMod: 4,
+    monsters: [
+      {
+        refId: "foe",
+        pos: origin,
+        stats: { name: "Foe", ac: 10, hp: 100, maxHp: 100, attackBonus: 0, damageDice: [1, 4] },
+      },
+    ],
+  });
+  addHero(isolated, "b", b, origin);
+  assert.equal(isolated.initiative!.order[isolated.initiative!.cursor], "player");
+  assert.equal(isolated.initiative!.order[0], "hero:b");
+  const foe = livingMonsters(isolated)[0]!;
+  Math.random = () => 0;
+  assert.equal(playerAttack(a, isolated, foe).hit, false);
+  Math.random = () => 0.999;
+  assert.equal(playerAttack(a, isolated, foe).damage, 40);
+  console.log("Combat: multiplayer handoff, proximity, targeting, reactions, defeat and victory passed");
+} finally {
+  Math.random = random;
+  await rm(dir, { recursive: true, force: true });
+}

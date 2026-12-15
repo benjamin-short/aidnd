@@ -78,33 +78,58 @@ export type MonsterState = {
 };
 
 /** One action per turn, BG3-style; "end-turn" lets the monster act. */
-export type PlayerCombatAction = "attack" | "dash" | "disengage" | "dodge" | "end-turn";
+export type PlayerCombatAction = "attack" | "skip-offline" | "second-wind" | "dash" | "disengage" | "dodge" | "end-turn";
 
 /** Melee reach in world px — mirrors REACH_PX in src/server/combat.ts. */
 export const COMBAT_REACH_PX = 60;
 
-export type InitiativeRoll = {
-  who: "player" | "monster";
-  roll: number;
-  mod: number;
-  total: number;
+export type Initiative = { roll: number; mod: number; total: number };
+
+export type PlayerCombatant = {
+  id: string;
+  userId?: string | null;
+  pos?: { x: number; y: number } | null;
+  dodging?: boolean;
+  windUsed?: boolean;
+  kind: "player";
+  hp: number;
+  maxHp: number;
+  name: string;
+  initiative: Initiative;
 };
 
+export type MonsterCombatant = {
+  id: string;
+  kind: "monster";
+  refId: string;
+  name: string;
+  hp: number;
+  maxHp: number;
+  ac: number;
+  attackBonus: number;
+  damageDice: [number, number];
+  /** Where it stands (world px); it moves toward you on its slot */
+  pos: { x: number; y: number } | null;
+  /** The encounter hotspot it came from */
+  hotspotId?: string;
+  alive: boolean;
+  initiative: Initiative;
+};
+
+export type Combatant = PlayerCombatant | MonsterCombatant;
+
+export const isMonsterCombatant = (c: Combatant): c is MonsterCombatant => c.kind === "monster";
+
 export type CombatState = {
+  lastExchange?: string;
+  resolving?: boolean;
+  offlineTurn?: boolean;
   active: boolean;
-  monster: MonsterState;
+  /** The player plus every monster in the encounter, in spawn order */
+  combatants: Combatant[];
   round: number;
-  /** d20+DEX rolled once at combat start, highest first (ties favor the player) */
-  initiative?: {
-    rolls?: InitiativeRoll[];
-    order?: ("player" | "monster")[];
-    /** whose slot is next in `order`; the round advances when it wraps */
-    cursor?: number;
-    monsterFirst?: boolean;
-    player?: number;
-    monster?: number;
-    playerWins?: boolean;
-  } | null;
+  /** Initiative order (combatant ids), highest first; cursor indexes the next slot */
+  initiative?: { order?: string[]; cursor?: number } | null;
   /** Dodge: attacks against you have disadvantage until your next turn */
   dodging?: boolean;
   /** Disengage: movement doesn't provoke opportunity attacks this turn */
@@ -113,8 +138,6 @@ export type CombatState = {
   actionUsed?: boolean;
   /** Movement budget for this turn, world px */
   movement?: { used: number; max: number };
-  /** Where the monster stands (world px); it moves toward you on its turn */
-  monsterPos?: { x: number; y: number } | null;
   /** World encounter this fight came from (scene + hotspot id) */
   source?: { scene: string; hotspotId: string } | null;
 } | null;
@@ -388,7 +411,7 @@ export function performAction(
 }
 
 /** Practice fight (monster id) or a world encounter (hotspotId from the scene layout). */
-export function startCombat(sessionId: string, opts: { monster?: string; hotspotId?: string } = {}) {
+export function startCombat(sessionId: string, opts: { monster?: string; hotspotId?: string; playerPos?: {x:number;y:number} | null } = {}) {
   return request<SessionPayload>(`/api/session/${sessionId}/combat/start`, {
     method: "POST",
     body: JSON.stringify(opts),
@@ -398,12 +421,15 @@ export function startCombat(sessionId: string, opts: { monster?: string; hotspot
 /**
  * `movementUsed` reports how far the player walked this turn (px);
  * `playerPos` is where they stand — the server gates melee on reach.
+ * `targetId` picks which monster the attack swings at (required for packs).
  */
 export function combatTurn(
   sessionId: string,
   action: PlayerCombatAction = "attack",
   movementUsed?: number,
   playerPos?: { x: number; y: number } | null,
+  targetId?: string | null,
+  path?: {x:number;y:number}[],
 ) {
   return request<SessionPayload>(`/api/session/${sessionId}/combat/turn`, {
     method: "POST",
@@ -411,6 +437,8 @@ export function combatTurn(
       action,
       ...(movementUsed != null ? { movementUsed } : {}),
       ...(playerPos ? { playerPos } : {}),
+      path,
+      ...(targetId ? { targetId } : {}),
     }),
   });
 }
@@ -727,7 +755,7 @@ export function postSpritePosition(sessionId: string, x: number, y: number, scen
 }
 
 export function getSprites(sessionId: string, scene?: string) {
-  return request<{ sprites: SpriteEntry[] }>(
+  return request<{ sprites: SpriteEntry[]; scene: string | null; combat: CombatState; slainSpots: string[]; character?: Character }>(
     `/api/session/${sessionId}/sprite${scene ? `?scene=${encodeURIComponent(scene)}` : ""}`,
   );
 }

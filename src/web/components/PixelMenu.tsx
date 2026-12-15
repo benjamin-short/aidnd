@@ -150,7 +150,7 @@ function ActionsPage({
   );
   return (
     <div className="px-page">
-      <h2 className="px-h">{inCombat ? `COMBAT — ${combat?.monster.name ?? ""}` : "ACTIONS"}</h2>
+      <h2 className="px-h">{inCombat ? "COMBAT" : "ACTIONS"}</h2>
       {inCombat ? (
         <div className="px-list">
           <p className="px-dim">
@@ -159,15 +159,7 @@ function ActionsPage({
             {combat?.disengaged ? " · disengaged" : ""}
             {combat?.actionUsed ? " · action spent" : ""}
           </p>
-          {combat?.initiative?.rolls && (
-            <p className="px-dim small">
-              Initiative:{" "}
-              {combat.initiative.rolls
-                .map((r) => `${r.who === "player" ? "You" : combat.monster.name} ${r.total}`)
-                .join(" · ")}
-            </p>
-          )}
-          <p className="px-dim small">Fight from the combat bar under the map.</p>
+          <p className="px-dim small">Choose an enemy card or sprite, then attack within 6 ft.</p>
           {row("END COMBAT", "walk away", actions.combatEnd)}
         </div>
       ) : (

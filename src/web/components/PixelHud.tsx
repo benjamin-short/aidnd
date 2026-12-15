@@ -26,7 +26,7 @@ export function PixelHud({
   onMenu: () => void;
   menuOpen: boolean;
 }) {
-  const foe = combat?.active ? combat.monster : null;
+
   return (
     <div className="px-hud">
       <div className="px-hud-id">
@@ -46,13 +46,7 @@ export function PixelHud({
         <PixelBar value={character.hp} max={character.maxHp} label="Hit points" />
       </div>
 
-      {foe && (
-        <div className="px-hud-stat foe">
-          <span className="px-label">{foe.name}</span>
-          <PixelBar value={foe.hp} max={foe.maxHp} label={`${foe.name} hit points`} />
-        </div>
-      )}
-
+      {combat?.active && <span className="px-label">ROUND {combat.round}</span>}
       <button type="button" className="px-btn gold" onClick={onMenu} aria-expanded={menuOpen}>
         ☰ MENU
       </button>

@@ -11,7 +11,8 @@
     "build": "tsc -p tsconfig.server.json --noEmit && vite build",
     "start": "NODE_ENV=production tsx src/server/index.ts",
     "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.web.json --noEmit",
-    "test": "npm run typecheck && npm run check:data && npm run test:projections && npm run build",
+    "test": "npm run typecheck && npm run check:data && npm run test:projections && npm run test:combat && npm run build",
+    "test:combat": "tsx scripts/test-combat.ts",
     "check:data": "node scripts/check-data.mjs",
     "test:projections": "tsx scripts/test-projections.ts"
   },

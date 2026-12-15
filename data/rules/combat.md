@@ -12,23 +12,34 @@ narrates the results and must never invent damage, hits, or misses.
   player's first action; thereafter each combatant acts on its slot in the
   order and the round advances when the order wraps around.
 
+## Joining a fight
+
+- A world encounter includes the initiating hero and every monster in its
+  group. Conscious session players within 30 ft of any living enemy in the
+  same scene automatically join. Practice fights stay solo.
+- Late arrivals roll once. Insert them into the order without interrupting
+  the acting hero. A slot already passed waits until the next round.
+- Only the current hero can move or act in combat. Other participants may
+  pass an offline hero's turn after their 10-second presence window expires.
+
 ## Turn structure
 
 Each round, combatants act in initiative order. On your turn you may:
 
 - **Move** up to your Speed.
 - Take **one action** (below).
-- Take **one bonus action** — only if something grants one. At level 1
-  nothing does; the slot stays empty until a class feature, feat, or item
-  says otherwise. Never let the DM improvise a bonus action.
-- Take **one reaction** — refreshed at the start of each of your turns
-  (Baldur's Gate 3's reaction surge), not once per round.
+- Take a **bonus action** if granted. A Fighter can use Second Wind once
+  per encounter while wounded to heal 1d10 + 1 HP, capped at maximum HP.
+  This does not consume the main action.
+- Reactions refresh at the start of the reacting creature's own turn.
 
 ## Actions
 
 - **Attack** — one weapon attack: d20 + attack bonus vs AC, damage dice +
   STR mod. **Melee only connects within reach** (6 ft ≈ 60 world px); the
-  server rejects attacks from further away.
+  server rejects attacks from further away. Select one living enemy.
+  A natural 1 misses; a natural 20 hits and doubles the number of damage
+  dice, not the modifier. Use the attacker's dice. Damage cannot be negative.
 - **Dash** — your movement for this turn is doubled.
 - **Disengage** — your movement does not provoke opportunity attacks this
   turn.
@@ -37,15 +48,16 @@ Each round, combatants act in initiative order. On your turn you may:
 
 ## Reactions — opportunity attacks
 
-- When a creature **leaves a hostile's reach** without Disengaging, that
-  creature may make one attack as a reaction (an *opportunity attack*).
-- In aidnd the player moves through the walkable playfield: ending a combat
-  turn within the monster's reach without Disengaging provokes its
-  opportunity attack. Breaking away from out of its reach is safe.
+- Each living enemy gets one automatic reaction against a hero leaving its
+  reach. The engine checks the walked route when an action or end turn is
+  submitted. Standing still never provokes. Leaving and returning does.
+- Disengage protects subsequent movement, not movement before that action.
+  The reaction resolves before the requested action; a downed hero loses it.
 
 ## Monsters move
 
-- On its initiative slot a monster **closes distance** (up to its Speed,
+- On its initiative slot a monster targets the nearest conscious
+  hero and **closes distance** (up to its Speed,
   300 px) and strikes if it ends the move within reach. Its position lives
   in the combat state for the duration of the fight.
 
@@ -61,6 +73,7 @@ Each round, combatants act in initiative order. On your turn you may:
 ## Death and defeat
 
 - HP never drops below 0 in code; the DM narrates the consequences of a
-  downed hero.
+  downed hero. Skip downed combatants. Defeat requires every participating
+  hero to be down. Victory requires every monster to be down.
 - Victory over a world encounter (a `monster` hotspot) clears that spot for
   the rest of the session (`slain:` flag).

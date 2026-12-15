@@ -33,14 +33,21 @@ type Props = {
   discoveredClues?: string[];
   /** Defeated monster spots ("sceneId:hotspotId") — drawn and interactable as cleared */
   slainSpots?: string[];
+  turnKey?: string;
+  combatOrigin?: {x:number;y:number} | null;
   /** Combat movement budget in world px; null = free movement. Walking consumes it. */
   movement?: { used: number; max: number } | null;
   /** Throttled report of distance walked this combat turn. */
   onCombatMovement?: (used: number) => void;
-  /** The monster being fought — drawn at its live position instead of its spot. */
-  combatMonster?: { hotspotId: string; x: number; y: number } | null;
+  /** The live fight — monsters drawn at interpolated positions; source hotspot hidden. */
+  combatFight?: {
+    monsters: { id: string; name: string; refId?: string; selected?: boolean; moving?: boolean; x: number; y: number }[];
+    hideHotspotId?: string | null;
+  } | null;
   /** Throttled report of where the player stands (drives reach checks in the UI). */
   onCombatPosition?: (pos: { x: number; y: number }) => void;
+  /** Clicked a fight monster — select it as the attack target. */
+  onCombatSelect?: (id: string) => void;
   /** Throttled position sync (world coords + the location we're standing in) */
   onPositionChange?: (x: number, y: number, locationId: string) => void;
   onInteractSprite?: (sprite: RemoteSprite) => void;
@@ -75,10 +82,13 @@ export function ScenePlayfield({
   remoteSprites,
   discoveredClues,
   slainSpots,
+  turnKey,
+  combatOrigin,
   movement,
   onCombatMovement,
-  combatMonster,
+  combatFight,
   onCombatPosition,
+  onCombatSelect,
   onPositionChange,
   onInteractSprite,
   onInteractNpc,
@@ -106,8 +116,10 @@ export function ScenePlayfield({
   const drawErrorLoggedRef = useRef(false);
   /** Distance walked this combat turn (server `used` + local walking). */
   const walkedRef = useRef(0);
-  const lastWalkReportRef = useRef(0);
-  const lastPosReportRef = useRef(0);
+
+
+  /** Displayed fight-monster positions, interpolated toward the server's */
+  const combatDispRef = useRef(new Map<string, { x: number; y: number }>());
   const lastSyncRef = useRef(0);
   const lastSentRef = useRef({ x: 0, y: 0, at: 0 });
   const lastExitRef = useRef<{ id: string; at: number } | null>(null);
@@ -122,8 +134,9 @@ export function ScenePlayfield({
     slainSpots: new Set(slainSpots ?? []),
     movement: movement ?? null,
     onCombatMovement,
-    combatMonster: combatMonster ?? null,
+    combatFight: combatFight ?? null,
     onCombatPosition,
+    onCombatSelect,
     onPositionChange,
     onInteractSprite,
     onInteractNpc,
@@ -145,8 +158,9 @@ export function ScenePlayfield({
     slainSpots: new Set(slainSpots ?? []),
     movement: movement ?? null,
     onCombatMovement,
-    combatMonster: combatMonster ?? null,
+    combatFight: combatFight ?? null,
     onCombatPosition,
+    onCombatSelect,
     onPositionChange,
     onInteractSprite,
     onInteractNpc,
@@ -173,6 +187,7 @@ export function ScenePlayfield({
     solidsRef.current = buildSolids(layout);
     spawnRef.current = arrivalPoint(layout, spawnFrom) ?? spawnPoint(layout);
     posRef.current = spawnRef.current;
+    propsRef.current.onCombatPosition?.({...posRef.current});
     clickTargetRef.current = null;
     pendingHotspotRef.current = null;
     lastExitRef.current = null;
@@ -204,8 +219,16 @@ export function ScenePlayfield({
   // an action, a dash, or the next turn) so local walking and server state agree.
   useEffect(() => {
     walkedRef.current = movement?.used ?? 0;
-    if (movement) propsRef.current.onCombatMovement?.(Math.round(walkedRef.current));
-  }, [movement?.used, movement?.max]);
+    if (movement) propsRef.current.onCombatMovement?.(walkedRef.current);
+  }, [movement?.used, movement?.max, turnKey]);
+
+  useEffect(() => {
+    if (combatOrigin && turnKey) {
+      posRef.current = {...combatOrigin};
+      propsRef.current.onCombatPosition?.({...combatOrigin});
+    }
+    clickTargetRef.current = null;
+  }, [turnKey]);
 
   const dmHotspot = useCallback((): SceneHotspot | null => {
     const dm = propsRef.current.layout.dm;
@@ -218,7 +241,7 @@ export function ScenePlayfield({
   /** Hotspots that still matter — slain monsters are gone. */
   const liveHotspots = useCallback((): SceneHotspot[] => {
     const p = propsRef.current;
-    return p.layout.hotspots.filter((h) => !(h.kind === "monster" && p.slainSpots.has(`${p.layout.id}:${h.id}`)));
+    return p.layout.hotspots.filter((h) => !(h.kind === "monster" && (h.id === p.combatFight?.hideHotspotId || p.slainSpots.has(`${p.layout.id}:${h.id}`))));
   }, []);
 
   const nearestThing = useCallback(() => {
@@ -237,7 +260,7 @@ export function ScenePlayfield({
       p.onInteractDm?.();
       return;
     }
-    if (h.kind === "monster" && p.slainSpots.has(`${p.layout.id}:${h.id}`)) return; // already slain
+    if (h.kind === "monster" && (h.id === p.combatFight?.hideHotspotId || p.slainSpots.has(`${p.layout.id}:${h.id}`))) return; // already slain
     const alreadyFound = h.kind === "clue" && h.refId != null && p.discoveredClues.has(h.refId);
     if (h.kind === "npc") p.onInteractNpc?.(h);
     else if (h.kind === "clue") p.onInteractClue?.(h, alreadyFound);
@@ -336,17 +359,23 @@ export function ScenePlayfield({
         dy = 0;
         clickTargetRef.current = null;
       }
+      if (budget && Math.hypot(dx, dy) > 0) {
+        const scale = Math.min(1, Math.max(0, budget.max - walkedRef.current) / Math.hypot(dx, dy));
+        dx *= scale;
+        dy *= scale;
+      }
       myMovingRef.current = dx !== 0 || dy !== 0;
       if (dx !== 0 || dy !== 0) {
         const prev = posRef.current;
         posRef.current = moveWithCollision(prev, dx, dy, solids, p.layout);
+        if (!budget) p.onCombatPosition?.({ ...posRef.current });
         if (budget) {
           const walked = Math.hypot(posRef.current.x - prev.x, posRef.current.y - prev.y);
           walkedRef.current = Math.min(budget.max, walkedRef.current + walked);
-          // report to the HUD (throttled), always once the budget runs out
-          if (walkedRef.current >= budget.max || now - lastWalkReportRef.current > 250) {
-            lastWalkReportRef.current = now;
-            p.onCombatMovement?.(Math.round(walkedRef.current));
+          // Capture the route for opportunity attacks, including out-and-back moves.
+          if (walked > 0) {
+            p.onCombatMovement?.(walkedRef.current);
+            p.onCombatPosition?.({ ...posRef.current });
           }
         }
       }
@@ -431,11 +460,24 @@ export function ScenePlayfield({
           })),
         ];
 
-        // report where the player stands while a fight is on (reach checks)
-        if (p.onCombatPosition && (p.combatMonster || budget) && now - lastPosReportRef.current > 250) {
-          lastPosReportRef.current = now;
-          p.onCombatPosition({ x: Math.round(posRef.current.x), y: Math.round(posRef.current.y) });
+        // Fight monsters glide toward their server positions instead of
+        // teleporting between slots (new monsters spawn in place)
+        const fightMonsters = (p.combatFight?.monsters ?? []).map((m) => {
+          const disp = combatDispRef.current.get(m.id);
+          if (!disp) {
+            combatDispRef.current.set(m.id, { x: m.x, y: m.y });
+            return m;
+          }
+          const remaining = Math.hypot(m.x - disp.x, m.y - disp.y);
+          const lerp = remaining ? Math.min(1, (dt * 240) / remaining) : 1;
+          disp.x += (m.x - disp.x) * lerp;
+          disp.y += (m.y - disp.y) * lerp;
+          return { ...m, x: disp.x, y: disp.y, moving: remaining > 1 };
+        });
+        for (const id of [...combatDispRef.current.keys()]) {
+          if (!fightMonsters.some((m) => m.id === id)) combatDispRef.current.delete(id);
         }
+
 
         try {
           drawScene(ctx, p.layout, {
@@ -443,7 +485,7 @@ export function ScenePlayfield({
             view: { x: cam.x, y: cam.y, w: vp.width, h: vp.height },
             discoveredClues: p.discoveredClues,
             slainSpots: p.slainSpots,
-            combatMonster: p.combatMonster,
+            combatFight: p.combatFight ? { monsters: fightMonsters, hideHotspotId: p.combatFight.hideHotspotId } : null,
             nearHotspot: p.inputLocked ? null : nearestThing(),
             sprites,
             dm: p.layout.dm && p.dmName ? { x: p.layout.dm.x, y: p.layout.dm.y, name: p.dmName, snark: p.dmSnark, near: !p.inputLocked && dmHotspot() != null } : null,
@@ -497,14 +539,25 @@ export function ScenePlayfield({
         return;
       }
 
-      // 2. The narrator? Walk over and talk.
+      // 2. A fight monster? Select it as the attack target (no walk order).
+      if (p.combatFight) {
+        for (const m of p.combatFight.monsters) {
+          const disp = combatDispRef.current.get(m.id) ?? m;
+          if (Math.hypot(disp.x - x, disp.y - y) <= 26) {
+            p.onCombatSelect?.(m.id);
+            return;
+          }
+        }
+      }
+
+      // 3. The narrator? Walk over and talk.
       const dm = dmHotspot();
       if (dm && Math.hypot(dm.x - x, dm.y - y) <= DM_RADIUS) {
         pendingHotspotRef.current = dm;
         clickTargetRef.current = approachPoint(posRef.current, dm, solidsRef.current, propsRef.current.layout);
         return;
       }
-      // 3. Hotspot? Walk over and interact on arrival.
+      // 4. Hotspot? Walk over and interact on arrival.
       for (const h of liveHotspots()) {
         if (Math.hypot(h.x - x, h.y - y) <= hotspotRadius(h)) {
           pendingHotspotRef.current = h;
@@ -513,7 +566,7 @@ export function ScenePlayfield({
         }
       }
 
-      // 4. Exit? Walk to it.
+      // 5. Exit? Walk to it.
       for (const ex of p.layout.exits) {
         if (inRect(x, y, ex)) {
           pendingHotspotRef.current = null;
@@ -522,7 +575,7 @@ export function ScenePlayfield({
         }
       }
 
-      // 5. Otherwise, walk there.
+      // 6. Otherwise, walk there.
       pendingHotspotRef.current = null;
       clickTargetRef.current = { x, y };
     },

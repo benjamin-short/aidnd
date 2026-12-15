@@ -47,11 +47,12 @@
       "id": "monster-goblin",
       "kind": "monster",
       "refId": "goblin",
+      "group": ["goblin"],
       "x": 680,
       "y": 690,
       "radius": 56,
-      "label": "Goblin",
-      "prompt": "Something crouches behind the crates, watching you."
+      "label": "Goblins",
+      "prompt": "Shapes crouch behind the crates, watching you."
     }
   ],
   "exits": [

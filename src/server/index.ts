@@ -14,6 +14,7 @@ import {
   loadOrRemember,
   findByShareCode,
   publicSession,
+  recruitNearby,
   performAction,
   sendPlayerMessage,
   sendPlayerMessageStream,
@@ -377,7 +378,10 @@ app.post("/api/session/:id/sprite", async (c) => {
     return c.json({ error: "x and y required" }, 400);
   }
   const scene = typeof body?.scene === "string" && body.scene ? body.scene : "default";
-  setSpritePosition(c.req.param("id"), user.id, x, y, scene);
+  const session = await loadOrRemember(c.req.param("id"));
+  if (!session || !isPlayer(session,user.id)) return c.json({ error: "Not a player" },403);
+  setSpritePosition(session.id, user.id, x, y, scene);
+  await recruitNearby(session);
   return c.json({ ok: true });
 });
 
@@ -389,7 +393,9 @@ app.get("/api/session/:id/sprite", async (c) => {
     return c.json({ error: "Not a player in this session" }, 403);
   }
   const scene = c.req.query("scene");
-  return c.json({ sprites: getSpritePositions(session.id, scene || undefined) });
+  const {combat, slainSpots} = publicSession(session);
+  return c.json({ sprites: getSpritePositions(session.id, scene || undefined), scene:session.scene, combat, slainSpots,
+    character: user ? session.characters[user.id] : session.character });
 });
 
 // --- scene layouts (walkable playfields) ---
@@ -717,6 +723,7 @@ app.post("/api/session/:id/combat/start", async (c) => {
   try {
     const existingSession = await loadOrRemember(c.req.param("id"));
     let monster = typeof body?.monster === "string" ? body.monster : "goblin";
+    let group: string[] = [];
     let source: { scene: string; hotspotId: string } | null = null;
     let monsterPos: { x: number; y: number } | null = null;
     const hotspotId = typeof body?.hotspotId === "string" ? body.hotspotId : "";
@@ -727,10 +734,22 @@ app.post("/api/session/:id/combat/start", async (c) => {
       if (!hotspot) return c.json({ error: `No monster hotspot "${hotspotId}" in ${existingSession.scene}` }, 400);
       if (!hotspot.refId) return c.json({ error: `Monster hotspot "${hotspotId}" has no monster reference` }, 400);
       monster = hotspot.refId;
+      group = Array.isArray(hotspot.group) ? hotspot.group.filter((g): g is string => typeof g === "string") : [];
       source = { scene: existingSession.scene, hotspotId };
       monsterPos = { x: hotspot.x, y: hotspot.y };
     }
-    const session = await startCombat(c.req.param("id"), user?.id ?? null, monster, source, monsterPos);
+    const point = body?.playerPos;
+    const startPos =
+      source && Number.isFinite(point?.x) && Number.isFinite(point?.y) ? { x: point.x, y: point.y } : undefined;
+    const session = await startCombat(
+      c.req.param("id"),
+      user?.id ?? null,
+      monster,
+      source,
+      monsterPos,
+      group,
+      startPos,
+    );
     return c.json({ ...publicSession(session), model: config.omlx.model });
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
@@ -745,15 +764,31 @@ app.post("/api/session/:id/combat/turn", async (c) => {
   }
   const body = await c.req.json().catch(() => ({}));
   const action = String(body?.action ?? "attack");
-  if (!["attack", "dash", "disengage", "dodge", "end-turn"].includes(action)) {
+  if (!["attack", "skip-offline", "second-wind", "dash", "disengage", "dodge", "end-turn"].includes(action)) {
     return c.json({ error: `Unknown combat action "${action}"` }, 400);
   }
   const movementUsed = typeof body?.movementUsed === "number" ? body.movementUsed : undefined;
   const pp = body?.playerPos;
-  const playerPos =
-    pp && typeof pp.x === "number" && typeof pp.y === "number" ? { x: pp.x, y: pp.y } : undefined;
+  const playerPos = pp && typeof pp.x === "number" && typeof pp.y === "number" ? { x: pp.x, y: pp.y } : undefined;
+  const path = body?.path ?? [];
+  if (
+    !Array.isArray(path) ||
+    path.length > 4096 ||
+    path.some((p) => !Number.isFinite(p?.x) || !Number.isFinite(p?.y))
+  ) {
+    return c.json({ error: "Invalid movement path" }, 400);
+  }
+  const targetId = typeof body?.targetId === "string" ? body.targetId : undefined;
   try {
-    const session = await combatPlayerAction(c.req.param("id"), user?.id ?? null, action as PlayerCombatAction, movementUsed, playerPos);
+    const session = await combatPlayerAction(
+      c.req.param("id"),
+      user?.id ?? null,
+      action as PlayerCombatAction,
+      movementUsed,
+      playerPos,
+      targetId,
+      path,
+    );
     return c.json({ ...publicSession(session), model: config.omlx.model });
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
@@ -816,6 +851,10 @@ app.post("/api/session/:id/combat/end", async (c) => {
     return c.json({ error: "Not a player in this session" }, 403);
   }
   try {
+    if (existing?.combat?.active && existing.ownerId !== (user?.id ?? null) &&
+        !existing.combat.combatants.some(h => h.kind === "player" && h.id === "player" && h.userId === user?.id)) {
+      return c.json({error:"Only the host or encounter leader can end the fight."},403);
+    }
     const session = await endCombat(c.req.param("id"));
     return c.json({ ...publicSession(session), model: config.omlx.model });
   } catch (err) {

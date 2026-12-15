@@ -59,6 +59,8 @@ export type SceneHotspot = {
   kind: SceneHotspotKind;
   /** References a world npc id, a mystery clue id, or a monster id (data/monsters/) */
   refId?: string;
+  /** Monster ids that join a monster encounter (in addition to refId) */
+  group?: string[];
   x: number;
   y: number;
   /** Interaction radius in world pixels (default 40) */
@@ -151,6 +153,10 @@ function parseHotspot(raw: Record<string, unknown>): SceneHotspot | null {
     id: str(raw.id) ?? "hotspot",
     kind,
     refId: str(raw.refId),
+    group:
+      kind === "monster" && Array.isArray(raw.group)
+        ? raw.group.filter((g): g is string => typeof g === "string" && g.length > 0)
+        : undefined,
     x: num(raw.x, 0),
     y: num(raw.y, 0),
     radius: typeof raw.radius === "number" ? raw.radius : undefined,
@@ -309,6 +315,7 @@ export function publicSceneLayout(layout: SceneLayout): SceneLayout {
       id: h.id,
       kind: h.kind,
       ...(h.refId ? { refId: h.refId } : {}),
+      ...(h.group?.length ? { group: h.group } : {}),
       x: h.x,
       y: h.y,
       ...(h.radius !== undefined ? { radius: h.radius } : {}),

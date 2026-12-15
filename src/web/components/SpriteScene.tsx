@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   getSceneLayout,
+  isMonsterCombatant,
   getWorld,
   type Character,
   type CombatState,
@@ -33,12 +34,14 @@ export type SceneActionHandlers = {
   rest: () => Promise<Narration | void>;
   combatStart: () => Promise<Narration | void>;
   /** Start a fight with a world monster hotspot (starts the encounter). */
-  combatStartMonster: (hotspotId: string) => Promise<Narration | void>;
+  combatStartMonster: (hotspotId: string, playerPos?: {x:number;y:number} | null) => Promise<Narration | void>;
   /** One action per turn; "end-turn" lets the monster act. Reports walked px + position (reach). */
   combatTurn: (
     action: PlayerCombatAction,
     movementUsed?: number,
     playerPos?: { x: number; y: number } | null,
+    targetId?: string | null,
+    path?: {x:number;y:number}[],
   ) => Promise<Narration | void>;
   combatEnd: () => Promise<Narration | void>;
 };
@@ -186,18 +189,35 @@ export function SpriteScene({
   /** Where the player stands during a fight (playfield-reported; reach checks) */
   const [playerPos, setPlayerPos] = useState<{ x: number; y: number } | null>(null);
 
-  // Walking resets when a fight starts or ends
+  const livePosition = useRef(playerPos);
+
+  const path = useRef<{ x: number; y: number }[]>([]);
+  const [chosen, select] = useState<string | null>(null);
   useEffect(() => {
     if (!combat?.active) {
+      select(null);
       setCombatWalked(0);
-      setPlayerPos(null);
-    }
+    } else setPlayerPos(livePosition.current);
   }, [combat?.active]);
-
-  // Can the player's melee reach the monster right now? (null = practice fight)
-  const inReach =
-    combat?.active && combat.monsterPos && playerPos
-      ? Math.hypot(playerPos.x - combat.monsterPos.x, playerPos.y - combat.monsterPos.y) <= COMBAT_REACH_PX
+  const foes = combat?.combatants.filter(isMonsterCombatant).filter((m) => m.alive) ?? [];
+  const hero = combat?.combatants.find((c) => c.kind === "player" && (c.userId ?? "") === myUserId);
+  const current = combat?.initiative?.order?.[combat.initiative.cursor ?? 0];
+  const myTurn = !!hero && hero.id === current;
+  useEffect(() => {
+    path.current = [];
+  }, [combat?.round, current, combat?.active]);
+  const target = foes.find((m) => m.id === chosen) ?? (foes.length === 1 ? foes[0] : null);
+  const inReach = target?.pos
+    ? !!playerPos && Math.hypot(playerPos.x - target.pos.x, playerPos.y - target.pos.y) <= COMBAT_REACH_PX
+    : null;
+  const fight =
+    combat?.active && combat.source?.scene === locationId
+      ? {
+          hideHotspotId: combat.source.hotspotId,
+          monsters: foes.flatMap((m) =>
+            m.pos ? [{ id: m.id, name: m.name, refId: m.refId, ...m.pos, selected: m === target }] : [],
+          ),
+        }
       : null;
 
   useEffect(() => {
@@ -243,7 +263,7 @@ export function SpriteScene({
       setNotice({ title: hotspot.label, eyebrow: "monster", text: "A fight is already in progress.", busy: false });
       return;
     }
-    runAction(`FIGHT — ${hotspot.label.toUpperCase()}`, () => actions.combatStartMonster(hotspot.id));
+    runAction(`FIGHT — ${hotspot.label.toUpperCase()}`, () => actions.combatStartMonster(hotspot.id, livePosition.current));
   };
 
   const handleClue = async (hotspot: SceneHotspot, alreadyFound: boolean) => {
@@ -364,7 +384,11 @@ export function SpriteScene({
     combatTurn: (action) =>
       runAction(
         action === "end-turn" ? "END TURN" : action.toUpperCase(),
-        () => actions.combatTurn(action, combatWalked, playerPos),
+        async () => {
+          const result = await actions.combatTurn(action, combatWalked, playerPos, target?.id, path.current);
+          path.current = [];
+          return result;
+        },
       ),
     combatEnd: () => runAction("END COMBAT", actions.combatEnd),
   };
@@ -372,6 +396,20 @@ export function SpriteScene({
   return (
     <div className="sprite-scene px-play">
       <PixelHud character={character} combat={combat} onMenu={openMenu} menuOpen={menuOpen} />
+      {combat?.active && layout && !loadError && (
+        <CombatBar
+          combat={combat}
+          busy={busy || !!combat.resolving || !myTurn}
+          character={character}
+          heroId={hero?.id}
+          distances={Object.fromEntries(foes.flatMap(m => m.pos && playerPos ? [[m.id, Math.hypot(m.pos.x-playerPos.x,m.pos.y-playerPos.y)]] : []))}
+          targetId={target?.id ?? null}
+          onSelect={select}
+          walked={combatWalked}
+          inReach={inReach}
+          onAction={(action) => menuActions.combatTurn(action)}
+        />
+      )}
       {loadError ? (
         <div className="px-panel playfield-error">
           <p className="error">{loadError}</p>
@@ -394,14 +432,20 @@ export function SpriteScene({
           }))}
           discoveredClues={discoveredClues}
           slainSpots={slainSpots}
-          movement={combat?.active ? combat.movement ?? null : null}
+          movement={combat?.active && hero ? myTurn ? combat.movement : {used:0,max:0} : null}
+          turnKey={combat?.active && hero ? `${combat.round}:${current}` : undefined}
+          combatOrigin={combat?.active ? hero?.pos : null}
           onCombatMovement={setCombatWalked}
-          combatMonster={
-            combat?.active && combat.source && combat.monsterPos
-              ? { hotspotId: combat.source.hotspotId, x: combat.monsterPos.x, y: combat.monsterPos.y }
-              : null
-          }
-          onCombatPosition={setPlayerPos}
+          combatFight={fight}
+          onCombatSelect={select}
+          onCombatPosition={(pos) => {
+            livePosition.current = pos;
+            if (combat?.active) setPlayerPos(pos);
+            if (myTurn && combat?.active && !busy) {
+              const prev = path.current.at(-1);
+              if (!prev || prev.x !== pos.x || prev.y !== pos.y) path.current.push(pos);
+            }
+          }}
           onPositionChange={onPositionChange}
           onInteractSprite={(sprite) =>
             handleWave({ userId: sprite.userId, x: sprite.x, y: sprite.y, username: sprite.username })
@@ -411,21 +455,12 @@ export function SpriteScene({
           onInteractSign={handleSign}
           onInteractMonster={handleMonster}
           onInteractNothing={openNarrator}
-          onExit={onExit}
+          onExit={combat?.active ? undefined : onExit}
           dmName={dmName}
           dmSnark={dmSnark}
           onInteractDm={handleDm}
-          inputLocked={dialogOpen || menuOpen}
+          inputLocked={dialogOpen || menuOpen || busy || !!(hero && combat?.active && combat.resolving)}
           spawnFrom={spawnFrom}
-        />
-      )}
-      {combat?.active && layout && !loadError && (
-        <CombatBar
-          combat={combat}
-          busy={busy}
-          walked={combatWalked}
-          inReach={inReach}
-          onAction={(action) => menuActions.combatTurn(action)}
         />
       )}
       {talkingTo && (
