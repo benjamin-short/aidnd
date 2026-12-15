@@ -53,6 +53,55 @@ export function createMessageHistory(
 /** Hard backstop on DM reply length (~140 words) in case the model ignores the word limit. */
 export const DM_MAX_TOKENS = 200;
 
+// A byte-level tokenizer needs at most one token per UTF-8 byte. Reserve
+// space for the chat template, message separators and generated reply.
+// Only window the outbound request: the save retains the entire story.
+export function promptWindow(messages: ChatMessage[], replyTokens = DM_MAX_TOKENS): ChatMessage[] {
+  let remaining = 30_000 - 1024 - replyTokens;
+  const cost = (m: ChatMessage) => Buffer.byteLength(m.content) + 32;
+  if (messages.reduce((sum, m) => sum + cost(m), 0) <= remaining) return messages;
+
+  // Even an unusually large opening or lore dump must fit. Keep both ends
+  // so the player's input and the trailing instructions survive clipping.
+  function fit(m: ChatMessage, limit: number): ChatMessage {
+    if (cost(m) <= limit) return m;
+    const bytes = Buffer.from(m.content);
+    const half = Math.max(0, Math.floor((limit - 48) / 2));
+    let left = half;
+    let right = bytes.length - half;
+    while ((bytes[left]! & 0xc0) === 0x80) left--;
+    while ((bytes[right]! & 0xc0) === 0x80) right++;
+    return { ...m, content: `${bytes.toString("utf8", 0, left)}\n[…]\n${bytes.toString("utf8", right)}` };
+  }
+
+  const prefix: ChatMessage[] = [];
+  if (messages[0]?.role === "system") {
+    const system = fit(messages[0], remaining / 2);
+    prefix.push(system);
+    remaining -= cost(system);
+  }
+  const latest = fit(messages.at(-1)!, remaining);
+  remaining -= cost(latest);
+  // Retain the adventure premise when it leaves room for recent turns.
+  let first = prefix.length;
+  const opening = messages.slice(first, first + 2);
+  if (opening[0]?.role === "user" && opening[1]?.role === "assistant" &&
+      cost(opening[0]) + cost(opening[1]) <= remaining / 2) {
+    prefix.push(...opening);
+    remaining -= cost(opening[0]) + cost(opening[1]);
+    first += 2;
+  }
+  let start = messages.length - 1;
+  while (start >= first + 2) {
+    const user = messages[start - 2]!;
+    const reply = messages[start - 1]!;
+    if (user.role !== "user" || reply.role !== "assistant" || cost(user) + cost(reply) > remaining) break;
+    remaining -= cost(user) + cost(reply);
+    start -= 2;
+  }
+  return [...prefix, ...messages.slice(start, -1), latest];
+}
+
 /**
  * Small models drift from long system prompts, so each call re-states the
  * length rule right next to the player's latest line. The reminder is only sent
@@ -98,7 +147,7 @@ export async function sampleReply(
   const openai = getClient();
   const response = await openai.chat.completions.create({
     model,
-    messages: messages as ChatCompletionMessageParam[],
+    messages: promptWindow(messages, opts.maxTokens) as ChatCompletionMessageParam[],
     max_tokens: opts.maxTokens ?? DM_MAX_TOKENS,
     ...(opts.temperature != null ? { temperature: opts.temperature } : {}),
     ...completionExtras(),
@@ -143,7 +192,7 @@ export async function streamReply(
 
   const stream = await openai.chat.completions.create({
     model,
-    messages: withLengthReminder(next) as ChatCompletionMessageParam[],
+    messages: promptWindow(withLengthReminder(next)) as ChatCompletionMessageParam[],
     stream: true,
     max_tokens: DM_MAX_TOKENS,
     ...completionExtras(),
