@@ -9,6 +9,7 @@ import {
   npcStyle,
   walkFrame,
   type CharStyle,
+  type Facing,
 } from "./pixelChars";
 import { drawProp, sortY } from "./sceneProps";
 import { getTerrain } from "./sceneTerrain";
@@ -26,6 +27,7 @@ export type RenderSprite = {
   username: string;
   isMine: boolean;
   moving: boolean;
+  facing?: Facing;
 };
 
 export type DrawState = {
@@ -43,7 +45,7 @@ export type DrawState = {
    * fight sprites replace it.
    */
   combatFight?: {
-    monsters: { id: string; name: string; refId?: string; selected?: boolean; moving?: boolean; x: number; y: number }[];
+    monsters: { id: string; name: string; refId?: string; selected?: boolean; moving?: boolean; facing?: Facing; x: number; y: number }[];
     hideHotspotId?: string | null;
   } | null;
   nearHotspot: SceneHotspot | null;
@@ -125,6 +127,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
           m.id === state.actorId,
           cue(m.id),
           overlays,
+          m.facing,
         );
       },
     });
@@ -145,6 +148,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
           s.userId === state.actorId,
           cue(s.userId),
           overlays,
+          s.facing,
         ),
     });
   }
@@ -188,6 +192,7 @@ function drawCharacter(
   active = false,
   effect?: CombatEffect,
   overlays?: (() => void)[],
+  facing: Facing = 0,
 ): void {
   const frame = walkFrame(moving, time);
   const bob = moving && frame === "a" ? PX : 0;
@@ -201,7 +206,7 @@ function drawCharacter(
       x += Math.sign((effect.target?.x ?? x + 1) - x) * pulse * 6;
     overlays?.push(() => drawEffect(ctx, x, y - 12, effect, t));
   }
-  const sprite = characterSprite(style, frame, active, flex);
+  const sprite = characterSprite(style, frame, active, flex, facing);
   const feetY = snap(y + 10);
   const cx = snap(x);
   shadow(ctx, cx, feetY, 13, 4);

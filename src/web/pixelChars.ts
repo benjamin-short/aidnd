@@ -42,8 +42,9 @@ export const walkFrame = (moving: boolean, time: number): WalkFrame =>
 
 // Paint each layer at native resolution, then trace the combined silhouette.
 // Rows are centred on the same spine, so the footwear stays anchored across hats.
-export function characterSprite(style: CharStyle, frame: WalkFrame = "idle", active = false, flex = false) {
-  const key = `hero|${JSON.stringify(style)}|${frame}|${active}|${flex}`;
+export type Facing = -1 | 0 | 1;
+export function characterSprite(style: CharStyle, frame: WalkFrame = "idle", active = false, flex = false, facing: Facing = 0) {
+  const key = `hero|${JSON.stringify(style)}|${frame}|${active}|${flex}|${facing}`;
   const cached = cachedSprite(key);
   if (cached) return cached;
   const { race, hair, headwear, gender, tunic, trim, hairColor, hatColor } = style;
@@ -62,13 +63,12 @@ export function characterSprite(style: CharStyle, frame: WalkFrame = "idle", act
   const layer = (y: number, ...rows: string[]) =>
     rows.forEach((row, i) => stamp(13 - Math.floor(row.length / 2), y + i, row));
   const foot = dwarf || gob ? 29 : race === "Elf" ? 33 : 32;
-  // Split leather boots, turned toes, striped cuffs and alternating steps.
+  // Both toes point into the step in the three-quarter view.
   for (const side of [-1, 1]) {
     const up = frame === (side < 0 ? "a" : "b") ? 2 : 0;
     const x = side < 0 ? 8 : 14;
-    for (let y = 24; y < foot - up; y++) stamp(x, y, "bBBb");
-    stamp(x, foot - 3 - up, "gggb", "bBBb");
-    stamp(x + (side < 0 ? -1 : 0), foot - 1 - up, "bbBBb", "ooooo");
+    for (let y = 24; y < foot - up; y++) stamp(x, y, "bbbb");
+    stamp(x + (!facing && side < 0 ? -1 : 0), foot - 1 - up, "bBBBb", "ooooo");
   }
   const wide = orc || dwarf || gender === "Man";
   layer(
@@ -76,13 +76,13 @@ export function characterSprite(style: CharStyle, frame: WalkFrame = "idle", act
     "..TTTTTTTT..",
     ".TttttttttT.",
     "TttttttttttT",
-    "TtLtttttttTT",
-    "TtLtttttttTT",
+    "TtttttttttTT",
+    "TtttttttttTT",
     ".TtttttttTT.",
-    ".TbbbgGbbbT.",
+    ".TtttttttTT.",
     ".TbbbggbbbT.",
     ".TtttTTttTT.",
-    ".TgggTTgggT.",
+    ".TTTTTTTTTT.",
   );
   if (gender === "Woman") layer(24, "..TttbbttT..", ".TtLtbbttTT.", "TggggbbggggT");
   if (gender === "Nonbinary") layer(19, ".....ggT..", "....ggT...", "...ggT....", "..ggT.....");
@@ -93,30 +93,30 @@ export function characterSprite(style: CharStyle, frame: WalkFrame = "idle", act
       stamp(side < 0 ? 2 : 21, 12, ".sS", "ssS", ".gb", ".tt", ".tT", ".tT", ".tt", ".TT");
       continue;
     }
-    stamp(x, 18 + (frame === (side < 0 ? "b" : "a") ? 1 : 0), ".LL.", "LttT", "gtgT", "TttT", ".bb.", ".ss.", ".SS.");
+    stamp(x, 18 + (frame === (side < 0 ? "b" : "a") ? 1 : 0), ".LL.", "tttT", "tttT", "TttT", ".TT.", ".ss.", ".SS.");
   }
-  layer(17, "GGgggggggg", ".gggGGggg.", "...TggT...");
-  // Jaw, brow, eye glints and shaded ears.
+  layer(17, "gggggggggg", ".gggggggg.", "....gg....");
+  // Build a right-facing pose, then mirror only the sprite for leftward travel.
   layer(
     7,
     "..ssssssss..",
     ".ssssssssss.",
     "sssssssssssS",
     "sssssssssssS",
-    "ssSSssssSSsS",
-    "sseesssseesS",
-    "sswesssswesS",
+    "sssssssssssS",
+    facing ? "SSsseessseeS" : "sseesssseesS",
+    facing ? "SSsseessseeS" : "sseesssseesS",
     "SsssssssssSS",
     ".SsssSSsssS.",
     "..SSSSSSSS..",
   );
   if (wide) layer(16, "SSSSSSSSSS");
-  if (gender === "Woman") (layer(12, "ee......ee"), layer(15, "...rr..."));
-  if (orc || gob) layer(14, ".w......w.", ".wwSooSww.");
+  if (gender === "Woman") stamp(facing ? 14 : 12, 15, "rr");
+  if (orc || gob) stamp(facing ? 10 : 8, 14, ".w......w.", ".wwSooSww.");
   if (mystic) layer(9, ".q.", "qqq", ".q.");
   if (race === "Elf" || gob || orc) {
     stamp(2, 10, "s....", "sss..", ".Ssss", "..SSs", "...g.");
-    stamp(19, 10, "....s", "..sss", "sssS.", "sSS..", ".g...");
+    if (!facing) stamp(19, 10, "....s", "..sss", "sssS.", "sSS..", ".g...");
   }
   if (style.beard !== "None") {
     layer(14, "H........H", "Hhhh..hhhH", ".HhhHHhhH.", "..HhhhhH..", "...HHHH...");
@@ -191,6 +191,11 @@ export function characterSprite(style: CharStyle, frame: WalkFrame = "idle", act
     stamp(4, 6, "q", "qq", ".q");
     stamp(20, 6, ".q", "qq", "q");
   }
+  if (facing) {
+    if (hair !== "Bald") stamp(7, 10, "hhh", "hhH", "hhH", "hH");
+    stamp(19, 13, "s", "S");
+    stamp(15, 12, "seeS", "seeS");
+  }
   const trace = (ink: string) => {
     const old = grid.map((r) => r.join(""));
     grid.forEach((r, y) =>
@@ -208,7 +213,7 @@ export function characterSprite(style: CharStyle, frame: WalkFrame = "idle", act
   const top = grid.findIndex((r) => r.some((c) => c !== "."));
   return bakeSprite(
     key,
-    grid.slice(top, foot + 3).map((r) => r.join("")),
+    grid.slice(top, foot + 3).map((r) => (facing < 0 ? r.reverse() : r).join("")),
     {
       o: "#191421",
       "+": "#65ff83",

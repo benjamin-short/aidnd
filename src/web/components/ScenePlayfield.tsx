@@ -17,6 +17,12 @@ import {
   type Vec,
 } from "../sceneEngine";
 import { drawScene, hitSprite, inRect, type RenderSprite } from "../sceneRender";
+import type { Facing } from "../pixelChars";
+
+// Keep the last horizontal heading when idle or moving vertically.
+function heading(dx: number, previous: Facing = 0): Facing {
+  return Math.abs(dx) < 0.05 ? previous : dx < 0 ? -1 : 1;
+}
 
 type Look = Pick<Character,"name"|"race"|"appearance">;
 export type RemoteSprite = {
@@ -119,7 +125,7 @@ export function ScenePlayfield({
   const pendingHotspotRef = useRef<SceneHotspot | null>(null);
   const solidsRef = useRef<Solid[]>([]);
   const remoteRef = useRef<
-    Map<string, { x: number; y: number; tx: number; ty: number; look?: Look; username: string }>
+    Map<string, { x: number; y: number; tx: number; ty: number; facing?: Facing; look?: Look; username: string }>
   >(new Map());
   const playing = useRef(new Map<string, { cue: CombatEffect; start: number }>());
   useEffect(() => {
@@ -133,7 +139,8 @@ export function ScenePlayfield({
 
 
   /** Displayed fight-monster positions, interpolated toward the server's */
-  const combatDispRef = useRef(new Map<string, { x: number; y: number }>());
+  const combatDispRef = useRef(new Map<string, { x: number; y: number; facing?: Facing }>());
+  const facingRef = useRef<Facing>(0);
   const lastSyncRef = useRef(0);
   const lastSentRef = useRef({ x: 0, y: 0, at: 0 });
   const lastExitRef = useRef<{ id: string; at: number } | null>(null);
@@ -384,6 +391,7 @@ export function ScenePlayfield({
       if (dx !== 0 || dy !== 0) {
         const prev = posRef.current;
         posRef.current = moveWithCollision(prev, dx, dy, solids, p.layout);
+        facingRef.current = heading(posRef.current.x - prev.x, facingRef.current);
         if (!budget) p.onCombatPosition?.({ ...posRef.current });
         if (budget) {
           const walked = Math.hypot(posRef.current.x - prev.x, posRef.current.y - prev.y);
@@ -424,6 +432,7 @@ export function ScenePlayfield({
         // Follow at walking speed instead of sprinting to each network sample and stopping.
         const gap = Math.hypot(s.tx-s.x,s.ty-s.y);
         const lerp = gap ? Math.min(1, dt * Math.max(MOVE_SPEED, gap * 5) / gap) : 1;
+        s.facing = heading(s.tx - s.x, s.facing);
         s.x += (s.tx - s.x) * lerp;
         s.y += (s.ty - s.y) * lerp;
       }
@@ -468,6 +477,7 @@ export function ScenePlayfield({
             username: myUsername,
             isMine: true,
             moving: myMovingRef.current,
+            facing: facingRef.current,
           },
           ...[...remoteRef.current.entries()].map(([userId,s]) => ({
             userId,look:s.look,
@@ -476,6 +486,7 @@ export function ScenePlayfield({
             username: s.username,
             isMine: false,
             moving: Math.hypot(s.tx - s.x, s.ty - s.y) > 1,
+            facing: s.facing,
           })),
         ];
 
@@ -489,9 +500,10 @@ export function ScenePlayfield({
           }
           const remaining = Math.hypot(m.x - disp.x, m.y - disp.y);
           const lerp = remaining ? Math.min(1, (dt * 240) / remaining) : 1;
+          disp.facing = heading(m.x - disp.x, disp.facing);
           disp.x += (m.x - disp.x) * lerp;
           disp.y += (m.y - disp.y) * lerp;
-          return { ...m, x: disp.x, y: disp.y, moving: remaining > 1 };
+          return { ...m, x: disp.x, y: disp.y, moving: remaining > 1, facing: disp.facing };
         });
         for (const id of [...combatDispRef.current.keys()]) {
           if (!fightMonsters.some((m) => m.id === id)) combatDispRef.current.delete(id);
