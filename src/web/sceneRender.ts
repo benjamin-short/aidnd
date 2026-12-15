@@ -195,7 +195,7 @@ function drawCharacter(
   facing: Facing = 0,
 ): void {
   const frame = walkFrame(moving, time);
-  const bob = moving && frame === "a" ? PX : 0;
+  const bob = moving && frame === "idle" ? PX : 0;
   const t = effect ? Math.min(1, effect.age / 650) : 0;
   const pulse = Math.sin(t * Math.PI);
   const flex = effect?.kind === "second-wind" && pulse > 0.25;

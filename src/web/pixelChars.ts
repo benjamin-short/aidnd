@@ -37,13 +37,22 @@ export function heroStyle(hero: { name: string; race: string; appearance?: Appea
 }
 const goblin = make("Goblin", { hair: "Crest", hairColor: "#99412d", tunic: "#814633", trim: "#e18b39" });
 export const monsterStyle = (name: string) => (name.toLowerCase().includes("goblin") ? goblin : npcStyle(name));
-export const walkFrame = (moving: boolean, time: number): WalkFrame =>
-  moving ? (Math.floor(time / 145) % 2 ? "a" : "b") : "idle";
+export function walkFrame(moving: boolean, time: number): WalkFrame {
+  if (!moving) return "idle";
+  const phase = Math.floor(time / 85) % 4;
+  return phase === 0 ? "a" : phase === 2 ? "b" : "idle";
+}
 
 // Paint each layer at native resolution, then trace the combined silhouette.
 // Rows are centred on the same spine, so the footwear stays anchored across hats.
 export type Facing = -1 | 0 | 1;
-export function characterSprite(style: CharStyle, frame: WalkFrame = "idle", active = false, flex = false, facing: Facing = 0) {
+export function characterSprite(
+  style: CharStyle,
+  frame: WalkFrame = "idle",
+  active = false,
+  flex = false,
+  facing: Facing = 0,
+) {
   const key = `hero|${JSON.stringify(style)}|${frame}|${active}|${flex}|${facing}`;
   const cached = cachedSprite(key);
   if (cached) return cached;
@@ -63,67 +72,123 @@ export function characterSprite(style: CharStyle, frame: WalkFrame = "idle", act
   const layer = (y: number, ...rows: string[]) =>
     rows.forEach((row, i) => stamp(13 - Math.floor(row.length / 2), y + i, row));
   const foot = dwarf || gob ? 29 : race === "Elf" ? 33 : 32;
-  // Both toes point into the step in the three-quarter view.
-  for (const side of [-1, 1]) {
-    const up = frame === (side < 0 ? "a" : "b") ? 2 : 0;
-    const x = side < 0 ? 8 : 14;
-    for (let y = 24; y < foot - up; y++) stamp(x, y, "bbbb");
-    stamp(x + (!facing && side < 0 ? -1 : 0), foot - 1 - up, "bBBBb", "ooooo");
-  }
   const wide = orc || dwarf || gender === "Man";
-  layer(
-    17,
-    "..TTTTTTTT..",
-    ".TttttttttT.",
-    "TttttttttttT",
-    "TtttttttttTT",
-    "TtttttttttTT",
-    ".TtttttttTT.",
-    ".TtttttttTT.",
-    ".TbbbggbbbT.",
-    ".TtttTTttTT.",
-    ".TTTTTTTTTT.",
-  );
-  if (gender === "Woman") layer(24, "..TttbbttT..", ".TtLtbbttTT.", "TggggbbggggT");
-  if (gender === "Nonbinary") layer(19, ".....ggT..", "....ggT...", "...ggT....", "..ggT.....");
-  for (const side of [-1, 1]) {
-    const x = side < 0 ? (wide ? 4 : 5) : wide ? 18 : 17;
-    if (flex) {
-      stamp(x, 17, ".LL.", "LttT", "TttT");
-      stamp(side < 0 ? 2 : 21, 12, ".sS", "ssS", ".gb", ".tt", ".tT", ".tT", ".tt", ".TT");
-      continue;
+  // Draw a true right profile and mirror it at bake time. Flex faces the camera.
+  const profile = facing !== 0 && !flex;
+  if (profile) {
+    const swing = frame === "a" ? 1 : frame === "b" ? -1 : 0;
+    // Far limbs sit behind the tunic, the near arm swings against the near leg.
+    for (const side of [-1, 1]) {
+      const stride = side * swing;
+      const hip = side === 1 ? 10 : 13;
+      const toe = swing ? 11 + stride * 4 : hip;
+      const sole = foot - (stride < 0 ? 1 : 0);
+      for (let y = 25; y < sole; y++) {
+        const x = Math.round(hip + ((toe - hip) * (y - 25)) / (sole - 25));
+        stamp(x, y, side === 1 ? "bBBb" : "bbbb");
+      }
+      stamp(toe, sole - 1, "bbBBBb", "oooooo");
     }
-    stamp(x, 18 + (frame === (side < 0 ? "b" : "a") ? 1 : 0), ".LL.", "tttT", "tttT", "TttT", ".TT.", ".ss.", ".SS.");
-  }
-  layer(17, "gggggggggg", ".gggggggg.", "....gg....");
-  // Build a right-facing pose, then mirror only the sprite for leftward travel.
-  layer(
-    7,
-    "..ssssssss..",
-    ".ssssssssss.",
-    "sssssssssssS",
-    "sssssssssssS",
-    "sssssssssssS",
-    facing ? "SSsseessseeS" : "sseesssseesS",
-    facing ? "SSsseessseeS" : "sseesssseesS",
-    "SsssssssssSS",
-    ".SsssSSsssS.",
-    "..SSSSSSSS..",
-  );
-  if (wide) layer(16, "SSSSSSSSSS");
-  if (gender === "Woman") stamp(facing ? 14 : 12, 15, "rr");
-  if (orc || gob) stamp(facing ? 10 : 8, 14, ".w......w.", ".wwSooSww.");
-  if (mystic) layer(9, ".q.", "qqq", ".q.");
-  if (race === "Elf" || gob || orc) {
-    stamp(2, 10, "s....", "sss..", ".Ssss", "..SSs", "...g.");
-    if (!facing) stamp(19, 10, "....s", "..sss", "sssS.", "sSS..", ".g...");
-  }
-  if (style.beard !== "None") {
-    layer(14, "H........H", "Hhhh..hhhH", ".HhhHHhhH.", "..HhhhhH..", "...HHHH...");
-    if (style.beard === "Braided") layer(19, "hHhH", "HhhH", ".gg.", ".hH.");
+    if (swing > 0) stamp(16, 20, "TT", "TTT", ".SSS", ".SSS");
+    layer(
+      17,
+      ".gggggggg.",
+      "Tggggggggg",
+      "TttttttttT",
+      "TttttttttT",
+      "TttttttttT",
+      "TttttttttT",
+      "Tbbbbbbggb",
+      "TttttttttT",
+      "TTTTTTTTTT",
+    );
+    if (wide) stamp(7, 18, "TT", "TT", "TT", "TT", "TT", "bb", "TT", "TT");
+    if (gender === "Woman") layer(25, "TtttttttttT", "TgggggggggT");
+    if (gender === "Nonbinary") stamp(13, 19, "...gg", "..gg", ".gg", "gg");
+    for (let i = 0; i < 7; i++)
+      stamp(10 - Math.round(swing * i * 0.85), 18 + i, [".LL.", "TttT", "TttT", "TttT", ".bb.", ".ss.", ".SS."][i]!);
+    // Single visible eye, stepped nose and chin, hair mass behind the ear.
+    stamp(
+      7,
+      7,
+      "..ssssssss..",
+      ".ssssssssss.",
+      "Ssssssssssss",
+      "Ssssssssssss",
+      "Ssssssssssss",
+      "Sssssssssees",
+      "Ssssssssseesss",
+      ".SssssssssssSS",
+      "..Ssssssssss",
+      "...SSSSSSSSS",
+    );
+    if (gender === "Woman") stamp(17, 15, "rr");
+    if (orc || gob) stamp(17, 13, "..SSss", ".wsssS", ".wwSS");
+    if (style.beard !== "None") {
+      stamp(12, 14, "Hh.....", "Hhhhhhh", ".HhhhhhH", "..HhhhH", "...HHH");
+      if (style.beard === "Braided") stamp(15, 19, "hHh", "Hhh", "ggg", ".H");
+    }
+  } else {
+    for (const side of [-1, 1]) {
+      const up = frame === (side < 0 ? "a" : "b") ? 2 : 0;
+      const x = side < 0 ? 8 : 14;
+      for (let y = 24; y < foot - up; y++) stamp(x, y, "bbbb");
+      stamp(x + (side < 0 ? -1 : 0), foot - 1 - up, "bBBBb", "ooooo");
+    }
+    layer(
+      17,
+      "..TTTTTTTT..",
+      ".TttttttttT.",
+      "TttttttttttT",
+      "TtttttttttTT",
+      "TtttttttttTT",
+      ".TtttttttTT.",
+      ".TtttttttTT.",
+      ".TbbbggbbbT.",
+      ".TtttTTttTT.",
+      ".TTTTTTTTTT.",
+    );
+    if (gender === "Woman") layer(24, "..TttbbttT..", ".TtLtbbttTT.", "TggggbbggggT");
+    if (gender === "Nonbinary") layer(19, ".....ggT..", "....ggT...", "...ggT....", "..ggT.....");
+    for (const side of [-1, 1]) {
+      const x = side < 0 ? (wide ? 4 : 5) : wide ? 18 : 17;
+      if (flex) {
+        stamp(x, 17, ".LL.", "LttT", "TttT");
+        stamp(side < 0 ? 2 : 21, 12, ".sS", "ssS", ".gb", ".tt", ".tT", ".tT", ".tt", ".TT");
+        continue;
+      }
+      stamp(x, 18 + (frame === (side < 0 ? "b" : "a") ? 1 : 0), ".LL.", "tttT", "tttT", "TttT", ".TT.", ".ss.", ".SS.");
+    }
+    layer(17, "gggggggggg", ".gggggggg.", "....gg....");
+    layer(
+      7,
+      "..ssssssss..",
+      ".ssssssssss.",
+      "sssssssssssS",
+      "sssssssssssS",
+      "sssssssssssS",
+      "sseesssseesS",
+      "sseesssseesS",
+      "SsssssssssSS",
+      ".SsssSSsssS.",
+      "..SSSSSSSS..",
+    );
+    if (wide) layer(16, "SSSSSSSSSS");
+    if (gender === "Woman") stamp(12, 15, "rr");
+    if (orc || gob) stamp(8, 14, ".w......w.", ".wwSooSww.");
+    if (mystic) layer(9, ".q.", "qqq", ".q.");
+    if (race === "Elf" || gob || orc) {
+      stamp(2, 10, "s....", "sss..", ".Ssss", "..SSs", "...g.");
+      stamp(19, 10, "....s", "..sss", "sssS.", "sSS..", ".g...");
+    }
+    if (style.beard !== "None") {
+      layer(14, "H........H", "Hhhh..hhhH", ".HhhHHhhH.", "..HhhhhH..", "...HHHH...");
+      if (style.beard === "Braided") layer(19, "hHhH", "HhhH", ".gg.", ".hH.");
+    }
   }
   if (hair !== "Bald") {
     layer(6, "..hhhhhhhh..", ".hllhhhhhhh.", "hlhhhhhhhhhH", "hhhhhHHhhhHH", "HHH......HHH");
+    if (profile) stamp(7, 9, "hhhhhhh", "hhhhhhH", "hhhhhH", "hhhhhH", "hhhhH", "hhhH", "HHH");
     if (hair === "Sweep") layer(9, "hhhhhhHHhhHH", "HhhhHH....HH", "HhH.......HH", "HH.........H");
     if (hair === "Crest") layer(3, "..lHH.", ".llhhH", "lhhhhH", ".hhhhh", ".HhhhH", "..HHH.");
     if (hair === "Curls")
@@ -138,7 +203,8 @@ export function characterSprite(style: CharStyle, frame: WalkFrame = "idle", act
         ".hH..........hH.",
       );
     if (hair === "Braids")
-      for (const x of [6, 17]) stamp(x, 10, "lhH", "hhH", "Hhh", "lhH", "hhH", "Hhh", "lhH", "hhH", "ggg", ".H.");
+      for (const x of profile ? [6] : [6, 17])
+        stamp(x, 10, "lhH", "hhH", "Hhh", "lhH", "hhH", "Hhh", "lhH", "hhH", "ggg", ".H.");
   }
   switch (headwear) {
     case "Feather cap":
@@ -151,7 +217,7 @@ export function characterSprite(style: CharStyle, frame: WalkFrame = "idle", act
         "DDggggggggggDD",
         ".DDDDDDDDDDDD.",
       );
-      stamp(17, 3, "...wG", "..wGg", ".wGg.", ".Gg..", "gg...");
+      stamp(profile ? 5 : 17, 3, "...wG", "..wGg", ".wGg.", ".Gg..", "gg...");
       break;
     case "Wizard":
       layer(
@@ -183,7 +249,8 @@ export function characterSprite(style: CharStyle, frame: WalkFrame = "idle", act
       );
       for (let y = 10; y < 18; y++) {
         stamp(5, y, "aD");
-        stamp(19, y, "aD");
+        if (profile) stamp(6, y, "DaaaaD");
+        else stamp(19, y, "aD");
       }
       break;
   }
@@ -191,10 +258,11 @@ export function characterSprite(style: CharStyle, frame: WalkFrame = "idle", act
     stamp(4, 6, "q", "qq", ".q");
     stamp(20, 6, ".q", "qq", "q");
   }
-  if (facing) {
-    if (hair !== "Bald") stamp(7, 10, "hhh", "hhH", "hhH", "hH");
-    stamp(19, 13, "s", "S");
-    stamp(15, 12, "seeS", "seeS");
+  if (profile) {
+    if (race === "Elf" || gob || orc) stamp(5, 10, "s......", "sss....", ".Ssssss", "..SSssS", "....Sg.");
+    else if (headwear !== "Hood") stamp(10, 12, "ssS", "sSS", ".S.");
+    if (mystic) stamp(17, 10, "q");
+    if (headwear === "Feather cap") stamp(18, 9, "DDDD");
   }
   const trace = (ink: string) => {
     const old = grid.map((r) => r.join(""));
