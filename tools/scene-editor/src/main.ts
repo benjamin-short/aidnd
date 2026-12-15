@@ -218,6 +218,7 @@ function canvasPos(e: PointerEvent): { x: number; y: number } {
 }
 
 function handleDown(e: PointerEvent) {
+  if (state.preview) return; // no editing while walking the preview
   const { x, y } = canvasPos(e);
   const world = screenToWorld(view, x, y);
   canvas.setPointerCapture(e.pointerId);
@@ -387,15 +388,16 @@ window.addEventListener("keydown", (e) => {
   const t = e.target;
   const typing = t instanceof HTMLInputElement || t instanceof HTMLSelectElement || t instanceof HTMLTextAreaElement;
   if (e.key === "Escape") {
-    if (state.preview) { state.preview = false; render(); return; }
+    if (state.preview) { setPreview(false); return; }
     if (state.selected) { select(null); return; }
     state.tool = "select"; render();
     return;
   }
   if (typing) return;
-  if (e.key === "Delete" || e.key === "Backspace") { deleteSelected(); return; }
   if (e.key.toLowerCase() === "s" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void save(); return; }
-  if (e.key.toLowerCase() === "p") { state.preview = !state.preview; render(); return; }
+  if (e.key.toLowerCase() === "p") { setPreview(!state.preview); return; }
+  if (state.preview) return; // preview owns the keyboard while walking
+  if (e.key === "Delete" || e.key === "Backspace") { deleteSelected(); return; }
   if (e.key.startsWith("Arrow") && state.selected) {
     const sel = state.selected;
     const step = e.shiftKey ? 10 : 2;
@@ -417,28 +419,70 @@ window.addEventListener("keydown", (e) => {
 window.addEventListener("resize", () => render());
 
 // --- preview mode ---
+
+/** Mirrors the game engine (src/web/sceneEngine.ts) so previewing matches the game. */
+const PREVIEW_RADIUS = 12; // PLAYER_RADIUS
+const PREVIEW_SPEED = 221; // MOVE_SPEED, world px per second
+const PREVIEW_RECT_KINDS = new Set(["rect", "bar", "shelf", "stall", "fireplace", "crate"]);
+
+type PreviewSolid =
+  | { type: "rect"; x: number; y: number; w: number; h: number }
+  | { type: "circle"; x: number; y: number; r: number };
+
+function previewSolids(scene: SceneLayout): PreviewSolid[] {
+  const solids: PreviewSolid[] = scene.walls.map((w) => ({ type: "rect", x: w.x, y: w.y, w: w.w, h: w.h }));
+  for (const p of scene.props) {
+    if (p.solid === false) continue;
+    if (PREVIEW_RECT_KINDS.has(p.kind)) {
+      const w = p.w ?? 40;
+      const h = p.h ?? 40;
+      solids.push({ type: "rect", x: p.x - w / 2, y: p.y - h / 2, w, h });
+    } else {
+      solids.push({ type: "circle", x: p.x, y: p.y, r: p.r ?? 20 });
+    }
+  }
+  return solids;
+}
+
+function previewBlocked(x: number, y: number, solids: PreviewSolid[], scene: SceneLayout): boolean {
+  const r = PREVIEW_RADIUS;
+  if (x < r || y < r || x > scene.size.width - r || y > scene.size.height - r) return true;
+  for (const s of solids) {
+    if (s.type === "rect") {
+      if (x > s.x - r && x < s.x + s.w + r && y > s.y - r && y < s.y + s.h + r) return true;
+    } else if (Math.hypot(x - s.x, y - s.y) < s.r + r) return true;
+  }
+  return false;
+}
+
 let previewLoop: number | null = null;
 let player = { x: 0, y: 0 };
-let keys = new Set<string>();
+const keys = new Set<string>();
+
+function onPreviewKeyDown(e: KeyboardEvent) { keys.add(e.key.toLowerCase()); }
+function onPreviewKeyUp(e: KeyboardEvent) { keys.delete(e.key.toLowerCase()); }
 
 function startPreview() {
   const scene = state.scene;
-  if (!scene.spawn) return;
-  player = { x: scene.spawn.x, y: scene.spawn.y };
-  keys = new Set();
-  const kd = (e: KeyboardEvent) => keys.add(e.key.toLowerCase());
-  const ku = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
-  window.addEventListener("keydown", kd);
-  window.addEventListener("keyup", ku);
+  player = { x: scene.spawn!.x, y: scene.spawn!.y };
+  keys.clear();
+  window.addEventListener("keydown", onPreviewKeyDown);
+  window.addEventListener("keyup", onPreviewKeyUp);
+  const solids = previewSolids(scene);
   let last = performance.now();
   const step = (now: number) => {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     const dx = (keys.has("d") || keys.has("arrowright") ? 1 : 0) - (keys.has("a") || keys.has("arrowleft") ? 1 : 0);
     const dy = (keys.has("s") || keys.has("arrowdown") ? 1 : 0) - (keys.has("w") || keys.has("arrowup") ? 1 : 0);
-    const len = Math.hypot(dx, dy) || 1;
-    player.x = Math.max(12, Math.min(scene.size.width - 12, player.x + (dx / len) * 221 * dt));
-    player.y = Math.max(12, Math.min(scene.size.height - 12, player.y + (dy / len) * 221 * dt));
+    if (dx !== 0 || dy !== 0) {
+      const len = Math.hypot(dx, dy);
+      const mx = (dx / len) * PREVIEW_SPEED * dt;
+      const my = (dy / len) * PREVIEW_SPEED * dt;
+      // axis-separated so the player slides along walls instead of sticking
+      if (!previewBlocked(player.x + mx, player.y, solids, scene)) player.x += mx;
+      if (!previewBlocked(player.x, player.y + my, solids, scene)) player.y += my;
+    }
     drawEditorScene(view, state, now);
     // player marker
     const ctx = view.ctx;
@@ -459,17 +503,28 @@ function startPreview() {
 function stopPreview() {
   if (previewLoop != null) cancelAnimationFrame(previewLoop);
   previewLoop = null;
-  window.removeEventListener("keydown", (e) => keys.add(e.key.toLowerCase()));
-  window.removeEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
-  render();
+  window.removeEventListener("keydown", onPreviewKeyDown);
+  window.removeEventListener("keyup", onPreviewKeyUp);
+  keys.clear();
 }
 
 const previewBtn = $<HTMLButtonElement>("#preview")!;
-previewBtn.onclick = () => {
-  state.preview = !state.preview;
-  previewBtn.textContent = state.preview ? "■ Stop" : "▶ Preview";
-  if (state.preview) startPreview(); else stopPreview();
-};
+
+/** The single entry point for preview — the button and the `p` key both go through here. */
+function setPreview(on: boolean) {
+  if (state.preview === on) return;
+  if (on && !state.scene.spawn) {
+    statusErrors.textContent = "⚠ Preview needs a spawn point";
+    statusErrors.className = "errors";
+    return;
+  }
+  state.preview = on;
+  previewBtn.textContent = on ? "■ Stop" : "▶ Preview";
+  if (on) startPreview(); else stopPreview();
+  render();
+}
+
+previewBtn.onclick = () => setPreview(!state.preview);
 
 // --- boot ---
 void (async () => {

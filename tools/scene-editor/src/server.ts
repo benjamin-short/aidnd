@@ -160,6 +160,39 @@ function normalize(raw: Record<string, unknown>): Record<string, unknown> {
   };
 }
 
+/**
+ * Serialize a layout the way the repo's scene files are hand-written:
+ * objects/arrays whose members are all scalars stay on one line when the line
+ * fits, longer ones are expanded. Also written without a trailing newline, to
+ * match the existing files. Keeps editor saves from churning the file format.
+ */
+const INLINE_MAX = 132; // repo scene files keep one-line entries up to ~130 columns
+
+function formatJson(value: unknown, indent = 0): string {
+  const pad = " ".repeat(indent);
+  const scalar = (v: unknown) => v === null || ["string", "number", "boolean"].includes(typeof v);
+  if (Array.isArray(value)) {
+    if (value.length === 0) return "[]";
+    if (value.every(scalar)) {
+      const inline = "[ " + value.map((v) => JSON.stringify(v)).join(", ") + " ]";
+      if (indent + inline.length <= INLINE_MAX) return inline;
+    }
+    const items = value.map((v) => pad + "  " + formatJson(v, indent + 2));
+    return "[\n" + items.join(",\n") + "\n" + pad + "]";
+  }
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>);
+    if (entries.length === 0) return "{}";
+    if (entries.every(([, v]) => scalar(v))) {
+      const inline = "{ " + entries.map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(", ") + " }";
+      if (indent + inline.length <= INLINE_MAX) return inline;
+    }
+    const lines = entries.map(([k, v]) => pad + "  " + JSON.stringify(k) + ": " + formatJson(v, indent + 2));
+    return "{\n" + lines.join(",\n") + "\n" + pad + "}";
+  }
+  return JSON.stringify(value);
+}
+
 async function readBody(req: http.IncomingMessage): Promise<string> {
   let body = "";
   for await (const chunk of req) body += chunk;
@@ -202,7 +235,7 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse) {
       hotspots: [],
       exits: [],
     };
-    await fs.writeFile(target, JSON.stringify(layout, null, 2), "utf8");
+    await fs.writeFile(target, formatJson(layout), "utf8");
     return send(res, 201, { layout });
   }
   if (req.method === "PUT" && getMatch) {
@@ -214,7 +247,7 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse) {
     layout.id = id; // the file name wins
     const errors = validate(layout);
     if (errors.length) return send(res, 422, { error: "validation failed", errors });
-    await fs.writeFile(scenesFile(id), JSON.stringify(layout, null, 2) + "\n", "utf8");
+    await fs.writeFile(scenesFile(id), formatJson(layout), "utf8");
     return send(res, 200, { layout });
   }
   if (req.method === "GET" && p === "/api/npcs") return send(res, 200, { npcs: await listNpcs() });
