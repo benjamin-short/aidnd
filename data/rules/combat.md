@@ -8,7 +8,9 @@ narrates the results and must never invent damage, hits, or misses.
 - At combat start **every combatant** rolls initiative: d20 + DEX mod.
 - Ties favor the player. The order is rolled **once** and stands for the
   whole fight.
-- A combatant who wins initiative strikes before the player's first action.
+- A monster that wins initiative strikes as combat begins, before the
+  player's first action; thereafter each combatant acts on its slot in the
+  order and the round advances when the order wraps around.
 
 ## Turn structure
 
@@ -44,8 +46,10 @@ Each round, combatants act in initiative order. On your turn you may:
 
 - Speed is **30 ft**; the playfield scales at **10 world px per ft**, so a
   turn's movement budget is **300 px** (Dash: 600 px).
-- Movement is spent as the player walks during the fight; the engine tracks
-  `movement.used` / `movement.max` per turn.
+- During a fight the playfield enforces the budget: walking spends it and,
+  once exhausted, the player stands until they end their turn. The walked
+  distance is reported to the server with each action
+  (`movement.used` / `movement.max` per turn).
 
 ## Death and defeat
 

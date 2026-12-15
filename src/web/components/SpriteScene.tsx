@@ -13,6 +13,7 @@ import {
   type UiMessage,
 } from "../clientApi";
 import { ScenePlayfield, type RemoteSprite } from "./ScenePlayfield";
+import { CombatBar } from "./CombatBar";
 import { NpcDialog } from "./NpcDialog";
 import { NoticeDialog } from "./NoticeDialog";
 import { ReadyDialog } from "./ReadyDialog";
@@ -32,8 +33,8 @@ export type SceneActionHandlers = {
   combatStart: () => Promise<Narration | void>;
   /** Start a fight with a world monster hotspot (starts the encounter). */
   combatStartMonster: (hotspotId: string) => Promise<Narration | void>;
-  /** One action per turn; "end-turn" lets the monster act. */
-  combatTurn: (action: PlayerCombatAction) => Promise<Narration | void>;
+  /** One action per turn; "end-turn" lets the monster act. `movementUsed` reports walked px. */
+  combatTurn: (action: PlayerCombatAction, movementUsed?: number) => Promise<Narration | void>;
   combatEnd: () => Promise<Narration | void>;
 };
 
@@ -175,6 +176,13 @@ export function SpriteScene({
   const [menuOpen, setMenuOpen] = useState(false);
   const [readyOpen, setReadyOpen] = useState(false);
   const [readyBusy, setReadyBusy] = useState(false);
+  /** px walked this combat turn (playfield-reported; drives the combat bar) */
+  const [combatWalked, setCombatWalked] = useState(0);
+
+  // Walking resets when a fight starts or ends
+  useEffect(() => {
+    if (!combat?.active) setCombatWalked(0);
+  }, [combat?.active]);
 
   useEffect(() => {
     let cancelled = false;
@@ -340,7 +348,7 @@ export function SpriteScene({
     combatTurn: (action) =>
       runAction(
         action === "end-turn" ? "END TURN" : action.toUpperCase(),
-        () => actions.combatTurn(action),
+        () => actions.combatTurn(action, combatWalked),
       ),
     combatEnd: () => runAction("END COMBAT", actions.combatEnd),
   };
@@ -370,6 +378,8 @@ export function SpriteScene({
           }))}
           discoveredClues={discoveredClues}
           slainSpots={slainSpots}
+          movement={combat?.active ? combat.movement ?? null : null}
+          onCombatMovement={setCombatWalked}
           onPositionChange={onPositionChange}
           onInteractSprite={(sprite) =>
             handleWave({ userId: sprite.userId, x: sprite.x, y: sprite.y, username: sprite.username })
@@ -385,6 +395,14 @@ export function SpriteScene({
           onInteractDm={handleDm}
           inputLocked={dialogOpen || menuOpen}
           spawnFrom={spawnFrom}
+        />
+      )}
+      {combat?.active && layout && !loadError && (
+        <CombatBar
+          combat={combat}
+          busy={busy}
+          walked={combatWalked}
+          onAction={(action) => menuActions.combatTurn(action)}
         />
       )}
       {talkingTo && (

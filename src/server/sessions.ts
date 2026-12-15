@@ -499,24 +499,57 @@ export async function startCombat(
   // Initiative: d20 + DEX mod (see data/rules/combat.md)
   const playerInit = { roll: 1 + Math.floor(Math.random() * 20), mod: abilityMod(actor0.stats.dex) };
   session.combat = createCombat(stats.name, stats, playerInit, source);
-  const chip = `Combat begins — ${session.combat.monster.name} HP ${session.combat.monster.hp}/${session.combat.monster.maxHp} · AC ${session.combat.monster.ac}`;
-  const narrative = `The ${session.combat.monster.name} emerges! ${stats.notes ?? ""}`.trim();
-  await narrateCombat(session, chip, narrative, actorUserId);
+  const combat = session.combat;
+  const init = combat.initiative!;
+  const chips: string[] = [];
+  const lines: string[] = [`The ${combat.monster.name} emerges! ${stats.notes ?? ""}`.trim()];
+
+  // Whoever rolled highest acts first — resolve monster initiative slots
+  // before the player's first turn (a monster that won strikes now).
+  let down = false;
+  while (init.order[init.cursor] === "monster") {
+    const mResult = monsterAttack(actor0, combat);
+    actor0.hp = mResult.characterHpAfter;
+    setCharacter(session, actorUserId, actor0);
+    combat.lastAction = "monster";
+    chips.push(
+      `${combat.monster.name} strikes first: ${mResult.hit ? "HIT" : "MISS"} · ${mResult.attackRoll} vs AC ${actor0.ac} · damage ${mResult.damage} (${mResult.dmgBreakdown})`,
+    );
+    lines.push(`The ${combat.monster.name} is quicker — it strikes before you can act.`);
+    init.cursor = (init.cursor + 1) % init.order.length;
+    if (init.cursor === 0) combat.round += 1;
+    down = actor0.hp <= 0;
+    break; // one slot per round — the cursor now sits on the player
+  }
+  if (down) combat.active = false;
+
+  const initLine = `Initiative: ${init.rolls.map((r) => `${r.who === "player" ? "you" : combat.monster.name} ${r.total}`).join(" · ")}`;
+  const chip = [
+    `Combat begins — ${monsterHpBar(combat)}`,
+    initLine,
+    ...chips,
+  ].join("\n");
+  await narrateCombat(session, chip, lines.join(" "), actorUserId);
   return session;
 }
 
 /**
  * BG3-style turn structure: one player action per call, one action per turn.
- * "end-turn" resolves reactions (the monster's opportunity attack unless the
- * player Disengaged) and the monster's turn, then advances the round and
- * refreshes turn resources. Initiative was rolled once at combat start and
- * stands for the whole fight; a monster that rolled higher strikes before the
- * player's first action.
+ * Initiative (rolled once at combat start) decides the order and stands for
+ * the whole fight — the cursor indexes whose slot is next and the round
+ * advances when it wraps. "end-turn" resolves reactions (the monster's
+ * opportunity attack unless the player Disengaged), then walks the cursor
+ * forward resolving any monster slots automatically, then refreshes the
+ * player's turn resources.
+ *
+ * `movementUsed` is the distance the player walked this turn, reported by
+ * the client (the playfield enforces the budget locally).
  */
 export async function combatPlayerAction(
   sessionId: string,
   actorUserId: string | null,
   action: PlayerCombatAction = "attack",
+  movementUsed?: number,
 ): Promise<GameSession> {
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found. Start a new adventure.");
@@ -526,6 +559,17 @@ export async function combatPlayerAction(
   const actor = characterFor(session, actorUserId);
   const lines: string[] = [];
   const chips: string[] = [];
+
+  // Legacy saves predate the cursor — resume from the top of the order
+  if (combat.initiative && combat.initiative.cursor == null) combat.initiative.cursor = 0;
+
+  // Record how far the player walked this turn (clamped to the budget)
+  if (typeof movementUsed === "number" && Number.isFinite(movementUsed)) {
+    combat.movement = {
+      used: Math.max(0, Math.min(combat.movement.max, Math.round(movementUsed))),
+      max: combat.movement.max,
+    };
+  }
 
   /** The monster swings at the player; returns true if it brought her down. */
   const monsterStrike = (chipLabel: string, line: string): boolean => {
@@ -541,16 +585,6 @@ export async function combatPlayerAction(
   };
 
   const finish = (narrative: string) => narrateCombat(session, chips.join("\n"), narrative, actorUserId);
-
-  // Initiative: the monster that rolled higher strikes before the player's first action
-  if (combat.round === 1 && combat.lastAction == null && combat.initiative?.monsterFirst) {
-    combat.initiative.monsterFirst = false;
-    if (monsterStrike("strikes first", `The ${combat.monster.name} is quicker — it strikes before you can act.`)) {
-      combat.active = false;
-      await finish(`${lines.join(" ")} You are down.`);
-      return session;
-    }
-  }
 
   // --- The player's action for this turn ---
   if (action !== "end-turn") {
@@ -576,7 +610,8 @@ export async function combatPlayerAction(
         return session;
       }
     } else if (action === "dash") {
-      combat.movement = { used: 0, max: MOVEMENT_PER_TURN * 2 };
+      // Dash doubles the turn's budget; ground already covered still counts
+      combat.movement = { used: combat.movement.used, max: MOVEMENT_PER_TURN * 2 };
       chips.push("Dash — movement doubled this turn");
       lines.push("You press the advantage, ready to cover more ground.");
     } else if (action === "disengage") {
@@ -592,7 +627,7 @@ export async function combatPlayerAction(
     return session;
   }
 
-  // --- End turn: reactions, then the monster's turn ---
+  // --- End turn: reactions first, then the initiative order takes over ---
   if (combat.monster.hp > 0) {
     if (!combat.disengaged) {
       // Breaking away from a live monster provokes its opportunity attack
@@ -604,15 +639,30 @@ export async function combatPlayerAction(
     } else {
       lines.push("You break away unhindered.");
     }
-    if (monsterStrike("attacks", `The ${combat.monster.name} seizes its opening.`)) {
-      combat.active = false;
-      await finish(`${lines.join(" ")} You are down.`);
-      return session;
-    }
   }
 
-  // Next round: the initiative order stands; turn resources refresh
-  combat.round += 1;
+  // Advance the initiative cursor; monster slots resolve automatically and
+  // the round advances whenever the cursor wraps past the end of the order.
+  const init = combat.initiative;
+  if (init?.order?.length) {
+    const step = () => {
+      init.cursor = (init.cursor + 1) % init.order.length;
+      if (init.cursor === 0) combat.round += 1;
+    };
+    step();
+    while (init.order[init.cursor] === "monster") {
+      if (combat.monster.hp > 0 && monsterStrike("attacks", `The ${combat.monster.name} seizes its opening.`)) {
+        combat.active = false;
+        await finish(`${lines.join(" ")} You are down.`);
+        return session;
+      }
+      step();
+    }
+  } else {
+    combat.round += 1;
+  }
+
+  // The player's next turn: resources refresh
   combat.actionUsed = false;
   combat.dodging = false;
   combat.disengaged = false;

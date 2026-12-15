@@ -45,15 +45,15 @@ export type CombatState = {
   lastAction: "player" | "monster" | null;
   /**
    * d20 + DEX rolls made once at combat start, highest first (ties favor the
-   * player). The order stands for the whole fight. `monsterFirst` is true
-   * while the monster still owes its initiative strike before the player's
-   * first action.
+   * player). The order stands for the whole fight. `cursor` indexes whose
+   * turn it is within `order`; the round advances when the cursor wraps.
    */
   initiative: {
     rolls: InitiativeRoll[];
     order: CombatantId[];
-    monsterFirst: boolean;
+    cursor: number;
     /** Legacy shape from older saves — kept so old sessions keep loading. */
+    monsterFirst?: boolean;
     player?: number;
     monster?: number;
     playerWins?: boolean;
@@ -93,18 +93,19 @@ export function createCombat(
   ];
   // Highest initiative acts first; ties favor the player.
   rolls.sort((a, b) => (a.total !== b.total ? b.total - a.total : a.who === "player" ? -1 : 1));
-  const monsterFirst = rolls[0]!.who === "monster";
+  const order = rolls.map((r) => r.who);
   return {
     active: true,
     round: 1,
     lastAction: null,
     initiative: {
       rolls,
-      order: rolls.map((r) => r.who),
-      monsterFirst,
+      order,
+      // whoever rolled highest acts first — the cursor starts there
+      cursor: 0,
       player: p.roll + p.mod,
       monster: m.roll + m.mod,
-      playerWins: !monsterFirst,
+      playerWins: order[0] === "player",
     },
     dodging: false,
     disengaged: false,

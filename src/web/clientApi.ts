@@ -95,6 +95,8 @@ export type CombatState = {
   initiative?: {
     rolls?: InitiativeRoll[];
     order?: ("player" | "monster")[];
+    /** whose slot is next in `order`; the round advances when it wraps */
+    cursor?: number;
     monsterFirst?: boolean;
     player?: number;
     monster?: number;
@@ -386,10 +388,11 @@ export function startCombat(sessionId: string, opts: { monster?: string; hotspot
   });
 }
 
-export function combatTurn(sessionId: string, action: PlayerCombatAction = "attack") {
+/** `movementUsed` reports how far the player walked this turn (px). */
+export function combatTurn(sessionId: string, action: PlayerCombatAction = "attack", movementUsed?: number) {
   return request<SessionPayload>(`/api/session/${sessionId}/combat/turn`, {
     method: "POST",
-    body: JSON.stringify({ action }),
+    body: JSON.stringify({ action, ...(movementUsed != null ? { movementUsed } : {}) }),
   });
 }
 

@@ -87,14 +87,21 @@ Fights use **Baldur's Gate 3 / D&D 5e rules** (see `data/rules/combat.md`,
 engine in `src/server/combat.ts`):
 
 - **Initiative** — d20 + DEX mod for everyone, rolled once, highest acts
-  first (ties favor the player).
+  first (ties favor the player). The order stands all fight: a monster that
+  wins strikes as combat begins, and thereafter acts on its slot when the
+  player ends a turn. The round advances when the initiative cursor wraps.
 - **One action per turn** — ATTACK, DASH (movement doubled), DISENGAGE (no
   opportunity attacks), DODGE (attacks against you at disadvantage), then
-  END TURN to let the monster act (`POST /combat/turn` with `{ action }`).
+  END TURN (`POST /combat/turn` with `{ action, movementUsed }`).
 - **Reactions** — breaking away from a live monster provokes its opportunity
   attack unless you Disengaged.
-- **Movement** — Speed 30 ft at 10 px/ft (300 px/turn budget, tracked per
-  turn); bonus actions exist as a slot but nothing grants one at level 1.
+- **Movement** — Speed 30 ft at 10 px/ft: during a fight the playfield
+  enforces a 300 px per-turn budget (walking stops when it's spent; Dash
+  doubles it). The walked distance is reported with each action.
+- **Combat bar** — a BG3-style strip under the playfield shows the turn
+  banner, movement meter, and the action buttons (`src/web/components/
+  CombatBar.tsx`); the menu keeps the fight intel and END COMBAT.
+- Bonus actions exist as a slot but nothing grants one at level 1.
 
 - Victory records a `slain:<scene>:<hotspotId>` session flag, exposed as
   `slainSpots` — the monster is not drawn again and the spot stays cleared

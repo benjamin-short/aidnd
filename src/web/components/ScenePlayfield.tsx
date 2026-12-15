@@ -33,6 +33,10 @@ type Props = {
   discoveredClues?: string[];
   /** Defeated monster spots ("sceneId:hotspotId") — drawn and interactable as cleared */
   slainSpots?: string[];
+  /** Combat movement budget in world px; null = free movement. Walking consumes it. */
+  movement?: { used: number; max: number } | null;
+  /** Throttled report of distance walked this combat turn. */
+  onCombatMovement?: (used: number) => void;
   /** Throttled position sync (world coords + the location we're standing in) */
   onPositionChange?: (x: number, y: number, locationId: string) => void;
   onInteractSprite?: (sprite: RemoteSprite) => void;
@@ -67,6 +71,8 @@ export function ScenePlayfield({
   remoteSprites,
   discoveredClues,
   slainSpots,
+  movement,
+  onCombatMovement,
   onPositionChange,
   onInteractSprite,
   onInteractNpc,
@@ -92,6 +98,9 @@ export function ScenePlayfield({
   const solidsRef = useRef<Solid[]>([]);
   const remoteRef = useRef<Map<string, { x: number; y: number; tx: number; ty: number; username: string }>>(new Map());
   const drawErrorLoggedRef = useRef(false);
+  /** Distance walked this combat turn (server `used` + local walking). */
+  const walkedRef = useRef(0);
+  const lastWalkReportRef = useRef(0);
   const lastSyncRef = useRef(0);
   const lastSentRef = useRef({ x: 0, y: 0, at: 0 });
   const lastExitRef = useRef<{ id: string; at: number } | null>(null);
@@ -104,6 +113,8 @@ export function ScenePlayfield({
     remoteSprites,
     discoveredClues: new Set(discoveredClues ?? []),
     slainSpots: new Set(slainSpots ?? []),
+    movement: movement ?? null,
+    onCombatMovement,
     onPositionChange,
     onInteractSprite,
     onInteractNpc,
@@ -123,6 +134,8 @@ export function ScenePlayfield({
     remoteSprites,
     discoveredClues: new Set(discoveredClues ?? []),
     slainSpots: new Set(slainSpots ?? []),
+    movement: movement ?? null,
+    onCombatMovement,
     onPositionChange,
     onInteractSprite,
     onInteractNpc,
@@ -175,6 +188,13 @@ export function ScenePlayfield({
       if (!seen.has(id)) map.delete(id);
     }
   }, [remoteSprites]);
+
+  // Re-sync the walked distance when the server reports a new budget (after
+  // an action, a dash, or the next turn) so local walking and server state agree.
+  useEffect(() => {
+    walkedRef.current = movement?.used ?? 0;
+    if (movement) propsRef.current.onCombatMovement?.(Math.round(walkedRef.current));
+  }, [movement?.used, movement?.max]);
 
   const dmHotspot = useCallback((): SceneHotspot | null => {
     const dm = propsRef.current.layout.dm;
@@ -297,9 +317,27 @@ export function ScenePlayfield({
           dy = (dvy / dist) * MOVE_SPEED * dt;
         }
       }
+      // Combat movement budget — walking consumes the turn's allowance;
+      // once spent, the player stands until they end their turn.
+      const budget = p.movement;
+      if (budget && (dx !== 0 || dy !== 0) && walkedRef.current >= budget.max) {
+        dx = 0;
+        dy = 0;
+        clickTargetRef.current = null;
+      }
       myMovingRef.current = dx !== 0 || dy !== 0;
       if (dx !== 0 || dy !== 0) {
-        posRef.current = moveWithCollision(posRef.current, dx, dy, solids, p.layout);
+        const prev = posRef.current;
+        posRef.current = moveWithCollision(prev, dx, dy, solids, p.layout);
+        if (budget) {
+          const walked = Math.hypot(posRef.current.x - prev.x, posRef.current.y - prev.y);
+          walkedRef.current = Math.min(budget.max, walkedRef.current + walked);
+          // report to the HUD (throttled), always once the budget runs out
+          if (walkedRef.current >= budget.max || now - lastWalkReportRef.current > 250) {
+            lastWalkReportRef.current = now;
+            p.onCombatMovement?.(Math.round(walkedRef.current));
+          }
+        }
       }
 
       // --- hotspot arrival ---

@@ -167,11 +167,7 @@ function ActionsPage({
                 .join(" · ")}
             </p>
           )}
-          {row("ATTACK", "one weapon attack", () => actions.combatTurn("attack"), "red")}
-          {row("DASH", "movement doubled", () => actions.combatTurn("dash"))}
-          {row("DISENGAGE", "no opportunity attacks", () => actions.combatTurn("disengage"))}
-          {row("DODGE", "attacks vs you: disadvantage", () => actions.combatTurn("dodge"))}
-          {row("END TURN", "let the monster act", () => actions.combatTurn("end-turn"), "gold")}
+          <p className="px-dim small">Fight from the combat bar under the map.</p>
           {row("END COMBAT", "walk away", actions.combatEnd)}
         </div>
       ) : (

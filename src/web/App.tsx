@@ -466,7 +466,7 @@ export function App() {
     rest: () => runSessionCall((id) => restCharacter(id)),
     combatStart: () => runSessionCall((id) => startCombat(id, { monster: "goblin" })),
     combatStartMonster: (hotspotId) => runSessionCall((id) => startCombat(id, { hotspotId })),
-    combatTurn: (action) => runSessionCall((id) => combatTurn(id, action)),
+    combatTurn: (action, movementUsed) => runSessionCall((id) => combatTurn(id, action, movementUsed)),
     combatEnd: () => runSessionCall((id) => endCombat(id)),
   };
 

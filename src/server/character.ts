@@ -164,12 +164,15 @@ export function createCharacter(opts: {
   name: string;
   race?: string;
   charClass?: string;
-  stats?: AbilityScores;
+  /** Partial stats are merged over the 10s — derived values need complete scores */
+  stats?: Partial<AbilityScores>;
 }): Character {
   const race = opts.race ?? "Human";
   const charClass = opts.charClass ?? "Fighter";
   const classDef = CLASS_BASE[charClass] ?? CLASS_BASE.Fighter!;
-  const stats = opts.stats ?? rollStats(race);
+  // Merge partial stats over the defaults BEFORE deriving HP/attack bonus,
+  // so { dex: 16 } doesn't poison con/str-derived numbers with NaN.
+  const stats: AbilityScores = opts.stats ? { ...defaultStats(), ...opts.stats } : rollStats(race);
   const conMod = Math.floor((stats.con - 10) / 2);
   const maxHp = Math.max(1, classDef.maxHp + conMod * 2);
   return buildCharacter({
