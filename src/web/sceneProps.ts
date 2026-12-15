@@ -11,6 +11,19 @@ export function sortY(p: SceneProp): number {
 }
 
 export function drawProp(ctx: CanvasRenderingContext2D, p: SceneProp, time: number): void {
+  if (p.id === "brew-gate" || p.id === "guard-gate") {
+    const { x, y } = p;
+    rect(ctx, x - 20, y - 70, 40, 140, "#171522");
+    for (let i = -66; i <= 66; i += 12) {
+      rect(ctx, x - 20, y + i, 40, 6, "#554759");
+      rect(ctx, x - 20, y + i, 40, 2, "#92808a");
+    }
+    for (const dx of [-16, 10]) rect(ctx, x + dx, y - 70, 6, 140, "#806047");
+    outlinedDisc(ctx, x, y, 13, "#d6a356", "#281b2a");
+    disc(ctx, x, y - 3, 4, "#261626");
+    rect(ctx, x - 2, y, 4, 7, "#261626");
+    return;
+  }
   if (p.kind === "rect" && p.id.startsWith("pier-")) return pier(ctx,p,time);
   switch (p.kind) {
     case "rug":

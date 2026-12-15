@@ -1,3 +1,4 @@
+import { cellarMarker, festivalPosition, lanternwake, performanceArt } from "./sceneEvents";
 import type { Character, CombatEffect, SceneExit, SceneHotspot, SceneLayout } from "./clientApi";
 import type { Vec } from "./sceneEngine";
 import { PX, blitFeet, dialogBox, label, rect, shadow, snap, wrapText } from "./pixel";
@@ -48,6 +49,8 @@ export type DrawState = {
     monsters: { id: string; name: string; refId?: string; selected?: boolean; moving?: boolean; facing?: Facing; x: number; y: number }[];
     hideHotspotId?: string | null;
   } | null;
+  cellar: Set<string>;
+  fired: Map<string, number>;
   nearHotspot: SceneHotspot | null;
   sprites: RenderSprite[];
   /** Winx + whether the player is close enough to hear her speech bubble */
@@ -79,6 +82,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
   const floorProps = layout.props.filter((p) => p.solid === false && p.kind !== "rug");
   for (const p of floorProps) drawProp(ctx, p, time);
 
+  const festival = layout.id === "market-square";
+  const clock = Date.now();
+  if (festival) lanternwake(ctx, clock);
+  if (layout.id === "kettle-cellar") {
+    for (const h of layout.hotspots) if (h.kind === "sign") {
+      cellarMarker(ctx, h, state.cellar, time - (state.fired.get(`cellar:${h.id}`) ?? -Infinity));
+    }
+  }
   type Item = { y: number; draw: () => void };
   const items: Item[] = [];
   for (const p of layout.props) {
@@ -88,9 +99,13 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
   for (const h of layout.hotspots) {
     if (h.kind === "monster" && state.slainSpots?.has(`${layout.id}:${h.id}`)) continue; // slain — gone
     if (h.kind === "npc") {
+      const npc = festival ? festivalPosition(h, clock) : { ...h, moving: false, facing: undefined };
       items.push({
-        y: h.y + 10,
-        draw: () => drawCharacter(ctx, h.x, h.y, h.label, npcStyle(h.refId ?? h.label), false, time, "#d8c8e8"),
+        y: npc.y + 10,
+        draw: () => {
+          drawCharacter(ctx, npc.x, npc.y, h.label, npcStyle(h.refId ?? h.label), !!npc.moving, time, "#d8c8e8", false, undefined, overlays, npc.facing);
+          if (festival) performanceArt(ctx, npc, clock);
+        },
       });
     } else if (h.kind === "monster") {
       if (state.combatFight?.hideHotspotId === h.id) continue; // the fight draws it instead
@@ -162,7 +177,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
 
   // markers and UI above everything (npcs and monsters draw as characters)
   for (const h of layout.hotspots) {
-    if (h.kind !== "npc" && h.kind !== "monster") drawHotspotMarker(ctx, h, state);
+    if (layout.id !== "kettle-cellar" && h.kind !== "npc" && h.kind !== "monster") drawHotspotMarker(ctx, h, state);
   }
   const mine = state.sprites.find((s) => s.isMine);
   for (const exit of layout.exits) drawExitLabel(ctx, exit, layout, mine);

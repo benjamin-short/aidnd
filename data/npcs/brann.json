@@ -1,0 +1,16 @@
+{
+  "id": "brann",
+  "name": "Brann",
+  "type": "drummer",
+  "location": "market-square",
+  "description": "A dwarf taps out the Lanternwake reel.",
+  "disposition": "festive",
+  "knows": [
+    "The stall holders are playing ring toss near the southwest awning."
+  ],
+  "doesNotKnow": [
+    "Who killed Marsa Vanily",
+    "The contents of the missing ledger page"
+  ],
+  "notes": "Talk in short bursts, counting the beat."
+}

@@ -23,6 +23,7 @@ import {
   loadSession,
   listSessions,
   rollDice,
+  explore,
   setScene as setSceneApi,
   restCharacter,
   exportCase,
@@ -106,6 +107,7 @@ export function App() {
   const [otherSprites, setOtherSprites] = useState<SpriteEntry[]>([]);
   const [knownClues, setKnownClues] = useState<string[]>([]);
   /** Monster spots defeated this session ("sceneId:hotspotId") */
+  const [cellar,setCellar]=useState<string[]>([]);
   const [slainSpots, setSlainSpots] = useState<string[]>([]);
   const [onlineUsers, setOnlineUsers] = useState<{ userId: string; username: string }[]>([]);
   const [ambientOn, setAmbientOn] = useState(isAmbientRunning());
@@ -151,6 +153,7 @@ export function App() {
         setScene(scene);
         setCombat(combat);
         if (character) setCharacter(character);
+        setCellar(snapshot.cellar ?? []);
         setSlainSpots(slainSpots);
         setOtherSprites(sprites);
       } catch {
@@ -259,6 +262,7 @@ export function App() {
     setCombat(payload.combat ?? null);
     setScene(payload.playerScenes?.[user?.id ?? ""] ?? payload.scene ?? null);
     setKnownClues(payload.knownClues ?? []);
+    setCellar(payload.flags?.filter(f=>f.startsWith("cellar:")) ?? []);
     setSlainSpots(payload.slainSpots ?? []);
     setDiceHistory(payload.diceHistory ?? []);
     setDmName(payload.dmName ?? "Duke");
@@ -499,6 +503,7 @@ export function App() {
   }
 
   const sceneActions: SceneActionHandlers = {
+    explore: (spot,pos)=>runSessionCall(id=>explore(id,spot,pos)),
     attack: () => runSessionCall((id) => performAction(id, "attack", {})),
     check: (skill) => runSessionCall((id) => performAction(id, "check", { skill, dc: 15 })),
     heal: () => runSessionCall((id) => performAction(id, "heal", { amount: 5 })),
@@ -592,6 +597,7 @@ export function App() {
               username: onlineUsers.find((u) => u.userId === sp.userId)?.username ?? "Player",
             }))}
           discoveredClues={knownClues}
+          cellar={cellar}
           slainSpots={slainSpots}
           onPositionChange={(x, y, location) => {
             postSpritePosition(sessionId, x, y, location);

@@ -30,6 +30,7 @@ import {
   rollDiceAction,
   setScene,
   updateAppearance,
+  explore,
   sceneFor,
   restCharacter,
   endCombat,
@@ -374,6 +375,19 @@ app.get("/api/mysteries/:id", async (c) => {
   });
 });
 
+app.post("/api/session/:id/explore", async (c) => {
+  const user = await optionalUser(c);
+  const session = await loadOrRemember(c.req.param("id"));
+  if (!session || !isPlayer(session, user?.id ?? null)) return c.json({ error: "Not a player" }, 403);
+  const body = await c.req.json().catch(() => null);
+  try {
+    await explore(session, user?.id ?? null, String(body?.id ?? ""), body?.pos);
+    return c.json({ ...publicSession(session), model: config.omlx.model });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : "Interaction failed" }, 400);
+  }
+});
+
 app.post("/api/session/:id/appearance", async (c) => {
   const user = await optionalUser(c);
   const session = await loadOrRemember(c.req.param("id"));
@@ -418,6 +432,7 @@ app.get("/api/session/:id/sprite", async (c) => {
   const { combat, slainSpots } = publicSession(session);
   return c.json({
     ...narratorState(session, c.req.query("revision")),
+    cellar: session.flags.filter(flag=>flag.startsWith("cellar:")),
     sprites: getSpritePositions(session.id, scene || undefined).map((sprite) => {
       const sheet = session.characters[sprite.userId];
       return { ...sprite, look: sheet && { race: sheet.race, name: sheet.name, appearance: sheet.appearance } };

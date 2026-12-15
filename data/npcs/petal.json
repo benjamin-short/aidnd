@@ -1,0 +1,16 @@
+{
+  "id": "petal",
+  "name": "Petal",
+  "type": "lantern maker",
+  "location": "market-square",
+  "description": "Paper fish bob on long willow poles.",
+  "disposition": "festive",
+  "knows": [
+    "Someone bought three unlit lanterns for the back of the market."
+  ],
+  "doesNotKnow": [
+    "Who killed Marsa Vanily",
+    "The contents of the missing ledger page"
+  ],
+  "notes": "Invite a wish for a paper lantern."
+}

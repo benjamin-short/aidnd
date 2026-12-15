@@ -1411,3 +1411,6 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
 .look-dyes input[type=color] { cursor:pointer; width:100%; min-width:0; height:2.25rem; padding:2px; background:#201d26; border:1px solid #675842; }
 .px-portrait .combat-avatar { width:32px; }
 .combat-card.acting { border-color:#65ff83; box-shadow:inset 0 0 12px #65ff832b; }
+.toss-track { height: 26px; margin: .6rem 0; background: linear-gradient(to right,#493632 38%,#dfaf47 38% 62%,#493632 62%); border: 2px solid #150f12; }
+.toss-track span { display:block; position:relative; width:22px; height:22px; border:4px solid #fff6d5; box-shadow:0 0 0 2px #7c3c28; border-radius:50%; animation:toss 1.2s linear infinite alternate; }
+@keyframes toss { from { left:0; } to { left:calc(100% - 22px); } }

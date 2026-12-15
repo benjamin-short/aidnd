@@ -3,10 +3,13 @@
   "name": "Market Square",
   "size": { "width": 1600, "height": 1000 },
   "viewport": { "width": 960, "height": 624 },
-  "spawn": { "x": 800, "y": 500 },
+  "spawn": { "x": 800, "y": 820 },
   "floor": { "color": "#333a33", "pattern": "stones" },
   "walls": [],
   "props": [
+    { "id": "screen", "kind": "crate", "x": 1120, "y": 166, "w": 54, "h": 52 },
+    { "id": "silks", "kind": "barrel", "x": 1140, "y": 213, "r": 18 },
+    { "id": "stage", "kind": "rug", "x": 800, "y": 733, "w": 510, "h": 112, "solid": false },
     { "id": "fountain", "kind": "fountain", "x": 800, "y": 500, "r": 70, "label": "The fountain" },
     { "id": "stall-1", "kind": "stall", "x": 400, "y": 300, "w": 190, "h": 110, "label": "A goods stall" },
     { "id": "stall-2", "kind": "stall", "x": 1200, "y": 300, "w": 190, "h": 110, "label": "A goods stall" },
@@ -21,6 +24,19 @@
     { "id": "lamp-2", "kind": "lamp", "x": 1040, "y": 500, "r": 10 }
   ],
   "hotspots": [
+    {"id": "npc-pippa", "kind": "npc", "refId": "pippa", "x": 625, "y": 718, "radius": 46, "label": "Pippa", "prompt": "Three painted suns tumble between her palms."},
+    {"id": "npc-brann", "kind": "npc", "refId": "brann", "x": 963, "y": 730, "radius": 46, "label": "Brann", "prompt": "A dwarf taps out the Lanternwake reel."},
+    {"id": "npc-nella", "kind": "npc", "refId": "nella", "x": 800, "y": 500, "radius": 46, "label": "Nella", "prompt": "A ribbon dancer circles the fountain."},
+    {"id": "npc-finch", "kind": "npc", "refId": "finch", "x": 800, "y": 500, "radius": 46, "label": "Finch", "prompt": "A dancer stamps in time with the drum."},
+    {"id": "npc-lark", "kind": "npc", "refId": "lark", "x": 655, "y": 286, "radius": 46, "label": "Lark", "prompt": "A bow dances over a fiddle of blue glass."},
+    {"id": "npc-miri", "kind": "npc", "refId": "miri", "x": 978, "y": 260, "radius": 46, "label": "Miri", "prompt": "Miri carries a tray of little star cakes."},
+    {"id": "npc-oren", "kind": "npc", "refId": "oren", "x": 272, "y": 608, "radius": 46, "label": "Oren", "prompt": "A showman spins a brass hoop."},
+    {"id": "npc-petal", "kind": "npc", "refId": "petal", "x": 1320, "y": 592, "radius": 46, "label": "Petal", "prompt": "Paper fish bob on long willow poles."},
+    {"id": "npc-clan-broker", "kind": "npc", "refId": "clan-broker", "x": 1240, "y": 143, "radius": 46, "label": "Grey Veil", "prompt": "A grey sleeve covers a small purse."},
+    {"id": "npc-clan-runner", "kind": "npc", "refId": "clan-runner", "x": 1350, "y": 143, "radius": 46, "label": "Rook", "prompt": "A figure slips a waxed parcel under a cloak."},
+    {"id": "npc-clan-watch", "kind": "npc", "refId": "clan-watch", "x": 1460, "y": 303, "radius": 46, "label": "Ash", "prompt": "A hooded figure watches the road instead of the performers."},
+    {"id": "ring-toss", "kind": "sign", "x": 380, "y": 588, "radius": 45, "label": "Ring toss", "prompt": "Land three brass rings on the gold peg."},
+
     {
       "id": "clue-sky-wardens",
       "kind": "clue",

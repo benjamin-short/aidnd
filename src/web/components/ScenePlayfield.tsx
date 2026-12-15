@@ -1,3 +1,4 @@
+import { festivalPosition } from "../sceneEvents";
 import { useCallback, useEffect, useRef } from "react";
 import type { SceneLayout, SceneHotspot, Character, CombatEffect } from "../clientApi";
 import {
@@ -43,6 +44,7 @@ type Props = {
   remoteSprites: RemoteSprite[];
   discoveredClues?: string[];
   /** Defeated monster spots ("sceneId:hotspotId") — drawn and interactable as cleared */
+  cellar: string[];
   slainSpots?: string[];
   turnKey?: string;
   combatOrigin?: {x:number;y:number} | null;
@@ -93,6 +95,7 @@ export function ScenePlayfield({
   actorId,effects,myLook,
   remoteSprites,
   discoveredClues,
+  cellar,
   slainSpots,
   turnKey,
   combatOrigin,
@@ -152,6 +155,7 @@ export function ScenePlayfield({
     layout,actorId,myLook,
     remoteSprites,
     discoveredClues: new Set(discoveredClues ?? []),
+    cellar: new Set(cellar),
     slainSpots: new Set(slainSpots ?? []),
     movement: movement ?? null,
     onCombatMovement,
@@ -176,6 +180,7 @@ export function ScenePlayfield({
     layout,actorId,myLook,
     remoteSprites,
     discoveredClues: new Set(discoveredClues ?? []),
+    cellar: new Set(cellar),
     slainSpots: new Set(slainSpots ?? []),
     movement: movement ?? null,
     onCombatMovement,
@@ -206,6 +211,11 @@ export function ScenePlayfield({
   // After travelling, the player steps in through the door they came from.
   useEffect(() => {
     solidsRef.current = buildSolids(layout);
+  }, [layout]);
+  const fired = useRef(new Map<string, number>());
+  useEffect(() => {
+    fired.current.clear();
+    for (const flag of propsRef.current.cellar) fired.current.set(flag, -Infinity);
     spawnRef.current = arrivalPoint(layout, spawnFrom) ?? spawnPoint(layout);
     posRef.current = spawnRef.current;
     propsRef.current.onCombatPosition?.({...posRef.current});
@@ -214,7 +224,7 @@ export function ScenePlayfield({
     lastExitRef.current = null;
     graceUntilRef.current = Date.now() + 700;
     lastSentRef.current = { x: 0, y: 0, at: 0 };
-  }, [layout, spawnFrom]);
+  }, [layout.id, spawnFrom]);
 
   // Sync remote sprite targets.
   useEffect(() => {
@@ -265,7 +275,8 @@ export function ScenePlayfield({
   /** Hotspots that still matter — slain monsters are gone. */
   const liveHotspots = useCallback((): SceneHotspot[] => {
     const p = propsRef.current;
-    return p.layout.hotspots.filter((h) => !(h.kind === "monster" && (h.id === p.combatFight?.hideHotspotId || p.slainSpots.has(`${p.layout.id}:${h.id}`))));
+    if (p.layout.id === "market-square") return p.layout.hotspots.map(h => festivalPosition(h));
+    return p.layout.hotspots.filter((h) => !h.id.startsWith("arrow-") && !(h.kind === "monster" && (h.id === p.combatFight?.hideHotspotId || p.slainSpots.has(`${p.layout.id}:${h.id}`))));
   }, []);
 
   const nearestThing = useCallback(() => {
@@ -346,6 +357,15 @@ export function ScenePlayfield({
       const p = propsRef.current;
       const solids = solidsRef.current;
 
+      for (const flag of p.cellar) if (!fired.current.has(flag)) fired.current.set(flag, now);
+      const follow = pendingHotspotRef.current;
+      if (p.layout.id === "market-square" && follow?.kind === "npc") {
+        const target = liveHotspots().find(h => h.id === follow.id);
+        if (target) {
+          pendingHotspotRef.current = target;
+          clickTargetRef.current = approachPoint(posRef.current, target, solids, p.layout);
+        }
+      }
       // --- movement (frozen while a dialog is open) ---
       const keys = keysRef.current;
       let dx = 0;
@@ -524,6 +544,7 @@ export function ScenePlayfield({
             effects: live,
             view: { x: cam.x, y: cam.y, w: vp.width, h: vp.height },
             discoveredClues: p.discoveredClues,
+            cellar: p.cellar, fired: fired.current,
             slainSpots: p.slainSpots,
             combatFight: p.combatFight ? { monsters: fightMonsters, hideHotspotId: p.combatFight.hideHotspotId } : null,
             nearHotspot: p.inputLocked ? null : nearestThing(),

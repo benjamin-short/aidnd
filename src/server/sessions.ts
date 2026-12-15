@@ -1,3 +1,4 @@
+import { loadSceneLayout } from "./sceneLayout.js";
 import {appearance,type Appearance} from "./appearance.js";
 import { setTimeout as pause } from "node:timers/promises";
 import { clearSpritePosition, getSpritePositions } from "./spritePresence.js";
@@ -23,7 +24,7 @@ import {
   skillCheckAction,
   type ActionResult,
 } from "./tools.js";
-import { abilityMod } from "./tools.js";
+import { abilityMod, rollDice } from "./tools.js";
 import type { DifficultyId } from "./difficulty.js";
 import { getAdventure, getDifficultyForAdventure, type AdventureId } from "./adventures.js";
 import {
@@ -738,6 +739,7 @@ export async function startCombat(
   if (!session) throw new Error("Session not found. Start a new adventure.");
   if (resolving.has(session) || session.combat?.active) throw new Error("A fight is already in progress.");
 
+  if (source?.scene === "kettle-cellar" && !session.flags.includes("cellar:open")) throw new Error("The brewer’s gate is locked.");
   if (source && session.flags.includes(`slain:${source.scene}:${source.hotspotId}`))
     throw new Error("Encounter already cleared.");
   const actor0 = characterFor(session, actorUserId);
@@ -991,6 +993,78 @@ export async function rollDiceAction(
 
   const chip = `${result.label} = ${result.total} (${result.rolls.join(", ")}${modifier !== 0 ? ` + ${modifier}` : ""})`;
   session.uiMessages.push({ role: "assistant", content: chip, chip });
+  await persist(session);
+  return session;
+}
+
+const brewerSeals = ["rain", "barley", "flame"];
+const potion = "Health potion";
+
+/** One shared vault per campaign. Read geometry before testing flags, then apply each interaction atomically. */
+export async function explore(session: GameSession, uid: string | null, id: string, pos?: Point) {
+  const cellar = id === "drink" ? null : await loadSceneLayout("kettle-cellar");
+  if (participating(session, uid)) throw new Error("Finish the encounter first.");
+  const actor = characterFor(session, uid);
+  const flags = session.flags;
+  const has = (key: string) => flags.includes(`cellar:${key}`);
+  let text: string;
+  let chip: string;
+  if (id === "drink") {
+    const index = actor.inventory.indexOf(potion);
+    if (index < 0 || actor.hp >= actor.maxHp) throw new Error("No potion needed or available.");
+    const healed = Math.min(actor.maxHp - actor.hp, rollDice(4, 2, 2).total);
+    actor.inventory.splice(index, 1);
+    actor.hp += healed;
+    chip = `Health potion · 2d4+2 · +${healed} HP`;
+    text = `${actor.name} drinks the ruby cordial. Warmth returns to their fingers.`;
+  } else {
+    const h = cellar?.hotspots.find((h) => h.kind === "sign" && h.id === id);
+    if (!h || sceneFor(session, uid) !== "kettle-cellar" || !pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y))
+      throw new Error("That is not here.");
+    const trap = id.startsWith("arrow-");
+    if (distance(pos, h) > (h.radius ?? 40) * (trap ? 1 : 1.6)) throw new Error("Move closer.");
+    if (id === "recipe") {
+      chip = "The brewer’s verse";
+      text =
+        "First let the clouds fill my kettle. Next pour in the golden harvest. Only then may the hearth wake.\nThree seals, one brew. A sour note starts the song again.";
+    } else if (brewerSeals.includes(id)) {
+      if (has("open")) throw new Error("The seals are already lit.");
+      const count = brewerSeals.filter((key) => has(key)).length;
+      if (brewerSeals[count] !== id) {
+        session.flags = flags.filter((flag) => !brewerSeals.some((key) => flag === `cellar:${key}`));
+        text = "A sour note rings out. All three seals go dark. Read the brewer’s verse and try again.";
+        chip = "Seals · 0/3";
+      } else {
+        flags.push(`cellar:${id}`);
+        if (count === 2) flags.push("cellar:open");
+        text =
+          count === 2
+            ? "The last note hangs in the air. The iron gate rises, and a goblin scrambles to hide a brass key."
+            : `The ${id} seal glows. A clear note echoes through the cellar.`;
+        chip = `Seals · ${count + 1}/3`;
+      }
+    } else if (trap || id === "vault-chest") {
+      if (has(id)) throw new Error(trap ? "The tiles are spent." : "The chest is empty.");
+      if (!trap && !(has("open") && flags.includes("slain:kettle-cellar:vault-guard")))
+        throw new Error("The vault is locked.");
+      flags.push(`cellar:${id}`);
+      const ability = trap ? "dex" : "con";
+      const save = rollDice(20, 1, abilityMod(actor.stats[ability])).total;
+      const damage = save >= 12 ? 0 : Math.min(actor.hp, rollDice(4, 1, trap ? 0 : 1).total);
+      actor.hp -= damage;
+      chip = `${ability.toUpperCase()} save ${save} vs 12 · ${damage ? `−${damage} HP` : "saved"}`;
+      if (trap) {
+        text = `A tile sinks! A volley of spectral arrows ${damage ? `clips ${actor.name}` : `whistles past ${actor.name}`}. The red light fades.`;
+      } else {
+        actor.inventory.push(potion, potion, potion);
+        chip += " · +3 health potions";
+        text = `Poison sprays from the brass clasp! ${actor.name} ${damage ? "staggers back, coughing" : "holds their breath"}.\nThree ruby bottles lie in the velvet lining. Drink them from Menu → Items.`;
+      }
+      if (!actor.hp) text += "\nYou are down. Rest from Menu → Actions to recover.";
+    } else throw new Error("Nothing to use here.");
+  }
+  setCharacter(session, uid, actor);
+  session.uiMessages.push({ role: "assistant", content: text, chip });
   await persist(session);
   return session;
 }

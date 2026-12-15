@@ -1,0 +1,16 @@
+{
+  "id": "clan-watch",
+  "name": "Ash",
+  "type": "watcher",
+  "location": "market-square",
+  "description": "A hooded figure watches the road instead of the performers.",
+  "disposition": "guarded",
+  "knows": [
+    "Your Shadow Clan associates are trading behind the northeastern stall."
+  ],
+  "doesNotKnow": [
+    "Who killed Marsa Vanily",
+    "The contents of the missing ledger page"
+  ],
+  "notes": "Try to redirect visitors to the fountain. Never volunteer your affiliation."
+}

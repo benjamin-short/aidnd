@@ -16,7 +16,8 @@
       "notes": "The crooked tavern in the port-hub of Aetherhaven \u2014 the opening scene of the case.",
       "links": [
         "market-square",
-        "docks"
+        "docks",
+        "kettle-cellar"
       ]
     },
     {
@@ -26,11 +27,20 @@
       "hub": false,
       "x": 0.72,
       "y": 0.35,
-      "description": "The bustling square at the heart of Aetherhaven, where goods and rumors move through the streets.",
+      "description": "The Lanternwake Festival fills the square with music, games and masks.",
       "notes": "The city's open square \u2014 a place to watch what moves through Aetherhaven.",
       "links": [
         "twisted-tea-kettle"
       ]
+    },
+    {
+      "id": "kettle-cellar",
+      "name": "The Kettle Cellar",
+      "type": "dungeon",
+      "x": 0.78,
+      "y": 0.62,
+      "description": "Beneath the Kettle, an old brewer’s vault lies behind a door of three seals.",
+      "links": ["twisted-tea-kettle"]
     },
     {
       "id": "docks",
@@ -47,6 +57,8 @@
     }
   ],
   "scenes": [
+    { "id": "lanternwake", "location": "market-square", "name": "Lanternwake", "type": "scene", "description": "Jugglers, dancers and musicians celebrate the floating lights.", "importance": "In the northeast the Shadow Clan trades a sealed parcel for a purse behind the stalls. The festival is their cover.", "order": 1 },
+    { "id": "brewer-vault", "location": "kettle-cellar", "name": "The brewer’s vault", "type": "scene", "description": "Three stone seals and a goblin guard the old stores.", "importance": "The engine resolves all traps, seals, combat and loot. Never invent their outcomes.", "order": 1 },
     {
       "id": "the-twisted-tea-kettle",
       "location": "twisted-tea-kettle",

@@ -1,0 +1,16 @@
+{
+  "id": "miri",
+  "name": "Miri",
+  "type": "pastry seller",
+  "location": "market-square",
+  "description": "Miri carries a tray of little star cakes.",
+  "disposition": "festive",
+  "knows": [
+    "A stranger paid for a cake with a clipped silver coin and never took the cake."
+  ],
+  "doesNotKnow": [
+    "Who killed Marsa Vanily",
+    "The contents of the missing ledger page"
+  ],
+  "notes": "Offer a choice of honey or sour plum."
+}

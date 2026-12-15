@@ -12,7 +12,8 @@
     { "x": 0, "y": 808, "w": 1280, "h": 24 },
     { "x": 0, "y": 0, "w": 24, "h": 370 },
     { "x": 0, "y": 500, "w": 24, "h": 332 },
-    { "x": 1256, "y": 0, "w": 24, "h": 832 }
+    { "x": 1256, "y": 0, "w": 24, "h": 428 },
+    { "x": 1256, "y": 548, "w": 24, "h": 284 }
   ],
   "props": [
     { "id": "bar", "kind": "bar", "x": 350, "y": 250, "w": 360, "h": 60, "label": "The bar" },
@@ -102,6 +103,7 @@
     }
   ],
   "exits": [
+    { "id": "exit-cellar", "to": "kettle-cellar", "x": 1250, "y": 428, "w": 30, "h": 120, "label": "Cellar stairs" },
     { "id": "exit-door", "to": "market-square", "x": 576, "y": 0, "w": 128, "h": 30, "label": "Market Square" },
     { "id": "exit-docks", "to": "docks", "x": 0, "y": 380, "w": 30, "h": 110, "label": "The Docks" }
   ]

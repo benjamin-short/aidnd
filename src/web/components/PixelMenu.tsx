@@ -26,6 +26,7 @@ export type GameActions = {
   attack: () => void;
   check: (skill: "str" | "dex") => void;
   heal: () => void;
+  drink: () => void;
   damage: () => void;
   rest: () => void;
   combatStart: () => void;
@@ -110,7 +111,7 @@ function StatsPage({ character }: { character: Character }) {
   );
 }
 
-function ItemsPage({ character }: { character: Character }) {
+function ItemsPage({ character, drink }: { character: Character; drink?:()=>void }) {
   return (
     <div className="px-page">
       <h2 className="px-h">ITEMS ({character.inventory.length})</h2>
@@ -124,6 +125,7 @@ function ItemsPage({ character }: { character: Character }) {
                 ◆
               </span>
               {item}
+              {item === "Health potion" && <button type="button" className="px-btn gold" disabled={!drink || character.hp >= character.maxHp} onClick={drink}>DRINK · 2d4+2</button>}
             </li>
           ))}
         </ul>
@@ -308,7 +310,7 @@ export function PixelMenu(props: Props) {
         <section className="px-menu-body">
           {page === "stats" && <StatsPage character={props.character} />}
           {page === "look" && <Wardrobe character={props.character} sessionId={props.sessionId}/>}
-          {page === "items" && <ItemsPage character={props.character} />}
+          {page === "items" && <ItemsPage character={props.character} drink={props.busy || props.combat?.active ? undefined : props.actions.drink} />}
           {page === "map" && (
             <div className="px-page">
               <h2 className="px-h">MAP</h2>

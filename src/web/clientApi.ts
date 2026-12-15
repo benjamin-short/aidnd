@@ -785,6 +785,7 @@ export function leavePlayfield(sessionId: string) {
 
 export function getSprites(sessionId: string, revision: string) {
   return request<{
+    cellar: string[];
     sprites: SpriteEntry[];
     scene: string | null;
     combat: CombatState;
@@ -918,4 +919,11 @@ export function deleteAdminNpc(npcId: string) {
 
 export function saveLook(sessionId:string, look:Appearance) {
   return request<{ok:boolean}>(`/api/session/${sessionId}/appearance`,{method:"POST",body:JSON.stringify(look)});
+}
+
+export function explore(sessionId: string, id: string, pos?: { x: number; y: number } | null) {
+  return request<SessionPayload>(`/api/session/${sessionId}/explore`, {
+    method: "POST",
+    body: JSON.stringify({ id, pos }),
+  });
 }

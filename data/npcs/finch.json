@@ -1,0 +1,16 @@
+{
+  "id": "finch",
+  "name": "Finch",
+  "type": "dancer",
+  "location": "market-square",
+  "description": "A dancer stamps in time with the drum.",
+  "disposition": "festive",
+  "knows": [
+    "The jugglers use hollow wooden suns."
+  ],
+  "doesNotKnow": [
+    "Who killed Marsa Vanily",
+    "The contents of the missing ledger page"
+  ],
+  "notes": "Make up a playful rhyme with the visitor’s name."
+}

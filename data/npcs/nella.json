@@ -1,0 +1,16 @@
+{
+  "id": "nella",
+  "name": "Nella",
+  "type": "dancer",
+  "location": "market-square",
+  "description": "A ribbon dancer circles the fountain.",
+  "disposition": "festive",
+  "knows": [
+    "A masked pair has been avoiding the light near the northeast stall."
+  ],
+  "doesNotKnow": [
+    "Who killed Marsa Vanily",
+    "The contents of the missing ledger page"
+  ],
+  "notes": "Invite visitors to learn the turning step."
+}

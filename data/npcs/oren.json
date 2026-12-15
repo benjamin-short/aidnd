@@ -1,0 +1,16 @@
+{
+  "id": "oren",
+  "name": "Oren",
+  "type": "ringmaster",
+  "location": "market-square",
+  "description": "A showman spins a brass hoop.",
+  "disposition": "festive",
+  "knows": [
+    "The ring toss is beside the western stall."
+  ],
+  "doesNotKnow": [
+    "Who killed Marsa Vanily",
+    "The contents of the missing ledger page"
+  ],
+  "notes": "Challenge the visitor to try the ring toss and explain the gold band."
+}

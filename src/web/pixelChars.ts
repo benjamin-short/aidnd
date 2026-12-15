@@ -25,7 +25,17 @@ const villagers = [
   make("Orc", { hair: "Crest", tunic: "#925169", hairColor: "#332537" }),
   make("Human", { headwear: "Hood", hair: "Sweep", hatColor: "#425670", tunic: "#506075" }),
 ];
+const performers: Record<string, CharStyle> = {
+  pippa: make("Human", { hair: "Curls", hairColor: "#ed934e", tunic: "#bd4055", trim: "#ffde79" }),
+  brann: villagers[2]!,
+  nella: make("Elf", { hair: "Braids", tunic: "#c85677", gender: "Woman" }),
+  finch: make("Orc", { hair: "Crest", tunic: "#31998b" }),
+  lark: make("Elf", { headwear: "Feather cap", hatColor: "#3862af", tunic: "#7443a5" }),
+};
+const masked = make("Human", { headwear: "Hood", hatColor: "#3a344b", tunic: "#302a40", trim: "#886582" });
 export function npcStyle(name: string) {
+  if (name.startsWith("clan-")) return masked;
+  if (Object.hasOwn(performers, name)) return performers[name]!;
   let n = 0;
   for (const ch of name) n = (31 * n + ch.charCodeAt(0)) >>> 0;
   return villagers[n % villagers.length]!;

@@ -1,0 +1,53 @@
+{
+  "id": "kettle-cellar",
+  "name": "Kettle Cellar · The Brewer’s Vault",
+  "size": { "width": 1536, "height": 720 },
+  "viewport": { "width": 960, "height": 624 },
+  "spawn": { "x": 92, "y": 360 },
+  "floor": { "color": "#36303d", "pattern": "tiles" },
+  "walls": [
+    { "x": 0, "y": 0, "w": 1536, "h": 108 },
+    { "x": 0, "y": 612, "w": 1536, "h": 108 },
+    { "x": 0, "y": 108, "w": 416, "h": 152 },
+    { "x": 0, "y": 460, "w": 416, "h": 152 },
+    { "x": 0, "y": 260, "w": 26, "h": 46 },
+    { "x": 0, "y": 414, "w": 26, "h": 46 },
+    { "x": 416, "y": 108, "w": 32, "h": 152 },
+    { "x": 416, "y": 460, "w": 32, "h": 152 },
+    { "x": 800, "y": 108, "w": 40, "h": 182 },
+    { "x": 800, "y": 430, "w": 40, "h": 182 },
+    { "x": 1200, "y": 108, "w": 40, "h": 182 },
+    { "x": 1200, "y": 430, "w": 40, "h": 182 },
+    { "x": 1504, "y": 108, "w": 32, "h": 504 }
+  ],
+  "props": [
+    { "id": "brew-gate", "kind": "rect", "x": 820, "y": 360, "w": 40, "h": 140 },
+    { "id": "guard-gate", "kind": "rect", "x": 1220, "y": 360, "w": 40, "h": 140 },
+    { "id": "lamp-a", "kind": "lamp", "x": 110, "y": 280 },
+    { "id": "lamp-b", "kind": "lamp", "x": 472, "y": 280 },
+    { "id": "lamp-c", "kind": "lamp", "x": 768, "y": 416 },
+    { "id": "lamp-d", "kind": "lamp", "x": 1176, "y": 280 },
+    { "id": "lamp-e", "kind": "lamp", "x": 1450, "y": 290 },
+    { "id": "cask-a", "kind": "barrel", "x": 490, "y": 558, "r": 32 },
+    { "id": "cask-b", "kind": "barrel", "x": 550, "y": 570, "r": 24 },
+    { "id": "cask-c", "kind": "barrel", "x": 927, "y": 190, "r": 34 },
+    { "id": "cask-d", "kind": "barrel", "x": 990, "y": 166, "r": 26 },
+    { "id": "cask-e", "kind": "barrel", "x": 1420, "y": 530, "r": 30 },
+    { "id": "stores", "kind": "shelf", "x": 1380, "y": 152, "w": 188, "h": 68 },
+    { "id": "sacks", "kind": "crate", "x": 1120, "y": 510, "w": 64, "h": 60 },
+    { "id": "carpet", "kind": "rug", "x": 1374, "y": 360, "w": 160, "h": 160, "solid": false }
+  ],
+  "hotspots": [
+    { "id": "arrow-west", "kind": "sign", "x": 202, "y": 334, "radius": 46, "label": "Sunken tiles", "prompt": "Red fletching in the mortar. Watch your step." },
+    { "id": "arrow-east", "kind": "sign", "x": 350, "y": 387, "radius": 46, "label": "Sunken tiles", "prompt": "Scored flagstones glint in the dust." },
+    { "id": "recipe", "kind": "sign", "x": 610, "y": 425, "radius": 60, "label": "Brewer’s verse", "prompt": "Read the inscription beneath the three seals." },
+    { "id": "flame", "kind": "sign", "x": 515, "y": 230, "radius": 42, "label": "Flame", "prompt": "Press the flame seal." },
+    { "id": "rain", "kind": "sign", "x": 620, "y": 230, "radius": 42, "label": "Rain", "prompt": "Press the rain seal." },
+    { "id": "barley", "kind": "sign", "x": 725, "y": 230, "radius": 42, "label": "Barley", "prompt": "Press the barley seal." },
+    { "id": "vault-guard", "kind": "monster", "refId": "goblin", "x": 1030, "y": 360, "radius": 62, "label": "Vault goblin", "prompt": "A goblin twirls the key to the last gate." },
+    { "id": "vault-chest", "kind": "sign", "x": 1380, "y": 360, "radius": 52, "label": "Brass chest", "prompt": "The clasp smells sharply of bitter herbs. Open it?" }
+  ],
+  "exits": [
+    { "id": "stairs", "to": "twisted-tea-kettle", "x": 0, "y": 306, "w": 32, "h": 108, "label": "Up to the Kettle" }
+  ]
+}

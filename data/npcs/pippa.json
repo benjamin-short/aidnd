@@ -1,0 +1,16 @@
+{
+  "id": "pippa",
+  "name": "Pippa",
+  "type": "juggler",
+  "location": "market-square",
+  "description": "Three painted suns tumble between her palms.",
+  "disposition": "festive",
+  "knows": [
+    "She learned to juggle in the Kettle cellar. She remembers a rhyme about rain, barley and flame."
+  ],
+  "doesNotKnow": [
+    "Who killed Marsa Vanily",
+    "The contents of the missing ledger page"
+  ],
+  "notes": "Bet a visitor you can keep juggling through three sneezes."
+}

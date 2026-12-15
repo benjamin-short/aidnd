@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   getSceneLayout,
   isMonsterCombatant,
@@ -27,6 +27,7 @@ export type Narration = { text: string; chip?: string };
 
 /** Game-state actions the scene can trigger; each resolves to the narrator's write-up. */
 export type SceneActionHandlers = {
+  explore: (id:string,pos?:{x:number;y:number}|null)=>Promise<Narration|void>;
   attack: () => Promise<Narration | void>;
   check: (skill: "str" | "dex") => Promise<Narration | void>;
   heal: () => Promise<Narration | void>;
@@ -71,6 +72,7 @@ type Props = {
   /** Clue ids already discovered (rendered as collected). */
   discoveredClues?: string[];
   /** Monster spots defeated this session ("sceneId:hotspotId") — not drawn. */
+  cellar: string[];
   slainSpots?: string[];
   onPositionChange: (x: number, y: number, locationId: string) => void;
   onInteract: (sprite: Sprite) => void;
@@ -147,6 +149,7 @@ export function SpriteScene({
   locationId = "twisted-tea-kettle",
   otherSprites,
   discoveredClues,
+  cellar,
   slainSpots,
   onPositionChange,
   onInteract,
@@ -177,7 +180,13 @@ export function SpriteScene({
   onReadyToggle,
 }: Props) {
   const characterName = character.name;
-  const [layout, setLayout] = useState<SceneLayout | null>(null);
+  const [baseLayout, setLayout] = useState<SceneLayout | null>(null);
+  const [playing,setPlaying]=useState(false);
+  const opened = cellar.includes("cellar:open");
+  const cleared = slainSpots?.includes("kettle-cellar:vault-guard");
+  const layout = useMemo(()=>baseLayout?.id === "kettle-cellar" ? {...baseLayout,
+    props:baseLayout.props.filter(p=>!(p.id==="brew-gate" && opened || p.id==="guard-gate" && cleared))
+  } : baseLayout,[baseLayout,opened,cleared]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [npcs, setNpcs] = useState<Map<string, PublicWorldNpc>>(new Map());
   const [talkingTo, setTalkingTo] = useState<PublicWorldNpc | null>(null);
@@ -268,6 +277,12 @@ export function SpriteScene({
   };
 
   const handleSign = (hotspot: SceneHotspot) => {
+    if(hotspot.id === "ring-toss") {setPlaying(true);return;}
+    if(locationId === "kettle-cellar") {
+      if(hotspot.id.startsWith("arrow-")) return;
+      runAction(hotspot.label,()=>actions.explore(hotspot.id,livePosition.current));
+      return;
+    }
     onNpc?.(hotspot, null);
     setNotice({ title: hotspot.label, eyebrow: "sign", text: hotspot.prompt ?? "Nothing new here.", busy: false });
   };
@@ -344,7 +359,7 @@ export function SpriteScene({
   };
 
   const reply = !talkingTo && !narratorOpen && !notice && !readyOpen && !menuOpen ? pendingReplies[0] : undefined;
-  const dialogOpen = talkingTo !== null || narratorOpen || notice !== null || readyOpen || !!reply;
+  const dialogOpen = playing || talkingTo !== null || narratorOpen || notice !== null || readyOpen || !!reply;
 
   const openMenu = () => {
     setTalkingTo(null);
@@ -403,6 +418,7 @@ export function SpriteScene({
     check: (skill) => runAction(`${skill.toUpperCase()} CHECK`, () => actions.check(skill)),
     heal: () => runAction("HEAL", actions.heal),
     damage: () => runAction("DAMAGE", actions.damage),
+    drink: () => runAction("Health potion",()=>actions.explore("drink")),
     rest: () => runAction("REST", actions.rest),
     combatStart: () => runCombat(actions.combatStart),
     combatTurn: (action) =>
@@ -456,6 +472,7 @@ export function SpriteScene({
             username: s.username ?? "Player",
           }))}
           discoveredClues={discoveredClues}
+          cellar={cellar}
           slainSpots={slainSpots}
           movement={combat?.active && hero ? myTurn ? combat.movement : {used:0,max:0} : null}
           turnKey={combat?.active && hero ? `${combat.round}:${current}` : undefined}
@@ -466,6 +483,10 @@ export function SpriteScene({
           onCombatPosition={(pos, walked) => {
             const from = livePosition.current;
             livePosition.current = pos;
+            if (layout.id === "kettle-cellar" && !busy && !dialogOpen && !(hero && combat?.active)) {
+              const trap=layout.hotspots.find(h=>h.id.startsWith("arrow-") && !cellar.includes(`cellar:${h.id}`) && Math.hypot(pos.x-h.x,pos.y-h.y)<=(h.radius??40));
+              if(trap) runAction("Arrow trap",()=>actions.explore(trap.id,pos));
+            }
             if (combat?.active) setPlayerPos(pos);
             if (myTurn && combat?.active && !busy) {
               const prev = path.current.at(-1);
@@ -494,10 +515,11 @@ export function SpriteScene({
           dmName={dmName}
           dmSnark={dmSnark}
           onInteractDm={handleDm}
-          inputLocked={(dialogOpen && !reply && !combat?.active) || readyOpen || menuOpen || busy || !!(hero && combat?.active && combat.resolving)}
+          inputLocked={playing || (dialogOpen && !reply && !combat?.active) || readyOpen || menuOpen || busy || !!(hero && combat?.active && combat.resolving)}
           spawnFrom={spawnFrom}
         />
       )}
+      {playing && <RingToss close={()=>setPlaying(false)}/>}
       {talkingTo && (
         <NpcDialog
           inline
@@ -646,5 +668,46 @@ function PartyLog({ open, toggle, messages, liveText, exchange, dm }: {
         </div>}
       </section>
     </aside>
+  );
+}
+
+function RingToss({ close }: { close: () => void }) {
+  const [throws, setThrows] = useState<boolean[]>([]);
+  const peg = useRef<HTMLDivElement>(null);
+  const marker = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [close]);
+  const toss = () => {
+    const bar = peg.current!.getBoundingClientRect();
+    const ring = marker.current!.getBoundingClientRect();
+    setThrows([...throws, Math.abs(ring.x + ring.width / 2 - bar.x - bar.width / 2) <= bar.width * 0.12]);
+  };
+  return (
+    <div className="npc-dialog panel inline-band" role="dialog" aria-label="Ring toss">
+      <header className="npc-dialog-head">
+        <h3>Lanternwake · Ring toss</h3>
+        <button className="px-btn" onClick={close}>
+          Leave
+        </button>
+      </header>
+      <p>Throw when the ring crosses gold. {throws.map((hit) => (hit ? "★" : "×")).join(" ")}</p>
+      <div className="toss-track" ref={peg}>
+        <span ref={marker} />
+      </div>
+      {throws.length < 3 ? (
+        <button className="px-btn gold" onClick={toss}>
+          THROW {throws.length + 1}/3
+        </button>
+      ) : (
+        <button className="px-btn" onClick={() => setThrows([])}>
+          {throws.filter(Boolean).length}/3 · Play again
+        </button>
+      )}
+    </div>
   );
 }
