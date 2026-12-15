@@ -81,8 +81,20 @@ carry players around the map to collect clues.
 Monster hotspots (`kind: "monster"`, `refId` → `data/monsters/<id>.json`)
 place a hostile sprite in a playfield. Pressing **E** near one (or clicking
 it) starts a fight with that monster via `POST /api/session/:id/combat/start`
-with `{ hotspotId }`; the fight itself is the existing turn-based system
-(FIGHT ROUND / DEFEND from the actions menu, `src/server/combat.ts`).
+with `{ hotspotId }`.
+
+Fights use **Baldur's Gate 3 / D&D 5e rules** (see `data/rules/combat.md`,
+engine in `src/server/combat.ts`):
+
+- **Initiative** — d20 + DEX mod for everyone, rolled once, highest acts
+  first (ties favor the player).
+- **One action per turn** — ATTACK, DASH (movement doubled), DISENGAGE (no
+  opportunity attacks), DODGE (attacks against you at disadvantage), then
+  END TURN to let the monster act (`POST /combat/turn` with `{ action }`).
+- **Reactions** — breaking away from a live monster provokes its opportunity
+  attack unless you Disengaged.
+- **Movement** — Speed 30 ft at 10 px/ft (300 px/turn budget, tracked per
+  turn); bonus actions exist as a slot but nothing grants one at level 1.
 
 - Victory records a `slain:<scene>:<hotspotId>` session flag, exposed as
   `slainSpots` — the monster is not drawn again and the spot stays cleared

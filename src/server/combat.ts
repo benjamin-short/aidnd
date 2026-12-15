@@ -1,6 +1,11 @@
 import type { Character } from "./character.js";
 import { abilityMod, rollDice } from "./tools.js";
 
+/**
+ * Combat engine — Baldur's Gate 3 / D&D 5e rules adapted for aidnd.
+ * See data/rules/combat.md for the ruleset this implements.
+ */
+
 export type MonsterStats = {
   name: string;
   hp: number;
@@ -8,49 +13,103 @@ export type MonsterStats = {
   ac: number;
   attackBonus: number;
   damageDice: [number, number];
+  /** DEX modifier for initiative rolls (from the monster file) */
+  dexMod?: number;
   notes?: string;
 };
+
+export type CombatantId = "player" | "monster";
+
+/** One action per turn, BG3-style. "end-turn" hands the fight to the monster. */
+export type PlayerCombatAction = "attack" | "dash" | "disengage" | "dodge" | "end-turn";
+
+export type InitiativeRoll = {
+  who: CombatantId;
+  /** The bare d20 */
+  roll: number;
+  /** DEX modifier */
+  mod: number;
+  /** roll + mod */
+  total: number;
+};
+
+/** Speed 30 ft at 10 world px per ft (see data/rules/combat.md). */
+export const COMBAT_SPEED_FT = 30;
+export const PX_PER_FT = 10;
+export const MOVEMENT_PER_TURN = COMBAT_SPEED_FT * PX_PER_FT;
 
 export type CombatState = {
   active: boolean;
   monster: MonsterStats;
   round: number;
   lastAction: "player" | "monster" | null;
-  /** d20 initiative rolls, computed once at combat start */
+  /**
+   * d20 + DEX rolls made once at combat start, highest first (ties favor the
+   * player). The order stands for the whole fight. `monsterFirst` is true
+   * while the monster still owes its initiative strike before the player's
+   * first action.
+   */
   initiative: {
-    player: number;
-    monster: number;
-    playerWins: boolean;
+    rolls: InitiativeRoll[];
+    order: CombatantId[];
+    monsterFirst: boolean;
+    /** Legacy shape from older saves — kept so old sessions keep loading. */
+    player?: number;
+    monster?: number;
+    playerWins?: boolean;
   } | null;
-  /** "defending" = player takes less damage next round */
-  defending: boolean;
+  /** Dodge action: attacks against the player have disadvantage until her next turn */
+  dodging: boolean;
+  /** Disengage action: the player's movement doesn't provoke opportunity attacks this turn */
+  disengaged: boolean;
+  /** The player's one action for this turn is spent */
+  actionUsed: boolean;
+  /** Movement budget for this turn, in world px */
+  movement: { used: number; max: number };
   /**
    * World encounter this fight came from — the scene + hotspot the monster
    * was placed at. Null for practice fights started from the menu. On victory
    * the spot is marked slain so the monster stays down for the session.
    */
   source?: { scene: string; hotspotId: string } | null;
+  /** Legacy: older saves used "defending" (AC +2) before Dodge replaced it. */
+  defending?: boolean;
 };
+
+const d20 = () => 1 + Math.floor(Math.random() * 20);
 
 export function createCombat(
   name: string,
   stats: Partial<MonsterStats> = {},
-  playerInitiative?: number,
+  playerInitiative?: { roll: number; mod: number },
   source?: { scene: string; hotspotId: string } | null,
 ): CombatState {
   const hp = stats.hp ?? 7;
-  const monsterInitiative = 1 + Math.floor(Math.random() * 20);
-  const player = playerInitiative ?? 1 + Math.floor(Math.random() * 20);
+  const p = playerInitiative ?? { roll: d20(), mod: 0 };
+  const m = { roll: d20(), mod: stats.dexMod ?? 0 };
+  const rolls: InitiativeRoll[] = [
+    { who: "player", roll: p.roll, mod: p.mod, total: p.roll + p.mod },
+    { who: "monster", roll: m.roll, mod: m.mod, total: m.roll + m.mod },
+  ];
+  // Highest initiative acts first; ties favor the player.
+  rolls.sort((a, b) => (a.total !== b.total ? b.total - a.total : a.who === "player" ? -1 : 1));
+  const monsterFirst = rolls[0]!.who === "monster";
   return {
     active: true,
     round: 1,
     lastAction: null,
     initiative: {
-      player,
-      monster: monsterInitiative,
-      playerWins: player >= monsterInitiative,
+      rolls,
+      order: rolls.map((r) => r.who),
+      monsterFirst,
+      player: p.roll + p.mod,
+      monster: m.roll + m.mod,
+      playerWins: !monsterFirst,
     },
-    defending: false,
+    dodging: false,
+    disengaged: false,
+    actionUsed: false,
+    movement: { used: 0, max: MOVEMENT_PER_TURN },
     monster: {
       name: name || stats.name || "Goblin",
       hp,
@@ -58,6 +117,7 @@ export function createCombat(
       ac: stats.ac ?? 15,
       attackBonus: stats.attackBonus ?? 4,
       damageDice: stats.damageDice ?? [1, 6],
+      dexMod: stats.dexMod,
       notes: stats.notes,
     },
     source: source ?? null,
@@ -106,23 +166,42 @@ export function monsterAttack(
   hit: boolean;
   damage: number;
   attackRoll: number;
+  /** d20 results behind the attack roll (two when the target is dodging) */
+  rolls: number[];
   damageRoll: number;
   dmgBreakdown: string;
+  /** Attacks against a dodging target roll with disadvantage (2d20, lowest) */
+  disadvantage: boolean;
   characterHpAfter: number;
   defeated: boolean;
 } {
-  const atk = rollDice(20, 1, combat.monster.attackBonus);
-  const ac = combat.defending ? character.ac + 2 : character.ac;
-  const hit = atk.total >= ac;
+  const dodging = combat.dodging === true || combat.defending === true;
+  let attackTotal: number;
+  let rolls: number[];
+  if (dodging) {
+    // Disadvantage: two d20, use the lower (before the bonus)
+    const a = rollDice(20, 1, 0).rolls[0]!;
+    const b = rollDice(20, 1, 0).rolls[0]!;
+    rolls = [a, b];
+    attackTotal = Math.min(a, b) + combat.monster.attackBonus;
+  } else {
+    const atk = rollDice(20, 1, combat.monster.attackBonus);
+    rolls = [atk.rolls[0]!];
+    attackTotal = atk.total;
+  }
+  const ac = character.ac;
+  const hit = attackTotal >= ac;
   const dmgRoll = rollDice(combat.monster.damageDice[1], combat.monster.damageDice[0], 0);
-  const damage = hit ? Math.max(0, dmgRoll.total - (combat.defending ? 2 : 0)) : 0;
+  const damage = hit ? Math.max(0, dmgRoll.total) : 0;
   const characterHpAfter = Math.max(0, character.hp - damage);
   return {
     hit,
     damage,
-    attackRoll: atk.total,
+    attackRoll: attackTotal,
+    rolls,
     damageRoll: dmgRoll.total,
     dmgBreakdown: `${combat.monster.damageDice[0]}d${combat.monster.damageDice[1]}`,
+    disadvantage: dodging,
     characterHpAfter,
     defeated: characterHpAfter <= 0,
   };

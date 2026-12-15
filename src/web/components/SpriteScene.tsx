@@ -5,6 +5,7 @@ import {
   type Character,
   type CombatState,
   type DiceResult,
+  type PlayerCombatAction,
   type PublicWorldNpc,
   type SceneHotspot,
   type SceneLayout,
@@ -31,8 +32,8 @@ export type SceneActionHandlers = {
   combatStart: () => Promise<Narration | void>;
   /** Start a fight with a world monster hotspot (starts the encounter). */
   combatStartMonster: (hotspotId: string) => Promise<Narration | void>;
-  combatTurn: () => Promise<Narration | void>;
-  combatDefend: () => Promise<Narration | void>;
+  /** One action per turn; "end-turn" lets the monster act. */
+  combatTurn: (action: PlayerCombatAction) => Promise<Narration | void>;
   combatEnd: () => Promise<Narration | void>;
 };
 
@@ -336,8 +337,11 @@ export function SpriteScene({
     damage: () => runAction("DAMAGE", actions.damage),
     rest: () => runAction("REST", actions.rest),
     combatStart: () => runAction("FIGHT", actions.combatStart),
-    combatTurn: () => runAction("FIGHT ROUND", actions.combatTurn),
-    combatDefend: () => runAction("DEFEND", actions.combatDefend),
+    combatTurn: (action) =>
+      runAction(
+        action === "end-turn" ? "END TURN" : action.toUpperCase(),
+        () => actions.combatTurn(action),
+      ),
     combatEnd: () => runAction("END COMBAT", actions.combatEnd),
   };
 

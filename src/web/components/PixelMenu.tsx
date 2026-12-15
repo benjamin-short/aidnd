@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Character, CombatState, DiceResult, UiMessage } from "../clientApi";
+import type { Character, CombatState, DiceResult, PlayerCombatAction, UiMessage } from "../clientApi";
 import { MapScreen } from "./MapScreen";
 import { CasePanel } from "./CasePanel";
 import { DicePanel } from "./DicePanel";
@@ -27,8 +27,8 @@ export type GameActions = {
   damage: () => void;
   rest: () => void;
   combatStart: () => void;
-  combatTurn: () => void;
-  combatDefend: () => void;
+  /** One action per turn; "end-turn" lets the monster act. */
+  combatTurn: (action: PlayerCombatAction) => void;
   combatEnd: () => void;
 };
 
@@ -155,10 +155,23 @@ function ActionsPage({
         <div className="px-list">
           <p className="px-dim">
             Round {combat?.round}
-            {combat?.defending ? " · defending" : ""}
+            {combat?.dodging ? " · dodging" : ""}
+            {combat?.disengaged ? " · disengaged" : ""}
+            {combat?.actionUsed ? " · action spent" : ""}
           </p>
-          {row("FIGHT ROUND", "trade blows", actions.combatTurn, "red")}
-          {row("DEFEND", "AC +2 this round", actions.combatDefend)}
+          {combat?.initiative?.rolls && (
+            <p className="px-dim small">
+              Initiative:{" "}
+              {combat.initiative.rolls
+                .map((r) => `${r.who === "player" ? "You" : combat.monster.name} ${r.total}`)
+                .join(" · ")}
+            </p>
+          )}
+          {row("ATTACK", "one weapon attack", () => actions.combatTurn("attack"), "red")}
+          {row("DASH", "movement doubled", () => actions.combatTurn("dash"))}
+          {row("DISENGAGE", "no opportunity attacks", () => actions.combatTurn("disengage"))}
+          {row("DODGE", "attacks vs you: disadvantage", () => actions.combatTurn("dodge"))}
+          {row("END TURN", "let the monster act", () => actions.combatTurn("end-turn"), "gold")}
           {row("END COMBAT", "walk away", actions.combatEnd)}
         </div>
       ) : (

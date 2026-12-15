@@ -4,5 +4,6 @@
   "ac": 15,
   "attackBonus": 4,
   "damageDice": [1, 6],
+  "dexMod": 2,
   "notes": "Nimble skulker; prefers ambush and retreat."
 }

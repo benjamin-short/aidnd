@@ -24,8 +24,7 @@ import {
   inviteToLobby,
   endLobby,
   startCombat,
-  combatPlayerTurn,
-  defendCombat,
+  combatPlayerAction,
   rollDiceAction,
   setScene,
   restCharacter,
@@ -37,6 +36,7 @@ import { listMysteries, formatMysteryForPlayer, loadMystery, publicMystery } fro
 import { heartbeat, getOnline, setSession as setPresenceSession } from "./presence.js";
 import { setSpritePosition, getSpritePositions } from "./spritePresence.js";
 import { loadSceneLayout, publicSceneLayout } from "./sceneLayout.js";
+import type { PlayerCombatAction } from "./combat.js";
 import { talkToNpc } from "./npcChat.js";
 import { findUserByUsername } from "./auth.js";
 import { getAdventure, ADVENTURES } from "./adventures.js";
@@ -741,8 +741,13 @@ app.post("/api/session/:id/combat/turn", async (c) => {
   if (existing && !isPlayer(existing, user?.id ?? null)) {
     return c.json({ error: "Not a player in this session" }, 403);
   }
+  const body = await c.req.json().catch(() => ({}));
+  const action = String(body?.action ?? "attack");
+  if (!["attack", "dash", "disengage", "dodge", "end-turn"].includes(action)) {
+    return c.json({ error: `Unknown combat action "${action}"` }, 400);
+  }
   try {
-    const session = await combatPlayerTurn(c.req.param("id"), user?.id ?? null);
+    const session = await combatPlayerAction(c.req.param("id"), user?.id ?? null, action as PlayerCombatAction);
     return c.json({ ...publicSession(session), model: config.omlx.model });
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
@@ -792,20 +797,6 @@ app.post("/api/session/:id/scene", async (c) => {
   if (!sceneId) return c.json({ error: "sceneId required" }, 400);
   try {
     const session = await setScene(c.req.param("id"), user?.id ?? null, sceneId);
-    return c.json({ ...publicSession(session), model: config.omlx.model });
-  } catch (err) {
-    return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
-  }
-});
-
-app.post("/api/session/:id/combat/defend", async (c) => {
-  const user = await optionalUser(c);
-  const existing = await loadOrRemember(c.req.param("id"));
-  if (existing && !isPlayer(existing, user?.id ?? null)) {
-    return c.json({ error: "Not a player in this session" }, 403);
-  }
-  try {
-    const session = await defendCombat(c.req.param("id"), user?.id ?? null);
     return c.json({ ...publicSession(session), model: config.omlx.model });
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);

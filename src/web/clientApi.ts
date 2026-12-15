@@ -77,12 +77,37 @@ export type MonsterState = {
   notes?: string;
 };
 
+/** One action per turn, BG3-style; "end-turn" lets the monster act. */
+export type PlayerCombatAction = "attack" | "dash" | "disengage" | "dodge" | "end-turn";
+
+export type InitiativeRoll = {
+  who: "player" | "monster";
+  roll: number;
+  mod: number;
+  total: number;
+};
+
 export type CombatState = {
   active: boolean;
   monster: MonsterState;
   round: number;
-  initiative?: { player: number; monster: number; playerWins: boolean } | null;
-  defending?: boolean;
+  /** d20+DEX rolled once at combat start, highest first (ties favor the player) */
+  initiative?: {
+    rolls?: InitiativeRoll[];
+    order?: ("player" | "monster")[];
+    monsterFirst?: boolean;
+    player?: number;
+    monster?: number;
+    playerWins?: boolean;
+  } | null;
+  /** Dodge: attacks against you have disadvantage until your next turn */
+  dodging?: boolean;
+  /** Disengage: movement doesn't provoke opportunity attacks this turn */
+  disengaged?: boolean;
+  /** Your one action for this turn is spent */
+  actionUsed?: boolean;
+  /** Movement budget for this turn, world px */
+  movement?: { used: number; max: number };
 } | null;
 
 export type User = {
@@ -361,12 +386,11 @@ export function startCombat(sessionId: string, opts: { monster?: string; hotspot
   });
 }
 
-export function combatTurn(sessionId: string) {
-  return request<SessionPayload>(`/api/session/${sessionId}/combat/turn`, { method: "POST" });
-}
-
-export function defendCombat(sessionId: string) {
-  return request<SessionPayload>(`/api/session/${sessionId}/combat/defend`, { method: "POST" });
+export function combatTurn(sessionId: string, action: PlayerCombatAction = "attack") {
+  return request<SessionPayload>(`/api/session/${sessionId}/combat/turn`, {
+    method: "POST",
+    body: JSON.stringify({ action }),
+  });
 }
 
 export function rollDice(sessionId: string, sides: number, numDice = 1, modifier = 0) {

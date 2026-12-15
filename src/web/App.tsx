@@ -30,7 +30,7 @@ import {
   startCombat,
   combatTurn,
   endCombat,
-  defendCombat,
+
   deleteSession,
   heartbeat,
   beginLobby,
@@ -466,8 +466,7 @@ export function App() {
     rest: () => runSessionCall((id) => restCharacter(id)),
     combatStart: () => runSessionCall((id) => startCombat(id, { monster: "goblin" })),
     combatStartMonster: (hotspotId) => runSessionCall((id) => startCombat(id, { hotspotId })),
-    combatTurn: () => runSessionCall((id) => combatTurn(id)),
-    combatDefend: () => runSessionCall((id) => defendCombat(id)),
+    combatTurn: (action) => runSessionCall((id) => combatTurn(id, action)),
     combatEnd: () => runSessionCall((id) => endCombat(id)),
   };
 
