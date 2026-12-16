@@ -60,6 +60,9 @@ export function CombatBar({
   const acting = ordered.find((c) => c.id === actingId);
   const hero = ordered.find((c) => c.id === heroId);
   const target = ordered.find((c) => c.id === targetId && isMonsterCombatant(c) && c.alive) ?? null;
+  // Monster cards within swing-or-walk range light up as selectable targets.
+  const reachBudget = COMBAT_REACH_PX + Math.max(0, budgetLeft);
+  const reachable = (id: string) => distances[id] != null && distances[id]! <= reachBudget;
 
   return (
     <>
@@ -81,6 +84,7 @@ export function CombatBar({
                   selected ? "selected" : "",
                   dead ? "dead" : "",
                   c.id === actingId ? "acting" : "",
+                  m && !dead && distances[c.id] != null ? (reachable(c.id) ? "reachable" : "far") : "",
                 ]
                   .filter(Boolean)
                   .join(" ")}
@@ -141,13 +145,9 @@ export function CombatBar({
               {combat.dodging ? <span className="combat-flag">dodging</span> : null}
               {combat.disengaged ? <span className="combat-flag">disengaged</span> : null}
               {spent ? <span className="combat-flag spent">action spent</span> : null}
-              {inReach === false && !canApproach ? <span className="combat-flag spent">out of reach</span> : null}
-              {inReach === false && canApproach ? <span className="combat-flag">out of reach — attack to close in</span> : null}
               <span className="combat-bar-actions">
                 <button type="button" className="px-btn red" disabled={!canAttack && !canApproach} onClick={act("attack")}>
-                  {(canAttack || canApproach) && target
-                    ? `${canAttack ? "ATTACK" : "CLOSE IN"} ▸ ${target.name.toUpperCase()}`
-                    : "ATTACK"}
+                  ATTACK{target ? ` ▸ ${target.name.toUpperCase()}` : ""}
                 </button>
                 <button type="button" className="px-btn" disabled={busy || spent} onClick={act("dash")}>
                   DASH
