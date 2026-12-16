@@ -552,6 +552,9 @@ export type WorldNpc = {
   location: string;
   description: string;
   disposition?: string;
+  passivePerception?: number;
+  inventory?: string[];
+  wants?: string[];
   knows: string[];
   doesNotKnow: string[];
   notes?: string;
@@ -606,6 +609,12 @@ export type PublicWorldNpc = {
   location: string;
   description: string;
   disposition?: string;
+  /** Sense DC for sneak/steal attempts */
+  passivePerception?: number;
+  /** What the NPC carries — targeted by steal/trade */
+  inventory?: string[];
+  /** Items this NPC will accept in a trade */
+  wants?: string[];
 };
 
 export type PublicWorldItem = {
@@ -965,6 +974,14 @@ export function endNpcTalk(sessionId: string, npcId: string) {
   return request<{ npcTalks: Record<string, NpcTalk> }>(`/api/session/${sessionId}/talk-end`, {
     method: "POST",
     body: JSON.stringify({ npcId }),
+  });
+}
+
+/** Trade with, sneak past, or steal from an NPC. */
+export function npcAction(sessionId: string, npcId: string, action: "trade" | "sneak" | "steal", item?: string) {
+  return request<SessionPayload>(`/api/session/${sessionId}/npc-action`, {
+    method: "POST",
+    body: JSON.stringify({ npcId, action, item }),
   });
 }
 

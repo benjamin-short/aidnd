@@ -5,6 +5,15 @@
   "location": "market-square",
   "description": "Paper fish bob on long willow poles.",
   "disposition": "festive",
+  "passivePerception": 10,
+  "inventory": [
+    "Paper Lanterns",
+    "Paper Fish",
+    "Willow Pole"
+  ],
+  "wants": [
+    "Wooden Coins"
+  ],
   "knows": [
     "Someone bought three unlit lanterns for the back of the market."
   ],

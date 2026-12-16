@@ -557,8 +557,10 @@ export function SpriteScene({
           inline
           mode="npc"
           npc={talkingTo}
+          character={character}
           sessionId={sessionId}
           characterName={characterName}
+          onSession={onSession}
           onClose={() => {
             setTalkingTo(null);
             void actions.endNpcTalk(talkingTo.id).catch(() => undefined);

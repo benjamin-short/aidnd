@@ -55,6 +55,8 @@ export type SavedSession = {
   characters: Record<string, Character>;
   /** Locations each player has travelled through, keyed by userId — powers map fog */
   visitedScenes?: Record<string, string[]>;
+  /** Per-session NPC overrides: inventories changed by trades and thefts */
+  npcState?: Record<string, { inventory?: string[] }>;
   /** Live NPC conversations keyed by npcId — stale ones are ignored, not deleted */
   npcTalks?: Record<string, NpcTalk>;
   /** Starting scene, and fallback for saves predating individual travel. */

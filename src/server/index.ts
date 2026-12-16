@@ -31,6 +31,7 @@ import {
   setScene,
   updateAppearance,
   explore,
+  npcAction,
   activeNpcTalks,
   endNpcTalk,
   recordNpcTalk,
@@ -388,6 +389,23 @@ app.post("/api/session/:id/explore", async (c) => {
     return c.json({ ...publicSession(session), model: config.omlx.model });
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : "Interaction failed" }, 400);
+  }
+});
+
+app.post("/api/session/:id/npc-action", async (c) => {
+  const user = await optionalUser(c);
+  const session = await loadOrRemember(c.req.param("id"));
+  if (!session || !isPlayer(session, user?.id ?? null)) return c.json({ error: "Not a player" }, 403);
+  const body = await c.req.json().catch(() => null);
+  try {
+    await npcAction(session, user?.id ?? null, {
+      npcId: String(body?.npcId ?? ""),
+      action: String(body?.action ?? ""),
+      item: typeof body?.item === "string" ? body.item : undefined,
+    });
+    return c.json({ ...publicSession(session), model: config.omlx.model });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : "That didn't work" }, 400);
   }
 });
 

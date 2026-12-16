@@ -5,6 +5,11 @@
   "location": "market-square",
   "description": "A dwarf taps out the Lanternwake reel.",
   "disposition": "festive",
+  "passivePerception": 10,
+  "inventory": [
+    "Drum Sticks",
+    "Copper Bell"
+  ],
   "knows": [
     "The stall holders are playing ring toss near the southwest awning."
   ],

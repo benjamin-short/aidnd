@@ -5,6 +5,14 @@
   "location": "market-square",
   "description": "A grey sleeve covers a small purse.",
   "disposition": "guarded",
+  "passivePerception": 15,
+  "inventory": [
+    "Coin Purse",
+    "Shadow Sigil"
+  ],
+  "wants": [
+    "Health Potion"
+  ],
   "knows": [
     "You are buying a sealed packet for the Shadow Clan. You hired the lookout."
   ],

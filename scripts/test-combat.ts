@@ -254,6 +254,34 @@ try {
   assert.equal(parseLayout({ id: "x", light: 2 })?.light, 1);
   assert.equal(parseLayout({ id: "x", light: 0.4 })?.light, 0.4);
   assert.equal(parseLayout({ id: "x" })?.light, undefined);
+  // --- trade, sneak and steal ---
+  await cp("data/npcs", join(dir, "npcs"), { recursive: true });
+  const { npcAction } = await import("../src/server/sessions.js");
+  const thief: GameSession = {
+    ...session, id: "thief", combat: null, flags: [], uiMessages: [], npcState: {},
+    scene: "market-square",
+    characters: { a: { ...a, inventory: ["Health Potion"] } },
+  };
+  thief.characters.a!.stats.dex = 16;
+  remember(thief);
+  Math.random = () => 0.999; // d20 → 20: every check succeeds
+  await npcAction(thief, "a", { npcId: "pippa", action: "sneak" });
+  assert.ok(thief.flags.includes("sneaked:pippa"));
+  await npcAction(thief, "a", { npcId: "pippa", action: "steal", item: "Painted Suns" });
+  assert.ok(thief.characters.a!.inventory.includes("Painted Suns"));
+  assert.deepEqual(thief.npcState!.pippa?.inventory, ["Wooden Coins"]);
+  assert.ok(!thief.flags.includes("sneaked:pippa")); // the bonus is spent
+  await assert.rejects(npcAction(thief, "a", { npcId: "pippa", action: "steal", item: "Painted Suns" }), /isn't carrying/);
+  await npcAction(thief, "a", { npcId: "clan-broker", action: "trade", item: "Health Potion" });
+  assert.ok(thief.characters.a!.inventory.includes("Coin Purse"));
+  assert.ok(!thief.characters.a!.inventory.includes("Health Potion"));
+  assert.deepEqual(thief.npcState!["clan-broker"]?.inventory, ["Shadow Sigil"]);
+  await assert.rejects(npcAction(thief, "a", { npcId: "pippa", action: "trade", item: "Painted Suns" }), /no use for/);
+  await assert.rejects(npcAction(thief, "a", { npcId: "innkeeper", action: "sneak" }), /need to be where/);
+  // The base world data is untouched — session state only shadows it.
+  const { loadWorld } = await import("../src/server/world.js");
+  const pippa = (await loadWorld()).npcs.find((n) => n.id === "pippa")!;
+  assert.deepEqual(pippa.inventory, ["Painted Suns", "Wooden Coins"]);
   await cp("data/scenes", join(dir, "scenes"), { recursive: true });
   const { explore } = await import("../src/server/sessions.js");
   const { loadSceneLayout } = await import("../src/server/sceneLayout.js");

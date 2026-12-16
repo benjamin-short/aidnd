@@ -19,6 +19,12 @@ export type NpcIdentity = {
   location: string;
   description: string;
   disposition?: string;
+  /** Sense DC for sneak/steal attempts */
+  passivePerception: number;
+  /** What the NPC carries — trade and steal targets (per-session changes shadow this) */
+  inventory: string[];
+  /** Items this NPC will accept in a trade */
+  wants: string[];
   /** DM-only: things this NPC knows (player-safe projection drops these) */
   knows: string[];
   /** DM-only: things this NPC must not reveal */
@@ -42,6 +48,12 @@ export async function loadNpc(id: string): Promise<NpcIdentity | null> {
       location: String(n.location ?? ""),
       description: String(n.description ?? ""),
       disposition: n.disposition ? String(n.disposition) : undefined,
+      passivePerception:
+        typeof n.passivePerception === "number" && Number.isFinite(n.passivePerception)
+          ? Math.round(n.passivePerception)
+          : 10,
+      inventory: Array.isArray(n.inventory) ? n.inventory.map(String) : [],
+      wants: Array.isArray(n.wants) ? n.wants.map(String) : [],
       knows: Array.isArray(n.knows) ? n.knows.map(String) : [],
       doesNotKnow: Array.isArray(n.doesNotKnow) ? n.doesNotKnow.map(String) : [],
       notes: n.notes ? String(n.notes) : undefined,
@@ -84,6 +96,9 @@ async function loadMysteryNpc(id: string): Promise<NpcIdentity | null> {
         location: String(n.location ?? ""),
         description: String(n.description ?? ""),
         disposition: n.disposition ? String(n.disposition) : undefined,
+        passivePerception: 10,
+        inventory: [],
+        wants: [],
         knows: [],
         doesNotKnow: secrets,
       };

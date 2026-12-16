@@ -5,6 +5,11 @@
   "location": "market-square",
   "description": "A hooded figure watches the road instead of the performers.",
   "disposition": "guarded",
+  "passivePerception": 16,
+  "inventory": [
+    "Lockknife",
+    "Watch Token"
+  ],
   "knows": [
     "Your Shadow Clan associates are trading behind the northeastern stall."
   ],

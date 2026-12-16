@@ -5,6 +5,11 @@
   "location": "market-square",
   "description": "A dancer stamps in time with the drum.",
   "disposition": "festive",
+  "passivePerception": 12,
+  "inventory": [
+    "Teal Ribbon",
+    "Hollow Sun"
+  ],
   "knows": [
     "The jugglers use hollow wooden suns."
   ],

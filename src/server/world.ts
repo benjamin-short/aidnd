@@ -60,6 +60,12 @@ export type WorldNpc = {
   description: string;
   /** How the NPC is perceived (friendly/hostile/uncertain/etc.) */
   disposition?: string;
+  /** Sense DC for sneak/steal attempts */
+  passivePerception?: number;
+  /** What the NPC carries — trade and steal targets */
+  inventory?: string[];
+  /** Items this NPC will accept in a trade */
+  wants?: string[];
   /** Things this NPC knows — injected into the DM context */
   knows: string[];
   /** Things this NPC does NOT know — the DM must not leak these through the NPC */
@@ -138,6 +144,9 @@ export async function loadWorld(): Promise<WorldData> {
     location: String(n.location ?? ""),
     description: String(n.description ?? ""),
     disposition: n.disposition ? String(n.disposition) : undefined,
+    passivePerception: typeof n.passivePerception === "number" && Number.isFinite(n.passivePerception) ? Math.round(n.passivePerception) : 10,
+    inventory: Array.isArray(n.inventory) ? n.inventory.map(String) : [],
+    wants: Array.isArray(n.wants) ? n.wants.map(String) : [],
     knows: Array.isArray(n.knows) ? n.knows.map(String) : [],
     doesNotKnow: Array.isArray(n.doesNotKnow) ? n.doesNotKnow.map(String) : [],
     notes: n.notes ? String(n.notes) : undefined,
@@ -200,6 +209,12 @@ export type PublicWorldNpc = {
   location: string;
   description: string;
   disposition?: string;
+  /** Sense DC for sneak/steal attempts */
+  passivePerception?: number;
+  /** What the NPC carries — shown when inspecting, targeted by steal/trade */
+  inventory?: string[];
+  /** Items this NPC will accept in a trade */
+  wants?: string[];
 };
 
 export type PublicWorldItem = {
@@ -253,6 +268,9 @@ export function publicWorld(world: WorldData): PublicWorld {
       location: n.location,
       description: n.description,
       disposition: n.disposition,
+      passivePerception: n.passivePerception,
+      inventory: n.inventory,
+      wants: n.wants,
     })),
     items: world.items.map((i) => ({
       id: i.id,

@@ -5,6 +5,11 @@
   "location": "market-square",
   "description": "A figure slips a waxed parcel under a cloak.",
   "disposition": "guarded",
+  "passivePerception": 13,
+  "inventory": [
+    "Waxed Parcel",
+    "Ribbons"
+  ],
   "knows": [
     "You brought a packet of uncut crystals from the port for the Shadow Clan."
   ],

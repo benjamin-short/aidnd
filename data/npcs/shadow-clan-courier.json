@@ -5,6 +5,11 @@
   "location": "twisted-tea-kettle",
   "description": "A courier — calm, watchful. A half-hidden sigil on the cloak.",
   "disposition": "suspicious",
+  "passivePerception": 14,
+  "inventory": [
+    "Courier Satchel",
+    "Coin Purse"
+  ],
   "knows": [
     "Carried a sealed packet through Aetherhaven the night before the body was found",
     "The Twisted Tea Kettle is a stop on the Shadow Clan's routes",

@@ -3,17 +3,22 @@
   "name": "Dock Worker",
   "type": "npc",
   "location": "twisted-tea-kettle",
-  "description": "Two dockers \u2014 shoulders hunched, quiet.",
+  "description": "Two dockers — shoulders hunched, quiet.",
   "disposition": "uncertain",
+  "passivePerception": 11,
+  "inventory": [
+    "Cargo Hook",
+    "Rope Coil"
+  ],
   "knows": [
     "The Twisted Tea Kettle and its port-side hub",
-    "Marsa Vanily was found dead at dawn \u2014 no wound, only a faint blue frost on her lips",
-    "The mirror above the shelf \u2014 the dockers keep their eyes on it, not the room"
+    "Marsa Vanily was found dead at dawn — no wound, only a faint blue frost on her lips",
+    "The mirror above the shelf — the dockers keep their eyes on it, not the room"
   ],
   "doesNotKnow": [
     "Who arranged the crystalline frost",
     "The name in the missing ledger page",
     "Whether the Sky Wardens are involved in Marsa's death"
   ],
-  "notes": "Keep their focus on the mirror \u2014 they will not explain it away. Do not leak the missing ledger page's contents or the frost-giver's identity through them."
+  "notes": "Keep their focus on the mirror — they will not explain it away. Do not leak the missing ledger page's contents or the frost-giver's identity through them."
 }

@@ -5,6 +5,10 @@
   "location": "market-square",
   "description": "A ribbon dancer circles the fountain.",
   "disposition": "festive",
+  "passivePerception": 12,
+  "inventory": [
+    "Red Ribbon"
+  ],
   "knows": [
     "A masked pair has been avoiding the light near the northeast stall."
   ],

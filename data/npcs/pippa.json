@@ -5,6 +5,11 @@
   "location": "market-square",
   "description": "Three painted suns tumble between her palms.",
   "disposition": "festive",
+  "passivePerception": 11,
+  "inventory": [
+    "Painted Suns",
+    "Wooden Coins"
+  ],
   "knows": [
     "She learned to juggle in the Kettle cellar. She remembers a rhyme about rain, barley and flame."
   ],

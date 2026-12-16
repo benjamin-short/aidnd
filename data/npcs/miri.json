@@ -5,6 +5,15 @@
   "location": "market-square",
   "description": "Miri carries a tray of little star cakes.",
   "disposition": "festive",
+  "passivePerception": 11,
+  "inventory": [
+    "Star Cake",
+    "Star Cake",
+    "Honey Jar"
+  ],
+  "wants": [
+    "Painted Suns"
+  ],
   "knows": [
     "A stranger paid for a cake with a clipped silver coin and never took the cake."
   ],

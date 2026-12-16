@@ -940,7 +940,7 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
 .combat-card-hp { font-size: 0.38rem; color: #b09a7a; }
 .combat-card.dead .combat-card-hp { color: #e89090; }
 .combat-card-init { position: absolute; top: 0.15rem; right: 0.2rem; font-size: 0.4rem; color: #f4d878; }
-.combat-controls { flex: 1 1 380px; display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; margin-left: auto; }
+.combat-controls { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; justify-content: flex-end; }
 .combat-move { color: #f0e4c8; font-size: 0.45rem; line-height: 1; white-space: nowrap; }
 .combat-move.spent { color: #e89090; }
 .combat-flag { color: #bfe0c4; font-size: 0.4rem; line-height: 1; white-space: nowrap; }
@@ -1392,7 +1392,7 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
 .party-log { position: fixed; right: 1rem; bottom: max(1rem, env(safe-area-inset-bottom)); z-index: 45; }
 .party-log .log-bubble { display: grid; place-items: center; width: 3rem; height: 3rem; padding: 0; color: #f3cd7d; }
 .party-log .log-bubble[aria-expanded=true] { color: #fff5d8; border-color: #f3cd7d; }
-.party-log .log-panel { position: absolute; bottom: 3.65rem; right: 0; width: min(25rem, calc(100vw - 2rem)); padding: 0; background: #171219; box-shadow: 0 6px 24px #0009; }
+.party-log .log-panel { position: absolute; bottom: 0; right: 3.75rem; width: min(25rem, calc(100vw - 5rem)); padding: 0; background: #171219; box-shadow: 0 6px 24px #0009; }
 .party-log .log-panel[hidden] { display: none; }
 .log-panel header { display:flex; justify-content:space-between; align-items:center; background:#32251d; padding:.55rem .8rem; font-size:.58rem; color:#f3cd7d; border-bottom:2px solid #766041; }
 .party-feed { height:min(50dvh, 26rem); overflow-y:auto; overscroll-behavior:contain; padding:.75rem 1rem; color:#e6d8bb; font:16px/1.45 Georgia,serif; overflow-wrap:anywhere; }
@@ -1436,3 +1436,12 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
 .map-level-badge { margin-left: 0.4rem; padding: 0.1rem 0.35rem; border: 1px solid #e8c050; color: #e8c050; font-size: 0.55rem; }
 .map-you { animation: map-pulse 1.6s ease-in-out infinite; }
 @keyframes map-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+/* --- combat dock: your actions, health and abilities bottom-right --- */
+.combat-dock { position: fixed; right: 1rem; bottom: 4.7rem; z-index: 44; display: flex; flex-direction: column; gap: 0.4rem; align-items: flex-end; max-width: min(30rem, calc(100vw - 2rem)); padding: 0.45rem 0.55rem; background: #120d0a; border: 2px solid #8a6a3a; box-shadow: 0 0 0 2px #120d0a; font-family: "Press Start 2P", "Courier New", monospace; }
+.combat-dock-head { display: flex; align-items: center; gap: 0.5rem; justify-content: flex-end; width: 100%; }
+.combat-dock-head .px-bar { width: 11rem; }
+/* --- NPC trade / sneak / steal row --- */
+.npc-actions { display: flex; gap: 0.35rem; flex-wrap: wrap; padding: 0.3rem 0.25rem 0; }
+.npc-look, .npc-picker { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.35rem 0.25rem 0; }
+.npc-picker select { background: #171219; color: #e6d8bb; border: 2px solid #514134; padding: 0.3rem; font-size: 0.55rem; }
+.npc-picker .small-btn { align-self: flex-start; }

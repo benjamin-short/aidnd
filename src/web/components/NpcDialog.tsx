@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { sendMessageStream, talkToNpc, type PublicWorldNpc, type SessionPayload } from "../clientApi";
+import { npcAction, sendMessageStream, talkToNpc, type Character, type PublicWorldNpc, type SessionPayload } from "../clientApi";
 import { ProgressiveText } from "./ProgressiveText";
 
 type Props = {
@@ -9,6 +9,8 @@ type Props = {
   partyStream?: string;
   /** Required in npc mode. */
   npc?: PublicWorldNpc;
+  /** Required for trade/steal in npc mode — the local player's sheet. */
+  character?: Character;
   /** DM name shown as the narrator's title. */
   dmName?: string;
   sessionId?: string | null;
@@ -25,12 +27,16 @@ type Props = {
 
 type Line = { role: "npc" | "player"; text: string };
 
-export function NpcDialog({ partyStream,sharedMessages, mode, npc, dmName, sessionId, characterName, inline = false, onSession, onClose }: Props) {
+export function NpcDialog({ partyStream,sharedMessages, mode, npc, character, dmName, sessionId, characterName, inline = false, onSession, onClose }: Props) {
   const [lines, setLines] = useState<Line[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const closedRef = useRef(false);
+  /** nil = chat · look/trade/steal open a small picker under the log */
+  const [panel, setPanel] = useState<null | "look" | "trade" | "steal">(null);
+  const [choice, setChoice] = useState("");
+  const [acting, setActing] = useState(false);
 
   const title = mode === "npc" ? npc?.name ?? "Someone" : dmName ?? "Narrator";
   const subtitle =
@@ -100,6 +106,31 @@ export function NpcDialog({ partyStream,sharedMessages, mode, npc, dmName, sessi
     onClose();
   };
 
+  /** Trade / sneak / steal — the engine resolves it, the result reads as dialogue. */
+  async function runNpcAction(action: "trade" | "sneak" | "steal", item?: string) {
+    if (!npc || !sessionId || acting) return;
+    setActing(true);
+    setError(null);
+    try {
+      const payload = await npcAction(sessionId, npc.id, action, item);
+      const result = payload.messages?.at(-1);
+      if (!closedRef.current) {
+        setLines((prev) => [
+          ...prev,
+          { role: "player", text: action === "trade" ? `offers the ${item}.` : action === "steal" ? `makes a grab for the ${item}.` : "slips into the shadows." },
+          { role: "npc", text: result?.content ?? "Done." },
+        ]);
+      }
+      onSession?.(payload);
+      setPanel(null);
+      setChoice("");
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "That didn't work.");
+    } finally {
+      setActing(false);
+    }
+  }
+
   // Esc leaves the conversation (like pressing B).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -166,6 +197,63 @@ export function NpcDialog({ partyStream,sharedMessages, mode, npc, dmName, sessi
           </div>
 
           {error && <p className="error">{error}</p>}
+
+          {mode === "npc" && npc && sessionId && (
+            <>
+              <div className="npc-actions" role="toolbar" aria-label="Around the NPC">
+                <button type="button" className="ghost small-btn" onClick={() => setPanel(panel === "look" ? null : "look")}>LOOK</button>
+                <button type="button" className="ghost small-btn" onClick={() => { setPanel(panel === "trade" ? null : "trade"); setChoice(""); }}>TRADE</button>
+                <button type="button" className="ghost small-btn" disabled={acting} onClick={() => void runNpcAction("sneak")}>SNEAK</button>
+                <button type="button" className="ghost small-btn" onClick={() => { setPanel(panel === "steal" ? null : "steal"); setChoice(""); }}>STEAL</button>
+              </div>
+              {panel === "look" && (
+                <div className="npc-look">
+                  <p className="muted small">
+                    {npc.type}
+                    {npc.disposition ? ` · ${npc.disposition}` : ""} · Passive Perception {npc.passivePerception ?? 10}
+                  </p>
+                  {(npc.wants?.length ?? 0) > 0 && <p className="muted small">Would trade for: {npc.wants!.join(", ")}.</p>}
+                  <p className="muted small">
+                    Carrying: {(npc.inventory?.length ?? 0) > 0 ? npc.inventory!.join(", ") : "nothing you can see"}.
+                  </p>
+                </div>
+              )}
+              {panel === "trade" && (
+                <div className="npc-picker">
+                  {(character?.inventory?.length ?? 0) === 0 ? (
+                    <p className="muted small">You aren't carrying anything to offer.</p>
+                  ) : (
+                    <>
+                      <p className="muted small">
+                        {(npc.wants?.length ?? 0) > 0 ? `${npc.name} wants: ${npc.wants!.join(", ")}.` : `${npc.name} barter is closed.`}
+                      </p>
+                      <select value={choice} onChange={(e) => setChoice(e.target.value)} aria-label="Item to offer">
+                        <option value="">— choose an item —</option>
+                        {character!.inventory.map((item) => <option key={item} value={item}>{item}</option>)}
+                      </select>
+                      <button type="button" className="primary small-btn" disabled={!choice || acting} onClick={() => void runNpcAction("trade", choice)}>OFFER</button>
+                    </>
+                  )}
+                </div>
+              )}
+              {panel === "steal" && (
+                <div className="npc-picker">
+                  {(npc.inventory?.length ?? 0) === 0 ? (
+                    <p className="muted small">Nothing on {npc.name} worth lifting.</p>
+                  ) : (
+                    <>
+                      <p className="muted small">A steady hand beats {npc.passivePerception ?? 10} perception. Sneaking first gives +5.</p>
+                      <select value={choice} onChange={(e) => setChoice(e.target.value)} aria-label="Item to steal">
+                        <option value="">— choose a target —</option>
+                        {npc.inventory!.map((item) => <option key={item} value={item}>{item}</option>)}
+                      </select>
+                      <button type="button" className="primary small-btn" disabled={!choice || acting} onClick={() => void runNpcAction("steal", choice)}>PICKPOCKET</button>
+                    </>
+                  )}
+                </div>
+              )}
+            </>
+          )}
 
           <form
             className="npc-dialog-form"

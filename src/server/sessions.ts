@@ -1046,6 +1046,81 @@ export async function endNpcTalk(sessionId: string, npcId: string) {
   await persist(session);
 }
 
+/**
+ * Trade with, sneak past, or steal from an NPC. Deterministic — the engine
+ * resolves it and the result is written straight to the shared feed.
+ */
+export async function npcAction(
+  session: GameSession,
+  uid: string | null,
+  input: { npcId: string; action: string; item?: string },
+) {
+  if (participating(session, uid)) throw new Error("Finish the encounter first.");
+  const actor = characterFor(session, uid);
+  const world = await loadWorld();
+  const npc = world.npcs.find((n) => n.id === input.npcId);
+  if (!npc) throw new Error("Unknown NPC.");
+  if (sceneFor(session, uid) !== npc.location) throw new Error(`You need to be where ${npc.name} is.`);
+  const dc = npc.passivePerception ?? 10;
+  const state = (session.npcState ??= {});
+  const npcInv = state[npc.id]?.inventory ?? [...(npc.inventory ?? [])];
+  const sneakFlag = `sneaked:${npc.id}`;
+  const unSneak = () => {
+    session.flags = session.flags.filter((f) => f !== sneakFlag);
+  };
+  let text: string;
+  let chip: string;
+  if (input.action === "sneak") {
+    const mod = abilityMod(actor.stats.dex);
+    const roll = rollDice(20, 1, mod);
+    const ok = roll.total >= dc;
+    chip = `Sneak · ${roll.total} vs PP ${dc} · ${ok ? "UNSEEN" : "NOTICED"}`;
+    if (ok) {
+      if (!session.flags.includes(sneakFlag)) session.flags.push(sneakFlag);
+      text = `${actor.name} slips along the shadows. ${npc.name} never turns around — a successful lie in wait for what comes next.`;
+    } else {
+      unSneak();
+      text = `${npc.name} clocks ${actor.name} loitering. “Eyes front, friend.” The moment is lost.`;
+    }
+  } else if (input.action === "steal") {
+    const item = String(input.item ?? "");
+    const index = npcInv.indexOf(item);
+    if (index < 0) throw new Error(`${npc.name} isn't carrying a ${item}.`);
+    const bonus = session.flags.includes(sneakFlag) ? 5 : 0;
+    const roll = rollDice(20, 1, abilityMod(actor.stats.dex) + bonus);
+    const ok = roll.total >= dc;
+    unSneak();
+    if (ok) {
+      npcInv.splice(index, 1);
+      state[npc.id] = { inventory: [...npcInv] };
+      actor.inventory.push(item);
+      chip = `Steal · ${roll.total} vs PP ${dc}${bonus ? " (+5 unseen)" : ""} · LIFTED`;
+      text = `${actor.name} lifts the ${item} off ${npc.name} — clean as a whistle.`;
+    } else {
+      chip = `Steal · ${roll.total} vs PP ${dc} · CAUGHT`;
+      text = `${npc.name} catches ${actor.name}'s wrist. “Hands off.” The ${item} stays put.`;
+    }
+  } else if (input.action === "trade") {
+    const item = String(input.item ?? "");
+    if (!actor.inventory.includes(item)) throw new Error(`${actor.name} isn't carrying a ${item}.`);
+    if (!(npc.wants ?? []).includes(item)) throw new Error(`${npc.name} has no use for a ${item}.`);
+    const give = npcInv[0];
+    if (!give) throw new Error(`${npc.name} has nothing left to trade.`);
+    actor.inventory.splice(actor.inventory.indexOf(item), 1);
+    npcInv.shift();
+    state[npc.id] = { inventory: [...npcInv] };
+    actor.inventory.push(give);
+    chip = `Trade · ${item} → ${give}`;
+    text = `${actor.name} passes over the ${item}. ${npc.name} slides a ${give} across in return, no questions asked.`;
+  } else {
+    throw new Error("Unknown action.");
+  }
+  setCharacter(session, uid, actor);
+  session.uiMessages.push({ role: "assistant", content: text, chip });
+  await persist(session);
+  return session;
+}
+
 /** One shared vault per campaign. Read geometry before testing flags, then apply each interaction atomically. */
 export async function explore(session: GameSession, uid: string | null, id: string, pos?: Point) {
   const cellar = id === "drink" ? null : await loadSceneLayout("kettle-cellar");

@@ -5,6 +5,12 @@
   "location": "market-square",
   "description": "A showman spins a brass hoop.",
   "disposition": "festive",
+  "passivePerception": 11,
+  "inventory": [
+    "Brass Hoop",
+    "Prize Ribbons",
+    "Ticket Book"
+  ],
   "knows": [
     "The ring toss is beside the western stall."
   ],

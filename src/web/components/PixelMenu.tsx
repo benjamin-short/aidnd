@@ -107,6 +107,9 @@ function StatsPage({ character }: { character: Character }) {
             {character.damageDice[0]}d{character.damageDice[1]}
           </b>
         </span>
+        <span title="Your sense DC when NPCs try to notice you">
+          PASSIVE PERCEPTION <b>{10 + Math.floor(((character.stats.wis ?? 10) - 10) / 2)}</b>
+        </span>
       </div>
       {character.bio && <p className="px-text">{character.bio}</p>}
       {character.creatorName && <p className="px-dim small">Created by {character.creatorName}</p>}

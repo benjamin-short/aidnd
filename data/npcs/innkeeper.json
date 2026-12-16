@@ -5,6 +5,11 @@
   "location": "twisted-tea-kettle",
   "description": "Polishes a glass that is already clean. Shoulder-still, over-calm.",
   "disposition": "uncertain",
+  "passivePerception": 12,
+  "inventory": [
+    "Room Keys",
+    "House Ledger"
+  ],
   "knows": [
     "The Twisted Tea Kettle is the hub of Aetherhaven's port-side district",
     "Marsa Vanily was found dead at dawn — no wound, only a faint blue frost on her lips",

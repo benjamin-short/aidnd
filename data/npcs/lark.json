@@ -5,6 +5,11 @@
   "location": "market-square",
   "description": "A bow dances over a fiddle of blue glass.",
   "disposition": "festive",
+  "passivePerception": 13,
+  "inventory": [
+    "Glass Fiddle",
+    "Songbook"
+  ],
   "knows": [
     "The last tune at Lanternwake is always The Barley Moon."
   ],
