@@ -147,7 +147,7 @@ export function CombatBar({
               {spent ? <span className="combat-flag spent">action spent</span> : null}
               <span className="combat-bar-actions">
                 <button type="button" className="px-btn red" disabled={!canAttack && !canApproach} onClick={act("attack")}>
-                  ATTACK{target ? ` ▸ ${target.name.toUpperCase()}` : ""}
+                  ATTACK
                 </button>
                 <button type="button" className="px-btn" disabled={busy || spent} onClick={act("dash")}>
                   DASH
