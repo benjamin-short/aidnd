@@ -32,6 +32,8 @@ import {
   updateAppearance,
   explore,
   npcAction,
+  hideCharacter,
+  npcPerception,
   activeNpcTalks,
   endNpcTalk,
   recordNpcTalk,
@@ -409,6 +411,28 @@ app.post("/api/session/:id/npc-action", async (c) => {
   }
 });
 
+app.post("/api/session/:id/hide", async (c) => {
+  const user = await optionalUser(c);
+  const session = await loadOrRemember(c.req.param("id"));
+  if (!session || !isPlayer(session, user?.id ?? null)) return c.json({ error: "Not a player" }, 403);
+  const body = await c.req.json().catch(() => null);
+  try {
+    await hideCharacter(session, user?.id ?? null, Boolean(body?.hide));
+    return c.json({ ...publicSession(session), model: config.omlx.model });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : "That didn't work" }, 400);
+  }
+});
+
+app.post("/api/session/:id/perception", async (c) => {
+  const user = await optionalUser(c);
+  const session = await loadOrRemember(c.req.param("id"));
+  if (!session || !isPlayer(session, user?.id ?? null)) return c.json({ error: "Not a player" }, 403);
+  const body = await c.req.json().catch(() => null);
+  await npcPerception(session, user?.id ?? null, String(body?.npcId ?? ""));
+  return c.json({ ok: true });
+});
+
 app.post("/api/session/:id/talk-end", async (c) => {
   const user = await optionalUser(c);
   const session = await loadOrRemember(c.req.param("id"));
@@ -479,6 +503,7 @@ app.get("/api/session/:id/sprite", async (c) => {
     ...narratorState(session, c.req.query("revision")),
     cellar: session.flags.filter(flag=>flag.startsWith("cellar:")),
     npcTalks: activeNpcTalks(session),
+    hidden: Boolean(session.hidden),
     visited,
     party,
     sprites: getSpritePositions(session.id, scene || undefined).map((sprite) => {

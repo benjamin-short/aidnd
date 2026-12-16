@@ -83,6 +83,10 @@ type Props = {
   /** Live party positions + explored rooms for the in-game map */
   party?: PartyDot[];
   visited?: string[];
+  /** Stealth state + actions for the HIDE button and view-cone perception */
+  hidden?: boolean;
+  onToggleHide?: () => void;
+  onPerception?: (npcId: string) => void;
   onPositionChange: (x: number, y: number, locationId: string) => void;
   onInteract: (sprite: Sprite) => void;
   onNpc?: (hotspot: SceneHotspot, npc: PublicWorldNpc | null) => void;
@@ -162,6 +166,9 @@ export function SpriteScene({
   npcTalks,
   party,
   visited,
+  hidden,
+  onToggleHide,
+  onPerception,
   slainSpots,
   onPositionChange,
   onInteract,
@@ -234,10 +241,13 @@ export function SpriteScene({
   const reacting = useRef(false);
   const path = useRef<{ x: number; y: number }[]>([]);
   const [chosen, select] = useState<string | null>(null);
+  /** Auto-approach: walk to an out-of-reach target, then swing on arrival. */
+  const [approach, setApproach] = useState<{ targetId: string; x: number; y: number } | null>(null);
   useEffect(() => {
     if (!combat?.active) {
       select(null);
       setCombatWalked(0);
+      setApproach(null);
     } else setPlayerPos(livePosition.current);
   }, [combat?.active]);
   const foes = combat?.combatants.filter(isMonsterCombatant).filter((m) => m.alive) ?? [];
@@ -252,6 +262,8 @@ export function SpriteScene({
   const inReach = target?.pos
     ? !!playerPos && Math.hypot(playerPos.x - target.pos.x, playerPos.y - target.pos.y) <= COMBAT_REACH_PX
     : null;
+  // Switching targets (or losing one) cancels any auto-approach.
+  useEffect(() => setApproach(null), [target?.id, target?.pos?.x, target?.pos?.y]);
   const fight =
     combat?.active && combat.source?.scene === locationId
       ? {
@@ -459,7 +471,7 @@ export function SpriteScene({
 
   return (
     <div className="sprite-scene px-play">
-      <PixelHud character={character} combat={combat} onMenu={openMenu} menuOpen={menuOpen} />
+      <PixelHud character={character} combat={combat} hidden={hidden} onToggleHide={onToggleHide} onMenu={openMenu} menuOpen={menuOpen} />
       {combat?.active && layout && !loadError && (
         <CombatBar
           combat={combat}
@@ -471,7 +483,15 @@ export function SpriteScene({
           onSelect={select}
           walked={combatWalked}
           inReach={inReach}
-          onAction={(action) => menuActions.combatTurn(action)}
+          budgetLeft={Math.max(0, (combat.movement?.max ?? 300) - Math.max(combatWalked, combat.movement?.used ?? 0))}
+          onAction={(action) => {
+            // Out of reach but within the turn's budget? Walk in, then swing.
+            if (action === "attack" && target?.pos && inReach === false && !approach) {
+              setApproach({ targetId: target.id, x: target.pos.x, y: target.pos.y });
+              return;
+            }
+            menuActions.combatTurn(action);
+          }}
         />
       )}
       {loadError ? (
@@ -504,6 +524,14 @@ export function SpriteScene({
           talkingNpcId={talkingTo?.id ?? null}
           slainSpots={slainSpots}
           movement={combat?.active && hero ? myTurn ? combat.movement : {used:0,max:0} : null}
+          approachTarget={approach}
+          onApproachArrive={() => {
+            setApproach(null);
+            void menuActions.combatTurn("attack");
+          }}
+          onApproachCancel={() => setApproach(null)}
+          hidden={hidden}
+          onPerception={onPerception}
           turnKey={combat?.active && hero ? `${combat.round}:${current}` : undefined}
           combatOrigin={combat?.active ? hero?.pos : null}
           onCombatMovement={setCombatWalked}

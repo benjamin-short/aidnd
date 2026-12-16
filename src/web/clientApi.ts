@@ -213,6 +213,8 @@ export type SessionPayload = {
   /** Monster hotspots defeated this session ("scene:hotspotId") */
   slainSpots?: string[];
   npcTalks?: Record<string, NpcTalk>;
+  /** The local player is currently hidden */
+  hidden?: boolean;
   combat?: CombatState;
   error?: string;
 };
@@ -825,6 +827,8 @@ export function getSprites(sessionId: string, revision: string) {
     visited?: string[];
     /** Where every live player stands, normalized per room */
     party?: PartyDot[];
+    /** The local player is currently hidden */
+    hidden?: boolean;
     sprites: SpriteEntry[];
     scene: string | null;
     combat: CombatState;
@@ -977,11 +981,27 @@ export function endNpcTalk(sessionId: string, npcId: string) {
   });
 }
 
-/** Trade with, sneak past, or steal from an NPC. */
-export function npcAction(sessionId: string, npcId: string, action: "trade" | "sneak" | "steal", item?: string) {
+/** Trade with or pickpocket an NPC. */
+export function npcAction(sessionId: string, npcId: string, action: "trade" | "steal", item?: string) {
   return request<SessionPayload>(`/api/session/${sessionId}/npc-action`, {
     method: "POST",
     body: JSON.stringify({ npcId, action, item }),
+  });
+}
+
+/** Toggle hiding. While hidden, NPCs' view cones roll perception on entry. */
+export function setHidden(sessionId: string, hide: boolean) {
+  return request<SessionPayload>(`/api/session/${sessionId}/hide`, {
+    method: "POST",
+    body: JSON.stringify({ hide }),
+  });
+}
+
+/** The player entered an NPC's view cone while hidden — the server rolls it. */
+export function npcPerception(sessionId: string, npcId: string) {
+  return request<{ ok: true }>(`/api/session/${sessionId}/perception`, {
+    method: "POST",
+    body: JSON.stringify({ npcId }),
   });
 }
 

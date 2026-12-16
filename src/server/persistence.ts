@@ -57,6 +57,8 @@ export type SavedSession = {
   visitedScenes?: Record<string, string[]>;
   /** Per-session NPC overrides: inventories changed by trades and thefts */
   npcState?: Record<string, { inventory?: string[] }>;
+  /** While the player is hiding: their stealth total and who has seen through it */
+  hidden?: { roll: number; seenBy: string[] };
   /** Live NPC conversations keyed by npcId — stale ones are ignored, not deleted */
   npcTalks?: Record<string, NpcTalk>;
   /** Starting scene, and fallback for saves predating individual travel. */

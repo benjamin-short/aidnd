@@ -16,6 +16,8 @@ type Props = {
   targetId: string | null;
   /** null = reach unknown (practice fight); false = must move closer to attack */
   inReach: boolean | null;
+  /** movement px left this turn — an out-of-reach target within it can be closed in on */
+  budgetLeft: number;
   /** Click a monster card (or its sprite) to make it the target. */
   onSelect: (id: string) => void;
   onAction: (action: PlayerCombatAction) => void;
@@ -35,6 +37,7 @@ export function CombatBar({
   walked,
   targetId,
   inReach,
+  budgetLeft,
   onSelect,
   onAction,
 }: Props) {
@@ -43,6 +46,10 @@ export function CombatBar({
   const left = Math.round(max - used);
   const spent = combat.actionUsed === true;
   const canAttack = !!targetId && !busy && !spent && inReach !== false;
+  // Out of reach but inside the turn's movement budget? Attack closes the gap.
+  const targetDist = targetId ? distances[targetId] : undefined;
+  const canApproach =
+    !!targetId && !busy && !spent && inReach === false && targetDist != null && targetDist <= COMBAT_REACH_PX + Math.max(0, budgetLeft);
   const act = (a: PlayerCombatAction) => () => onAction(a);
 
   // cards follow the initiative order; anyone missing from it trails at the end
@@ -134,10 +141,13 @@ export function CombatBar({
               {combat.dodging ? <span className="combat-flag">dodging</span> : null}
               {combat.disengaged ? <span className="combat-flag">disengaged</span> : null}
               {spent ? <span className="combat-flag spent">action spent</span> : null}
-              {inReach === false ? <span className="combat-flag spent">out of reach</span> : null}
+              {inReach === false && !canApproach ? <span className="combat-flag spent">out of reach</span> : null}
+              {inReach === false && canApproach ? <span className="combat-flag">out of reach — attack to close in</span> : null}
               <span className="combat-bar-actions">
-                <button type="button" className="px-btn red" disabled={!canAttack} onClick={act("attack")}>
-                  ATTACK{target ? ` ▸ ${target.name.toUpperCase()}` : ""}
+                <button type="button" className="px-btn red" disabled={!canAttack && !canApproach} onClick={act("attack")}>
+                  {(canAttack || canApproach) && target
+                    ? `${canAttack ? "ATTACK" : "CLOSE IN"} ▸ ${target.name.toUpperCase()}`
+                    : "ATTACK"}
                 </button>
                 <button type="button" className="px-btn" disabled={busy || spent} onClick={act("dash")}>
                   DASH

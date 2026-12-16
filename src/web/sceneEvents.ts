@@ -5,6 +5,9 @@ import type { Facing } from "./pixelChars";
 type Context = CanvasRenderingContext2D;
 export type Performer = SceneHotspot & { facing?: Facing; moving?: boolean };
 
+/** Directional NPC view: reach in px and half-angle of the cone in radians. */
+export const NPC_VISION = { range: 150, halfAngle: 0.87 };
+
 /** A shared clock keeps the dancers and the parcel handoff together for all visitors. */
 export function festivalPosition(h: SceneHotspot, now = Date.now()): Performer {
   if (h.kind !== "npc") return h;

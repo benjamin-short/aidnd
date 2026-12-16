@@ -27,6 +27,8 @@ import {
   rollDice,
   explore,
   endNpcTalk,
+  setHidden,
+  npcPerception,
   setScene as setSceneApi,
   restCharacter,
   exportCase,
@@ -114,6 +116,7 @@ export function App() {
   const [npcTalks,setNpcTalks]=useState<Record<string, NpcTalk>>({});
   const [party,setParty]=useState<PartyDot[]>([]);
   const [visited,setVisited]=useState<string[]>([]);
+  const [hidden,setHiddenState]=useState(false);
   const [slainSpots, setSlainSpots] = useState<string[]>([]);
   const [onlineUsers, setOnlineUsers] = useState<{ userId: string; username: string }[]>([]);
   const [ambientOn, setAmbientOn] = useState(isAmbientRunning());
@@ -163,6 +166,7 @@ export function App() {
         setNpcTalks(snapshot.npcTalks ?? {});
         setParty(snapshot.party ?? []);
         setVisited(snapshot.visited ?? []);
+        setHiddenState(snapshot.hidden ?? false);
         setSlainSpots(slainSpots);
         setOtherSprites(sprites);
       } catch {
@@ -273,6 +277,7 @@ export function App() {
     setKnownClues(payload.knownClues ?? []);
     setCellar(payload.flags?.filter(f=>f.startsWith("cellar:")) ?? []);
     setNpcTalks(payload.npcTalks ?? {});
+    setHiddenState(payload.hidden ?? false);
     setSlainSpots(payload.slainSpots ?? []);
     setDiceHistory(payload.diceHistory ?? []);
     setDmName(payload.dmName ?? "Duke");
@@ -596,6 +601,12 @@ export function App() {
           npcTalks={npcTalks}
           party={party}
           visited={visited}
+          hidden={hidden}
+          onToggleHide={async () => {
+            if (!sessionId) return;
+            try { applySession(await setHidden(sessionId, !hidden)); } catch { /* polling retries */ }
+          }}
+          onPerception={(npcId) => { void npcPerception(sessionId, npcId).catch(() => undefined); }}
           isAdmin={Boolean(user?.admin)}
           character={character}
           combat={combat?.source && combat.source.scene !== scene ? null : combat ?? null}

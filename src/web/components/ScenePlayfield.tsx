@@ -1,4 +1,5 @@
-import { festivalPosition } from "../sceneEvents";
+import { festivalPosition, NPC_VISION } from "../sceneEvents";
+import { COMBAT_REACH_PX } from "../clientApi";
 import { useCallback, useEffect, useRef } from "react";
 import type { SceneLayout, SceneHotspot, Character, CombatEffect, NpcTalk } from "../clientApi";
 import {
@@ -54,6 +55,13 @@ type Props = {
   combatOrigin?: {x:number;y:number} | null;
   /** Combat movement budget in world px; null = free movement. Walking consumes it. */
   movement?: { used: number; max: number } | null;
+  /** Walk here automatically (combat close-in); arrival triggers onApproachArrive. */
+  approachTarget?: { x: number; y: number } | null;
+  onApproachArrive?: () => void;
+  onApproachCancel?: () => void;
+  /** The local player is hidden — NPCs' view cones roll perception on entry */
+  hidden?: boolean;
+  onPerception?: (npcId: string) => void;
   /** Throttled report of distance walked this combat turn. */
   onCombatMovement?: (used: number) => void;
   /** The live fight — monsters drawn at interpolated positions; source hotspot hidden. */
@@ -106,6 +114,11 @@ export function ScenePlayfield({
   turnKey,
   combatOrigin,
   movement,
+  approachTarget,
+  onApproachArrive,
+  onApproachCancel,
+  hidden,
+  onPerception,
   onCombatMovement,
   combatFight,
   onCombatPosition,
@@ -165,6 +178,11 @@ export function ScenePlayfield({
     slainSpots: new Set(slainSpots ?? []),
     npcTalks,
     movement: movement ?? null,
+    approachTarget: approachTarget ?? null,
+    onApproachArrive,
+    onApproachCancel,
+    hidden: hidden ?? false,
+    onPerception,
     onCombatMovement,
     combatFight: combatFight ?? null,
     onCombatPosition,
@@ -191,6 +209,11 @@ export function ScenePlayfield({
     slainSpots: new Set(slainSpots ?? []),
     npcTalks,
     movement: movement ?? null,
+    approachTarget: approachTarget ?? null,
+    onApproachArrive,
+    onApproachCancel,
+    hidden: hidden ?? false,
+    onPerception,
     onCombatMovement,
     combatFight: combatFight ?? null,
     onCombatPosition,
@@ -237,6 +260,19 @@ export function ScenePlayfield({
     const pos = layout.id === "market-square" ? festivalPosition(h, now) : h;
     frozenRef.current = { id: talkingNpcId, x: pos.x, y: pos.y, t: now };
   }, [talkingNpcId, layout]);
+
+  // Auto-approach walk orders: head for the point until in swing range.
+  const approachDoneRef = useRef(false);
+  useEffect(() => {
+    if (approachTarget) {
+      clickTargetRef.current = { x: approachTarget.x, y: approachTarget.y };
+      approachDoneRef.current = false;
+    }
+  }, [approachTarget]);
+
+  // Who is currently inside a view cone (hidden perception bookkeeping).
+  const coneSeenRef = useRef(new Set<string>());
+  const coneCheckRef = useRef(0);
   useEffect(() => {
     fired.current.clear();
     for (const flag of propsRef.current.cellar) fired.current.set(flag, -Infinity);
@@ -436,6 +472,22 @@ export function ScenePlayfield({
         dy = 0;
         clickTargetRef.current = null;
       }
+      // Auto-approach: arrive within swing range, or hand control back when
+      // the budget (or the player's own keys) says the walk is over.
+      const ap = p.approachTarget;
+      if (ap && !approachDoneRef.current) {
+        const d = Math.hypot(ap.x - posRef.current.x, ap.y - posRef.current.y);
+        const manual = keys.size > 0;
+        if (d <= COMBAT_REACH_PX - 8) {
+          approachDoneRef.current = true;
+          clickTargetRef.current = null;
+          p.onApproachArrive?.();
+        } else if (manual || (budget && walkedRef.current >= budget.max)) {
+          approachDoneRef.current = true;
+          clickTargetRef.current = null;
+          p.onApproachCancel?.();
+        }
+      }
       if (budget && Math.hypot(dx, dy) > 0) {
         const scale = Math.min(1, Math.max(0, budget.max - walkedRef.current) / Math.hypot(dx, dy));
         dx *= scale;
@@ -568,6 +620,30 @@ export function ScenePlayfield({
           const age = now - start;
           if (age >= 650) playing.current.delete(key);
           else live.push({ ...cue, age: Math.max(0, age) });
+        }
+        // --- hidden perception: entering an NPC's view cone rolls the server ---
+        if (p.hidden && !p.combatFight) {
+          if (now - coneCheckRef.current >= 250) {
+            coneCheckRef.current = now;
+            const inCone = new Set<string>();
+            for (const h of p.layout.hotspots) {
+              if (h.kind !== "npc" || h.refId === "dm") continue;
+              const at = p.layout.id === "market-square" ? festivalPosition(h) : h;
+              const facing = (at as { facing?: Facing }).facing ?? 0;
+              const angle = facing === 1 ? 0 : facing === -1 ? Math.PI : Math.PI / 2;
+              const ddx = posRef.current.x - at.x;
+              const ddy = posRef.current.y - at.y;
+              if (Math.hypot(ddx, ddy) > NPC_VISION.range) continue;
+              let diff = Math.atan2(ddy, ddx) - angle;
+              while (diff > Math.PI) diff -= 2 * Math.PI;
+              while (diff < -Math.PI) diff += 2 * Math.PI;
+              if (Math.abs(diff) <= NPC_VISION.halfAngle) inCone.add(h.refId ?? h.id);
+            }
+            for (const id of inCone) if (!coneSeenRef.current.has(id)) p.onPerception?.(id);
+            coneSeenRef.current = inCone;
+          }
+        } else if (coneSeenRef.current.size) {
+          coneSeenRef.current = new Set();
         }
         try {
           drawScene(ctx, p.layout, {

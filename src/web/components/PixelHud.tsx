@@ -20,11 +20,16 @@ export function PixelBar({ value, max, label }: { value: number; max: number; la
 export function PixelHud({
   character,
   combat,
+  hidden,
+  onToggleHide,
   onMenu,
   menuOpen,
 }: {
   character: Character;
   combat: CombatState | null;
+  /** The local player is hidden — the button doubles as the stealth state */
+  hidden?: boolean;
+  onToggleHide?: () => void;
   onMenu: () => void;
   menuOpen: boolean;
 }) {
@@ -49,6 +54,17 @@ export function PixelHud({
       </div>
 
       {combat?.active && <span className="px-label">ROUND {combat.round}</span>}
+      {onToggleHide && (
+        <button
+          type="button"
+          className={`px-btn ${hidden ? "gold" : ""}`}
+          aria-pressed={hidden}
+          title={hidden ? "Step back into the light" : "Slip into the shadows — NPCs' view cones roll perception on entry"}
+          onClick={onToggleHide}
+        >
+          {hidden ? "UNHIDE" : "HIDE"}
+        </button>
+      )}
       <button type="button" className="px-btn gold" onClick={onMenu} aria-expanded={menuOpen}>
         ☰ MENU
       </button>

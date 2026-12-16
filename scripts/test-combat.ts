@@ -254,9 +254,11 @@ try {
   assert.equal(parseLayout({ id: "x", light: 2 })?.light, 1);
   assert.equal(parseLayout({ id: "x", light: 0.4 })?.light, 0.4);
   assert.equal(parseLayout({ id: "x" })?.light, undefined);
-  // --- trade, sneak and steal ---
+  // --- hide, view-cone perception, pickpocket and trade ---
   await cp("data/npcs", join(dir, "npcs"), { recursive: true });
-  const { npcAction } = await import("../src/server/sessions.js");
+  await cp("data/scenes", join(dir, "scenes"), { recursive: true });
+  const { loadSceneLayout } = await import("../src/server/sceneLayout.js");
+  const { npcAction, hideCharacter, npcPerception } = await import("../src/server/sessions.js");
   const thief: GameSession = {
     ...session, id: "thief", combat: null, flags: [], uiMessages: [], npcState: {},
     scene: "market-square",
@@ -265,26 +267,46 @@ try {
   thief.characters.a!.stats.dex = 16;
   remember(thief);
   Math.random = () => 0.999; // d20 → 20: every check succeeds
-  await npcAction(thief, "a", { npcId: "pippa", action: "sneak" });
-  assert.ok(thief.flags.includes("sneaked:pippa"));
+  // Pickpocketing needs close quarters.
+  await assert.rejects(npcAction(thief, "a", { npcId: "pippa", action: "steal", item: "Painted Suns" }), /Move closer/);
+  const market = (await loadSceneLayout("market-square"))!;
+  const pippaSpot = market.hotspots.find((h) => h.id === "npc-pippa")!;
+  setSpritePosition("thief", "a", pippaSpot.x, pippaSpot.y, "market-square");
+  await hideCharacter(thief, "a", true);
+  assert.equal(thief.hidden?.roll, 23); // d20 20 + DEX 3
+  // Pippa (PP 11) and Ash (PP 16) both fail to notice the 23.
+  await npcPerception(thief, "a", "pippa");
+  await npcPerception(thief, "a", "clan-watch");
+  assert.ok(thief.hidden);
   await npcAction(thief, "a", { npcId: "pippa", action: "steal", item: "Painted Suns" });
   assert.ok(thief.characters.a!.inventory.includes("Painted Suns"));
   assert.deepEqual(thief.npcState!.pippa?.inventory, ["Wooden Coins"]);
-  assert.ok(!thief.flags.includes("sneaked:pippa")); // the bonus is spent
   await assert.rejects(npcAction(thief, "a", { npcId: "pippa", action: "steal", item: "Painted Suns" }), /isn't carrying/);
+  // A weak hide gets spotted: perception clears it and tells the party.
+  thief.hidden!.roll = 8;
+  await npcPerception(thief, "a", "clan-watch");
+  assert.equal(thief.hidden, undefined);
+  assert.ok(thief.uiMessages.at(-1)?.chip?.includes("SPOTTED"));
+  // Caught in the act: the mark is wary, the item stays, hiding persists.
+  await hideCharacter(thief, "a", true);
+  const ashSpot = market.hotspots.find((h) => h.refId === "clan-watch")!;
+  setSpritePosition("thief", "a", ashSpot.x, ashSpot.y, "market-square");
+  Math.random = () => 0.05; // d20 → 2, +3 DEX +5 hidden = 10 vs PP 16
+  await npcAction(thief, "a", { npcId: "clan-watch", action: "steal", item: "Lockknife" });
+  assert.equal(thief.npcState?.["clan-watch"], undefined); // the grab failed — nothing moved
+  assert.ok(!thief.characters.a!.inventory.includes("Lockknife"));
+  assert.ok(thief.hidden?.seenBy.includes("clan-watch"));
   await npcAction(thief, "a", { npcId: "clan-broker", action: "trade", item: "Health Potion" });
   assert.ok(thief.characters.a!.inventory.includes("Coin Purse"));
   assert.ok(!thief.characters.a!.inventory.includes("Health Potion"));
   assert.deepEqual(thief.npcState!["clan-broker"]?.inventory, ["Shadow Sigil"]);
   await assert.rejects(npcAction(thief, "a", { npcId: "pippa", action: "trade", item: "Painted Suns" }), /no use for/);
-  await assert.rejects(npcAction(thief, "a", { npcId: "innkeeper", action: "sneak" }), /need to be where/);
+  await assert.rejects(npcAction(thief, "a", { npcId: "innkeeper", action: "steal", item: "Room Keys" }), /need to be where/);
   // The base world data is untouched — session state only shadows it.
   const { loadWorld } = await import("../src/server/world.js");
   const pippa = (await loadWorld()).npcs.find((n) => n.id === "pippa")!;
   assert.deepEqual(pippa.inventory, ["Painted Suns", "Wooden Coins"]);
-  await cp("data/scenes", join(dir, "scenes"), { recursive: true });
   const { explore } = await import("../src/server/sessions.js");
-  const { loadSceneLayout } = await import("../src/server/sceneLayout.js");
   const vault = (await loadSceneLayout("kettle-cellar"))!;
   const party: GameSession = {
     ...session, id: "vault", combat: null, flags: [], uiMessages: [],

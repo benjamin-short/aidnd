@@ -1,4 +1,4 @@
-import { cellarMarker, festivalPosition, lanternwake, performanceArt } from "./sceneEvents";
+import { cellarMarker, festivalPosition, lanternwake, NPC_VISION, performanceArt } from "./sceneEvents";
 import type { Character, CombatEffect, SceneExit, SceneHotspot, SceneLayout } from "./clientApi";
 import type { Vec } from "./sceneEngine";
 import { PX, blitFeet, dialogBox, label, rect, shadow, snap, wrapText } from "./pixel";
@@ -87,6 +87,19 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
   const festival = layout.id === "market-square";
   const clock = Date.now();
   if (festival) lanternwake(ctx, clock);
+  // NPC view cones — faint directional danger zones on the floor.
+  for (const h of layout.hotspots) {
+    if (h.kind !== "npc" || h.refId === "dm") continue;
+    const at = festival ? festivalPosition(h, clock) : h;
+    const facing = (at as { facing?: Facing }).facing ?? 0;
+    const angle = facing === 1 ? 0 : facing === -1 ? Math.PI : Math.PI / 2;
+    ctx.beginPath();
+    ctx.moveTo(at.x, at.y);
+    ctx.arc(at.x, at.y, NPC_VISION.range, angle - NPC_VISION.halfAngle, angle + NPC_VISION.halfAngle);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(232,192,80,0.09)";
+    ctx.fill();
+  }
   if (layout.id === "kettle-cellar") {
     for (const h of layout.hotspots) if (h.kind === "sign") {
       cellarMarker(ctx, h, state.cellar, time - (state.fired.get(`cellar:${h.id}`) ?? -Infinity));

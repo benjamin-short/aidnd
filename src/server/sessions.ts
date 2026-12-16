@@ -1047,8 +1047,8 @@ export async function endNpcTalk(sessionId: string, npcId: string) {
 }
 
 /**
- * Trade with, sneak past, or steal from an NPC. Deterministic — the engine
- * resolves it and the result is written straight to the shared feed.
+ * Trade with or pickpocket an NPC. Deterministic — the engine resolves it and
+ * the result is written straight to the shared feed.
  */
 export async function npcAction(
   session: GameSession,
@@ -1064,40 +1064,37 @@ export async function npcAction(
   const dc = npc.passivePerception ?? 10;
   const state = (session.npcState ??= {});
   const npcInv = state[npc.id]?.inventory ?? [...(npc.inventory ?? [])];
-  const sneakFlag = `sneaked:${npc.id}`;
-  const unSneak = () => {
-    session.flags = session.flags.filter((f) => f !== sneakFlag);
-  };
+  const unseen = (id: string) => session.hidden && !session.hidden.seenBy.includes(id);
   let text: string;
   let chip: string;
-  if (input.action === "sneak") {
-    const mod = abilityMod(actor.stats.dex);
-    const roll = rollDice(20, 1, mod);
-    const ok = roll.total >= dc;
-    chip = `Sneak · ${roll.total} vs PP ${dc} · ${ok ? "UNSEEN" : "NOTICED"}`;
-    if (ok) {
-      if (!session.flags.includes(sneakFlag)) session.flags.push(sneakFlag);
-      text = `${actor.name} slips along the shadows. ${npc.name} never turns around — a successful lie in wait for what comes next.`;
-    } else {
-      unSneak();
-      text = `${npc.name} clocks ${actor.name} loitering. “Eyes front, friend.” The moment is lost.`;
+  if (input.action === "steal") {
+    // A pickpocket needs a steady hand AND close quarters.
+    const scene = sceneFor(session, uid) ?? "";
+    const layout = await loadSceneLayout(scene);
+    const spot = layout?.hotspots.find((h) => h.kind === "npc" && h.refId === npc.id);
+    if (spot) {
+      const sprite = getSpritePositions(session.id, scene).find((s) => s.userId === uid);
+      if (!sprite || Math.hypot(sprite.x - spot.x, sprite.y - spot.y) > 90) {
+        throw new Error(`Move closer to ${npc.name} to pickpocket.`);
+      }
     }
-  } else if (input.action === "steal") {
     const item = String(input.item ?? "");
     const index = npcInv.indexOf(item);
     if (index < 0) throw new Error(`${npc.name} isn't carrying a ${item}.`);
-    const bonus = session.flags.includes(sneakFlag) ? 5 : 0;
+    const bonus = unseen(npc.id) ? 5 : 0;
     const roll = rollDice(20, 1, abilityMod(actor.stats.dex) + bonus);
     const ok = roll.total >= dc;
-    unSneak();
     if (ok) {
       npcInv.splice(index, 1);
       state[npc.id] = { inventory: [...npcInv] };
       actor.inventory.push(item);
-      chip = `Steal · ${roll.total} vs PP ${dc}${bonus ? " (+5 unseen)" : ""} · LIFTED`;
+      chip = `Pickpocket · ${roll.total} vs PP ${dc}${bonus ? " (+5 hidden)" : ""} · LIFTED`;
       text = `${actor.name} lifts the ${item} off ${npc.name} — clean as a whistle.`;
     } else {
-      chip = `Steal · ${roll.total} vs PP ${dc} · CAUGHT`;
+      // Spotted in the act: this NPC is wary from now on, but you are not unhidden.
+      session.hidden ??= { roll: -1, seenBy: [] };
+      if (!session.hidden.seenBy.includes(npc.id)) session.hidden.seenBy.push(npc.id);
+      chip = `Pickpocket · ${roll.total} vs PP ${dc} · CAUGHT`;
       text = `${npc.name} catches ${actor.name}'s wrist. “Hands off.” The ${item} stays put.`;
     }
   } else if (input.action === "trade") {
@@ -1119,6 +1116,48 @@ export async function npcAction(
   session.uiMessages.push({ role: "assistant", content: text, chip });
   await persist(session);
   return session;
+}
+
+/** Hide (or step back out). The stealth total is rolled once and beats NPC perception. */
+export async function hideCharacter(session: GameSession, uid: string | null, hide: boolean) {
+  const actor = characterFor(session, uid);
+  if (!hide) {
+    session.hidden = undefined;
+    await persist(session);
+    return session;
+  }
+  const roll = rollDice(20, 1, abilityMod(actor.stats.dex)).total;
+  session.hidden = { roll, seenBy: [] };
+  session.uiMessages.push({
+    role: "assistant",
+    content: `${actor.name} slips into the shadows, back against the wall, breathing slow.`,
+    chip: `Hide · ${roll} to beat Perception`,
+  });
+  await persist(session);
+  return session;
+}
+
+/**
+ * The local player walked into an NPC's view cone while hidden — the NPC's
+ * perception rolls against the stored stealth total. Driven by the client's
+ * cone detection; unseen checks stay silent, being spotted is public.
+ */
+export async function npcPerception(session: GameSession, uid: string | null, npcId: string) {
+  if (!session.hidden || session.hidden.seenBy.includes(npcId)) return;
+  const world = await loadWorld();
+  const npc = world.npcs.find((n) => n.id === npcId);
+  if (!npc || sceneFor(session, uid) !== npc.location) return;
+  const dc = npc.passivePerception ?? 10;
+  const roll = session.hidden.roll;
+  if (roll >= dc) return; // unseen — nothing to report
+  const actor = characterFor(session, uid);
+  session.hidden = undefined;
+  session.uiMessages.push({
+    role: "assistant",
+    content: `${npc.name}${npc.type ? ` the ${npc.type}` : ""} clocks ${actor.name} slipping along the wall. “I see you.”`,
+    chip: `Perception ${dc} vs Hide ${roll} · SPOTTED`,
+  });
+  await persist(session);
 }
 
 /** One shared vault per campaign. Read geometry before testing flags, then apply each interaction atomically. */
@@ -1325,6 +1364,7 @@ export function publicSession(session: GameSession) {
     messages: session.uiMessages,
     flags: session.flags ?? [],
     npcTalks: activeNpcTalks(session),
+    hidden: Boolean(session.hidden),
     scene: session.scene,
     playerScenes: session.playerScenes,
     shareCode: session.shareCode,

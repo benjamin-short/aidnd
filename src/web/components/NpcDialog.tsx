@@ -107,7 +107,7 @@ export function NpcDialog({ partyStream,sharedMessages, mode, npc, character, dm
   };
 
   /** Trade / sneak / steal — the engine resolves it, the result reads as dialogue. */
-  async function runNpcAction(action: "trade" | "sneak" | "steal", item?: string) {
+  async function runNpcAction(action: "trade" | "steal", item?: string) {
     if (!npc || !sessionId || acting) return;
     setActing(true);
     setError(null);
@@ -117,7 +117,7 @@ export function NpcDialog({ partyStream,sharedMessages, mode, npc, character, dm
       if (!closedRef.current) {
         setLines((prev) => [
           ...prev,
-          { role: "player", text: action === "trade" ? `offers the ${item}.` : action === "steal" ? `makes a grab for the ${item}.` : "slips into the shadows." },
+          { role: "player", text: action === "trade" ? `offers the ${item}.` : `makes a grab for the ${item}.` },
           { role: "npc", text: result?.content ?? "Done." },
         ]);
       }
@@ -203,8 +203,7 @@ export function NpcDialog({ partyStream,sharedMessages, mode, npc, character, dm
               <div className="npc-actions" role="toolbar" aria-label="Around the NPC">
                 <button type="button" className="ghost small-btn" onClick={() => setPanel(panel === "look" ? null : "look")}>LOOK</button>
                 <button type="button" className="ghost small-btn" onClick={() => { setPanel(panel === "trade" ? null : "trade"); setChoice(""); }}>TRADE</button>
-                <button type="button" className="ghost small-btn" disabled={acting} onClick={() => void runNpcAction("sneak")}>SNEAK</button>
-                <button type="button" className="ghost small-btn" onClick={() => { setPanel(panel === "steal" ? null : "steal"); setChoice(""); }}>STEAL</button>
+                <button type="button" className="ghost small-btn" onClick={() => { setPanel(panel === "steal" ? null : "steal"); setChoice(""); }}>PICKPOCKET</button>
               </div>
               {panel === "look" && (
                 <div className="npc-look">
@@ -242,7 +241,7 @@ export function NpcDialog({ partyStream,sharedMessages, mode, npc, character, dm
                     <p className="muted small">Nothing on {npc.name} worth lifting.</p>
                   ) : (
                     <>
-                      <p className="muted small">A steady hand beats {npc.passivePerception ?? 10} perception. Sneaking first gives +5.</p>
+                      <p className="muted small">Creep close first — a sleight-of-hand roll (DEX) beats Passive Perception {npc.passivePerception ?? 10}. Hidden gives +5.</p>
                       <select value={choice} onChange={(e) => setChoice(e.target.value)} aria-label="Item to steal">
                         <option value="">— choose a target —</option>
                         {npc.inventory!.map((item) => <option key={item} value={item}>{item}</option>)}
