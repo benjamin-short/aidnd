@@ -1,0 +1,13 @@
+{
+  "id": "clockwork",
+  "name": "Copper John",
+  "type": "clockwork",
+  "location": "kettle-cellar",
+  "description": "A little red automaton sits in the corner of the cellar, winding itself with a key.",
+  "disposition": "curious",
+  "passivePerception": 8,
+  "inventory": ["Brass Gear"],
+  "knows": ["The brewer built it to stir the kettle. It hums when the seals are lit."],
+  "doesNotKnow": ["Who killed Marsa Vanily", "The contents of the missing ledger page"],
+  "notes": "Speaks in clicks and wheezes. Wind it up and it will show you the brew room."
+}

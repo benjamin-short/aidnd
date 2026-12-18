@@ -298,6 +298,16 @@
       "radius": 56,
       "label": "The frost-revenant",
       "prompt": "Cold gathers at the far wall. Something that was never alive unfolds itself."
+    },
+    {
+      "id": "npc-clockwork",
+      "kind": "npc",
+      "refId": "clockwork",
+      "x": 700,
+      "y": 560,
+      "radius": 46,
+      "label": "Copper John",
+      "prompt": "A little red automaton winds itself in the corner."
     }
   ],
   "exits": [
