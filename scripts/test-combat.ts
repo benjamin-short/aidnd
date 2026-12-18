@@ -393,6 +393,32 @@ try {
     /No spell slot/,
   );
   assert.equal(mage.combat!.actionUsed, actionUsedBefore, "a failed cast must not spend the action");
+  // Bless is a Cleric spell — spin up a cleric to verify concentration tracking.
+  const cleric: GameSession = {
+    ...session, id: "cleric", combat: null, flags: [], uiMessages: [],
+    scene: "docks",
+    characters: {
+      a: {
+        ...a, name: "Cleric", charClass: "Cleric", hp: 14, maxHp: 14,
+        stats: { ...a.stats, wis: 16, str: 10 },
+        inventory: [],
+        spellSlots: { "1": 2 },
+        level: 1, xp: 0, gold: 30,
+      },
+    },
+  };
+  delete (cleric.characters as Record<string, unknown>).b;
+  remember(cleric);
+  await startCombat("cleric", "a", "training-golem", { scene: "docks", hotspotId: "cleric-test" }, { x: 620, y: 500 }, [], { x: 500, y: 500 });
+  await combatPlayerAction("cleric", "a", "cast", 0, { x: 500, y: 500 }, undefined, [], { spell: "bless" });
+  assert.equal(cleric.combat?.bless?.by, "a");
+  assert.equal(cleric.combat?.combatants.find((c) => c.kind === "player")?.concentrating, "bless");
+  // A non-concentration cantrip does not break Bless
+  await combatPlayerAction("cleric", "a", "end-turn", 0, { x: 500, y: 500 });
+  const golemId = cleric.combat!.combatants.find((c) => c.kind === "monster")!.id;
+  await combatPlayerAction("cleric", "a", "cast", 0, { x: 500, y: 500 }, golemId, [], { spell: "sacred-flame" });
+  assert.equal(cleric.combat?.bless?.by, "a", "non-concentration cast must not drop Bless");
+  assert.equal(cleric.characters.a!.spellSlots?.["1"], 1, "cantrips cost no slots");
   // XP + levels
   const { xpForLevel, levelForXp } = await import("../src/server/sessions.js");
   assert.equal(levelForXp(0), 1);

@@ -651,7 +651,16 @@ async function resolveSlots(
   const init = fight.initiative!;
   const step = () => {
     init.cursor = (init.cursor + 1) % init.order.length;
-    if (!init.cursor) fight.round++;
+    if (!init.cursor) {
+      fight.round++;
+      if (fight.bless) {
+        fight.bless.rounds -= 1;
+        if (fight.bless.rounds <= 0) {
+          fight.bless = null;
+          for (const c of fight.combatants) if (c.kind === "player" && c.concentrating === "bless") c.concentrating = null;
+        }
+      }
+    }
   };
   if (!opening) step();
   while (true) {
@@ -787,6 +796,17 @@ function monsterSlotStrike(
   animate(combat,{actor:monster.id,kind:"dagger",target:heroes(combat).find(h=>owner(session,h)===actorUserId)?.pos,amount:mResult.damage});
   actor.hp = mResult.characterHpAfter;
   setCharacter(session, actorUserId, actor);
+  const heroC2 = heroes(combat).find((h) => owner(session, h) === actorUserId);
+  if (heroC2?.concentrating && mResult.damage > 0) {
+    const dc = Math.max(10, Math.floor(mResult.damage / 2));
+    const save = rollDice(20, 1, abilityMod(actor.stats.con)).total;
+    if (save < dc) {
+      const lost = heroC2.concentrating;
+      heroC2.concentrating = null;
+      if (lost === "bless") combat.bless = null;
+      chips.push(`${actor.name} loses concentration (CON save ${save} vs DC ${dc}).`);
+    }
+  }
   combat.lastAction = "monster";
   const advNote = mResult.advantage ? " · advantage" : mResult.disadvantage ? " · disadvantage" : "";
   chips.push(
@@ -996,10 +1016,18 @@ function resolveCast(
 ): string {
   const slotNote = spell.level > 0 ? ` (level ${slotLevel} slot)` : "";
   const dc = spellSaveDC(caster);
-  const bless = combat.bless ? 1 : 0;
+  const blessDie = combat.bless ? rollDice(4, 1, 0).total : 0;
+
+  // Concentration: casting a *concentration* spell replaces any current concentration.
+  // Casting a non-concentration spell leaves concentration intact.
+  const heroC = heroes(combat).find((h) => owner(session, h) === casterUserId);
+  if (heroC && spell.concentration) {
+    heroC.concentrating = spell.id;
+    if (spell.id !== "bless" && combat.bless) combat.bless = null;
+  }
 
   if (spell.kind === "attack") {
-    const roll = rollD20(spellAttackMod(caster) + bless, { advantage: !!opts.hidden });
+    const roll = rollD20(spellAttackMod(caster) + blessDie, { advantage: !!opts.hidden });
     const crit = roll.natural === 20;
     const hit = crit || roll.total >= target.ac;
     if (spell.damage) {
@@ -1056,6 +1084,8 @@ function resolveCast(
     }
     if (spell.id === "bless") {
       combat.bless = { by: casterUserId ?? "party", rounds: 10 };
+      const casterHero = heroes(combat).find((h) => owner(session, h) === casterUserId);
+      if (casterHero) casterHero.concentrating = "bless";
       chips.push(`${spell.name}${slotNote}: the party's attacks and saves gain +1d4`);
       return `${caster.name} speaks a blessing over the party.`;
     }

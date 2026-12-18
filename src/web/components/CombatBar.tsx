@@ -127,6 +127,11 @@ export function CombatBar({
                     {Math.ceil(distances[c.id]! / 10)} ft
                   </span>
                 )}
+                {m && c.conditions && c.conditions.length > 0 && (
+                  <span className="combat-card-conds" title={c.conditions.map((c2) => c2.id).join(", ")}>
+                    {c.conditions.slice(0, 2).map((c2) => <i key={c2.id}>{c2.id.slice(0, 3).toUpperCase()}</i>)}
+                  </span>
+                )}
                 <span className="combat-card-init" title="Initiative">
                   {c.initiative.total}
                 </span>
