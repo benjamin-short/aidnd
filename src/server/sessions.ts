@@ -1120,6 +1120,19 @@ export async function combatPlayerAction(
   if (action === "cast" && !castSpell) throw new Error("Unknown spell.");
   if (castSpell && !knownSpells(actor.charClass).some((sp) => sp.id === castSpell.id))
     throw new Error(`${actor.name} does not know ${castSpell.name}.`);
+  // Validate the slot BEFORE spending the action — a misclick shouldn't cost the turn.
+  let slotUsed = 0;
+  if (castSpell && castSpell.level > 0) {
+    const available = [1, 2, 3].filter((l) => l >= castSpell.level && (actor.spellSlots?.[String(l)] ?? 0) > 0);
+    if (spellSlot != null) {
+      if (spellSlot < castSpell.level) throw new Error(`That spell needs a level ${castSpell.level}+ slot.`);
+      if ((actor.spellSlots?.[String(spellSlot)] ?? 0) <= 0) throw new Error(`No level ${spellSlot} spell slots left.`);
+      slotUsed = spellSlot;
+    } else {
+      slotUsed = available[0] ?? 0;
+    }
+    if (!slotUsed) throw new Error(`No spell slot of level ${castSpell.level} or higher left.`);
+  }
   if (action === "attack" || (action === "cast" && castSpell?.kind !== "auto")) {
     if (!target) throw new Error("Select a living enemy.");
     const reach = action === "cast" ? (castSpell!.rangeFt ?? 6) * PX_PER_FT : attackReach;
@@ -1197,19 +1210,8 @@ export async function combatPlayerAction(
       }
     } else if (action === "cast" && castSpell && (castSpell.kind === "auto" || target)) {
       combat.lastAction = "player";
-      let slotUsed = 0;
-      if (castSpell.level > 0) {
-        // Default: lowest slot that can hold the spell; client may request a higher one.
-        const available = [1, 2, 3].filter((l) => l >= castSpell.level && (actor.spellSlots?.[String(l)] ?? 0) > 0);
-        if (spellSlot != null) {
-          if (spellSlot < castSpell.level) throw new Error(`That spell needs a level ${castSpell.level}+ slot.`);
-          if ((actor.spellSlots?.[String(spellSlot)] ?? 0) <= 0) throw new Error(`No level ${spellSlot} spell slots left.`);
-          slotUsed = spellSlot;
-        } else {
-          slotUsed = available[0] ?? 0;
-        }
-        if (!slotUsed) throw new Error(`No spell slot of level ${castSpell.level} or higher left.`);
-        if (!spendSlot(actor, slotUsed)) throw new Error(`No level ${slotUsed} spell slots left.`);
+      if (castSpell.level > 0 && !spendSlot(actor, slotUsed)) {
+        throw new Error(`No level ${slotUsed} spell slots left.`);
       }
       // Self-targeted spells (heals, bless) cast without a monster target.
       const spellTarget = target ?? (null as unknown as MonsterCombatant);

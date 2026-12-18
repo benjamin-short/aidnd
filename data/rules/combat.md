@@ -34,13 +34,55 @@ Each round, combatants act in initiative order. On your turn you may:
   This does not consume the main action.
 - Reactions refresh at the start of the reacting creature's own turn.
 
+## Attacks, advantage, and conditions
+
+- **Advantage / disadvantage** — any roll may carry advantage (roll 2d20, keep
+  the higher) or disadvantage (keep the lower). If both apply they cancel.
+  Sources: being **hidden** when you attack (advantage), the target being
+  **prone** (advantage for melee, disadvantage for ranged), the target being
+  **paralyzed** (advantage, and melee hits against it are critical), the
+  target being **grappled** (advantage), attacker **prone/poisoned/frightened**
+  (disadvantage), the target **dodging** (disadvantage).
+- **Bless** — a concentration spell granting +1d4 to attacks and saves for
+  the party. Attacks roll the d4 in addition to the d20.
+- **Crits** double the number of damage dice, never the modifier.
+- **Prone** is a condition that lasts until the creature stands (it can
+  stand by spending half its movement — not yet implemented) or is cleared.
+- **Paralyzed** — cannot move or act; attacks against it have advantage and
+  melee hits are critical.
+- **Grappled** — cannot move; attacks against it have advantage.
+- **Poisoned / Frightened** — disadvantage on attacks.
+- **Burning** — takes 1d6 fire at the start of its turn; surfaces and
+  burning spells apply it.
+
+## Weapons, armor and gear
+
+Characters carry an inventory; **equipped** weapon/armor/shield determine
+their combat stats (see `src/server/derived.ts`):
+
+- **Attack bonus** = proficiency (2 at level 1, +1 per 4 levels) + the
+  higher of STR/DEX for finesse weapons, DEX for ranged, otherwise STR.
+- **AC** = armor base + DEX (capped by the armor) + shield bonus. Unarmored
+  AC = 10 + DEX.
+- **Damage dice** come from the equipped weapon; melee weapons with the
+  *versatile* property use the larger die when wielded one-handed is not in
+  play (this build uses the larger die).
+- **Ranged weapons** (shortbow/longbow/thrown) may attack at range
+  (80/320 ft and 20/60 ft respectively). Melee weapons reach 6 ft.
+
 ## Actions
 
-- **Attack** — one weapon attack: d20 + attack bonus vs AC, damage dice +
-  STR mod. **Melee only connects within reach** (6 ft ≈ 60 world px); the
-  server rejects attacks from further away. Select one living enemy.
-  A natural 1 misses; a natural 20 hits and doubles the number of damage
-  dice, not the modifier. Use the attacker's dice. Damage cannot be negative.
+- **Attack** — one weapon attack: d20 + attack bonus vs AC. **Melee only
+  connects within reach** (6 ft ≈ 60 world px); the server rejects attacks
+  from further away. Select one living enemy. A natural 1 misses; a natural
+  20 hits and doubles the number of damage dice, not the modifier.
+- **Cast** — a cantrip or leveled spell. Cantrips are free; leveled spells
+  spend a slot of their level or higher. Spell attacks use INT/WIS +
+  proficiency; save spells roll the target's save against your DC
+  (8 + ability mod + proficiency). Concentration spells end if you are
+  incapacitated (not yet enforced) or cast another concentration spell.
+- **Oil** — pour an oil flask at your feet, creating an oil surface. Fire
+  ignites it; anyone standing in the fire burns.
 - **Dash** — your movement for this turn is doubled.
 - **Disengage** — your movement does not provoke opportunity attacks this
   turn.
@@ -70,6 +112,20 @@ Each round, combatants act in initiative order. On your turn you may:
   once exhausted, the player stands until they end their turn. The walked
   distance is reported to the server with each action
   (`movement.used` / `movement.max` per turn).
+
+## Surfaces
+
+Oil and fire occupy a radius on the floor. Fire damages every creature
+standing in it for 1d6 at the start of its turn and burns out after two
+rounds. Oil ignites when it takes fire damage (a fire spell cast at or near
+it, or a torch — not yet implemented).
+
+## XP and levels
+
+Winning a fight awards the sum of the monsters' XP values to every hero who
+took part. Thresholds (XP → level): 0/100/300/600/1000/1500 for levels
+1–6. Each level grants +1 max HP per level (min 1) and, for casters,
+restores and grows their spell slots.
 
 ## Death and defeat
 

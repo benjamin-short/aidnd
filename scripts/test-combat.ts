@@ -7,7 +7,7 @@ import type { GameSession } from "../src/server/sessions.js";
 // Keep both save files and character writes out of the developer's campaign.
 const dir = await mkdtemp(join(tmpdir(), "aidnd-combat-"));
 process.env.AIDND_DATA_DIR = dir;
-process.env.OMLX_API_KEY = "";
+process.env.OMLX_API_KEY = ""; // must be set BEFORE importing src modules (config reads env at import)
 const random = Math.random;
 try {
   await cp("data/monsters", join(dir, "monsters"), { recursive: true });
@@ -335,8 +335,86 @@ try {
   await use("drink", "b");
   assert.equal(party.characters.b!.hp, 27);
   assert.equal((await loadSession("vault"))?.characters?.b?.inventory.length, 2);
+  // --- spells, surfaces, XP, levels, gold, quests ---
+  const mage: GameSession = {
+    ...session, id: "caster", combat: null, flags: [], uiMessages: [],
+    scene: "docks",
+    characters: {
+      a: {
+        ...a, name: "Mage", charClass: "Mage", hp: 12, maxHp: 12,
+        stats: { ...a.stats, int: 16, str: 8 },
+        inventory: ["Oil Flask"],
+        spellSlots: { "1": 2, "2": 1 },
+        level: 2, xp: 250, gold: 30,
+      },
+    },
+  };
+  delete (mage.characters as Record<string, unknown>).b;
+  remember(mage);
+  Math.random = () => 0.5; // d20 = 11
+  // Start the goblin close so ranged and melee spells both reach it.
+  const { writeFile: writeFileM } = await import("node:fs/promises");
+  await writeFileM(join(dir, "monsters", "training-golem.json"), JSON.stringify({
+    name: "Training Golem", hp: 200, maxHp: 200, ac: 8, attackBonus: 1, damageDice: [1, 4], dexMod: 0, xp: 0, damageType: "bludgeoning",
+  }));
+  await startCombat("caster", "a", "training-golem", { scene: "docks", hotspotId: "caster-test" }, { x: 620, y: 500 }, [], { x: 500, y: 500 });
+  const mageFight = mage.combat!;
+  const goblinId = mageFight.combatants.find((c) => c.kind === "monster")!.id;
+  // Fireball is a Mage spell but needs a level 3 slot — the caster only has level 1/2.
+  await assert.rejects(
+    combatPlayerAction("caster", "a", "cast", 0, { x: 500, y: 500 }, goblinId, [], { spell: "fireball" }),
+    /No spell slot/,
+  );
+  // A Cleric spell is not on the Mage list at all.
+  await assert.rejects(
+    combatPlayerAction("caster", "a", "cast", 0, { x: 500, y: 500 }, goblinId, [], { spell: "cure-wounds" }),
+    /does not know/,
+  );
+  // Burning Hands (level 1) resolves against the goblin.
+  await combatPlayerAction("caster", "a", "cast", 0, { x: 500, y: 500 }, goblinId, [], { spell: "burning-hands" });
+  assert.equal(mage.characters.a!.spellSlots?.["1"], 1);
+  assert.ok(mage.uiMessages.some((m) => m.chip?.includes("Burning Hands")));
+  // Scorching Ray (L2) — a Mage spell that consumes the level-2 slot
+  // Scorching Ray is a level-2 slot — but it is the caster's turn only every other slot;
+  // end the turn, the goblin acts, then the mage acts again.
+  await combatPlayerAction("caster", "a", "end-turn", 0, { x: 500, y: 500 });
+  await combatPlayerAction("caster", "a", "cast", 0, { x: 500, y: 500 }, goblinId, [], { spell: "scorching-ray" });
+  assert.equal(mage.characters.a!.spellSlots?.["2"], 0);
+  // Burning Hands used one L1 slot; one remains. Spend it on the next own turn.
+  assert.equal(mage.characters.a!.spellSlots?.["1"], 1);
+  await combatPlayerAction("caster", "a", "end-turn", 0, { x: 500, y: 500 });
+  await combatPlayerAction("caster", "a", "cast", 0, { x: 500, y: 500 }, goblinId, [], { spell: "burning-hands" });
+  assert.equal(mage.characters.a!.spellSlots?.["1"], 0);
+  // Out of slots now — on the next own turn a cast must fail without spending the action
+  await combatPlayerAction("caster", "a", "end-turn", 0, { x: 500, y: 500 });
+  const actionUsedBefore = mage.combat!.actionUsed;
+  await assert.rejects(
+    combatPlayerAction("caster", "a", "cast", 0, { x: 500, y: 500 }, goblinId, [], { spell: "burning-hands" }),
+    /No spell slot/,
+  );
+  assert.equal(mage.combat!.actionUsed, actionUsedBefore, "a failed cast must not spend the action");
+  // XP + levels
+  const { xpForLevel, levelForXp } = await import("../src/server/sessions.js");
+  assert.equal(levelForXp(0), 1);
+  assert.equal(levelForXp(100), 2);
+  assert.equal(levelForXp(1500), 6);
+  assert.equal(xpForLevel(2), 100);
+  // Gold economy: sell a dagger for half price
+  const { findItem, sellPrice } = await import("../src/server/items.js");
+  assert.equal(sellPrice("Dagger"), 1);
+  assert.equal(findItem("Health Potion")?.heal?.[0], 2);
+  // Quest journal derives from flags
+  const questSession: GameSession = { ...session, id: "quests", combat: null, flags: ["clue:frost", "slain:docks:monster-goblin"] };
+  const quests = publicSession(questSession).quests!;
+  assert.equal(quests.find((q) => q.id === "marsa")?.steps[0]?.done, true);
+  assert.equal(quests.find((q) => q.id === "docks")?.status, "complete");
+  assert.equal(quests.find((q) => q.id === "cellar")?.status, "active");
   console.log("Combat: multiplayer handoff, proximity, targeting, reactions, defeat and victory passed");
+  console.log("Spells, quests, XP and economy: passed");
 } finally {
   Math.random = random;
+  // Let fire-and-forget persists settle before removing the temp dir.
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setTimeout(r, 50));
   await rm(dir, { recursive: true, force: true });
 }
