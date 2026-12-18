@@ -1,0 +1,11 @@
+{
+  "name": "Cult Acolyte",
+  "hp": 9,
+  "ac": 12,
+  "attackBonus": 3,
+  "damageDice": [1, 6],
+  "dexMod": 1,
+  "xp": 150,
+  "damageType": "radiant",
+  "notes": "Frost-touched zealot of the hollow star. Knows the rite of the cold lantern."
+}

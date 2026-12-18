@@ -51,6 +51,12 @@ export type Character = {
   creatorName?: string;
   createdAt?: number;
   bio?: string;
+  /** Progression */
+  level?: number;
+  xp?: number;
+  equipped?: { weapon?: string; armor?: string; shield?: string };
+  spellSlots?: Record<string, number>;
+  gold?: number;
 };
 
 export type UiMessage = {
@@ -81,7 +87,11 @@ export type MonsterState = {
 };
 
 /** One action per turn, BG3-style; "end-turn" lets the monster act. */
-export type PlayerCombatAction = "attack" | "move" | "skip-offline" | "second-wind" | "dash" | "disengage" | "dodge" | "end-turn";
+export type PlayerCombatAction = "attack" | "move" | "skip-offline" | "second-wind" | "dash" | "disengage" | "dodge" | "end-turn" | "cast" | "oil";
+
+export type Condition = { id: "prone" | "grappled" | "poisoned" | "frightened" | "paralyzed" | "burning"; rounds: number };
+
+export type Surface = { id: string; kind: "oil" | "fire"; x: number; y: number; r: number; rounds: number };
 
 /** Melee reach in world px — mirrors REACH_PX in src/server/combat.ts. */
 export const COMBAT_REACH_PX = 60;
@@ -101,6 +111,8 @@ export type PlayerCombatant = {
   maxHp: number;
   name: string;
   initiative: Initiative;
+  conditions?: Condition[];
+  concentrating?: string | null;
 };
 
 export type MonsterCombatant = {
@@ -120,6 +132,8 @@ export type MonsterCombatant = {
   alive: boolean;
   reacted?: boolean;
   initiative: Initiative;
+  conditions?: Condition[];
+  concentrating?: string | null;
 };
 
 export type Combatant = PlayerCombatant | MonsterCombatant;
@@ -155,6 +169,10 @@ export type CombatState = {
   movement?: { used: number; max: number };
   /** World encounter this fight came from (scene + hotspot id) */
   source?: { scene: string; hotspotId: string } | null;
+  /** Oil/fire on the ground */
+  surfaces?: Surface[];
+  /** Bless: party-wide +1d4 to attacks and saves */
+  bless?: { by: string; rounds: number } | null;
 } | null;
 
 export type User = {
@@ -460,6 +478,8 @@ export function combatTurn(
   playerPos?: { x: number; y: number } | null,
   targetId?: string | null,
   path?: {x:number;y:number}[],
+  spell?: string,
+  slot?: number,
 ) {
   return request<SessionPayload>(`/api/session/${sessionId}/combat/turn`, {
     method: "POST",
@@ -469,6 +489,8 @@ export function combatTurn(
       ...(playerPos ? { playerPos } : {}),
       path,
       ...(targetId ? { targetId } : {}),
+      ...(spell ? { spell } : {}),
+      ...(slot != null ? { slot } : {}),
     }),
   });
 }
@@ -487,8 +509,8 @@ export function setScene(sessionId: string, sceneId: string) {
   });
 }
 
-export function restCharacter(sessionId: string) {
-  return request<SessionPayload>(`/api/session/${sessionId}/rest`, { method: "POST" });
+export function restCharacter(sessionId: string, kind: "short" | "long" = "short") {
+  return request<SessionPayload>(`/api/session/${sessionId}/rest`, { method: "POST", body: JSON.stringify({ kind }) });
 }
 
 export function exportCase(sessionId: string) {
@@ -982,10 +1004,10 @@ export function endNpcTalk(sessionId: string, npcId: string) {
 }
 
 /** Trade with or pickpocket an NPC. */
-export function npcAction(sessionId: string, npcId: string, action: "trade" | "steal", item?: string) {
+export function npcAction(sessionId: string, npcId: string, action: "trade" | "steal", item?: string, mode?: "barter" | "buy" | "sell") {
   return request<SessionPayload>(`/api/session/${sessionId}/npc-action`, {
     method: "POST",
-    body: JSON.stringify({ npcId, action, item }),
+    body: JSON.stringify({ npcId, action, item, mode }),
   });
 }
 
@@ -1019,4 +1041,12 @@ export function saveAdminScene(sceneId: string, layout: SceneLayout) {
 
 export function deleteAdminScene(sceneId: string) {
   return request<{ ok: true }>(`/api/admin/scenes/${encodeURIComponent(sceneId)}`, { method: "DELETE" });
+}
+
+/** Equip / unequip a weapon, armor or shield (by item name from inventory). */
+export function equipItem(sessionId: string, slot: "weapon" | "armor" | "shield", item: string | null) {
+  return request<SessionPayload>(`/api/session/${sessionId}/equip`, {
+    method: "POST",
+    body: JSON.stringify({ slot, item }),
+  });
 }

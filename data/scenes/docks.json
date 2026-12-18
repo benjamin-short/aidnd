@@ -1,27 +1,132 @@
 {
   "id": "docks",
   "name": "The Docks",
-  "size": { "width": 1600, "height": 1000 },
-  "viewport": { "width": 960, "height": 624 },
-  "spawn": { "x": 900, "y": 500 },
-  "floor": { "color": "#3a352a", "pattern": "sand" },
+  "size": {
+    "width": 1600,
+    "height": 1000
+  },
+  "viewport": {
+    "width": 960,
+    "height": 624
+  },
+  "spawn": {
+    "x": 900,
+    "y": 500
+  },
+  "floor": {
+    "color": "#3a352a",
+    "pattern": "sand"
+  },
   "walls": [
-    { "x": 0, "y": 0, "w": 1600, "h": 20, "color": "#1d2b33" },
-    { "x": 1570, "y": 0, "w": 30, "h": 380, "color": "#1d2b33" },
-    { "x": 1570, "y": 490, "w": 30, "h": 510, "color": "#1d2b33" }
+    {
+      "x": 0,
+      "y": 0,
+      "w": 1600,
+      "h": 20,
+      "color": "#1d2b33"
+    },
+    {
+      "x": 1570,
+      "y": 0,
+      "w": 30,
+      "h": 380,
+      "color": "#1d2b33"
+    },
+    {
+      "x": 1570,
+      "y": 490,
+      "w": 30,
+      "h": 510,
+      "color": "#1d2b33"
+    }
   ],
   "props": [
-    { "id": "pier-1", "kind": "rect", "x": 400, "y": 420, "w": 260, "h": 60, "color": "#4a3a2a", "label": "A pier" },
-    { "id": "pier-2", "kind": "rect", "x": 1200, "y": 620, "w": 260, "h": 60, "color": "#4a3a2a", "label": "A pier" },
-    { "id": "barrel-1", "kind": "barrel", "x": 260, "y": 560, "r": 22 },
-    { "id": "barrel-2", "kind": "barrel", "x": 310, "y": 600, "r": 18 },
-    { "id": "barrel-3", "kind": "barrel", "x": 1080, "y": 760, "r": 22 },
-    { "id": "crate-1", "kind": "crate", "x": 560, "y": 700, "w": 56, "h": 56 },
-    { "id": "crate-2", "kind": "crate", "x": 620, "y": 750, "w": 48, "h": 48 },
-    { "id": "crate-3", "kind": "crate", "x": 1340, "y": 420, "w": 56, "h": 56 },
-    { "id": "lamp-1", "kind": "lamp", "x": 800, "y": 300, "r": 10 },
-    { "id": "lamp-2", "kind": "lamp", "x": 500, "y": 850, "r": 10 },
-    { "id": "lamp-3", "kind": "lamp", "x": 1100, "y": 850, "r": 10 }
+    {
+      "id": "pier-1",
+      "kind": "rect",
+      "x": 400,
+      "y": 420,
+      "w": 260,
+      "h": 60,
+      "color": "#4a3a2a",
+      "label": "A pier"
+    },
+    {
+      "id": "pier-2",
+      "kind": "rect",
+      "x": 1200,
+      "y": 620,
+      "w": 260,
+      "h": 60,
+      "color": "#4a3a2a",
+      "label": "A pier"
+    },
+    {
+      "id": "barrel-1",
+      "kind": "barrel",
+      "x": 260,
+      "y": 560,
+      "r": 22
+    },
+    {
+      "id": "barrel-2",
+      "kind": "barrel",
+      "x": 310,
+      "y": 600,
+      "r": 18
+    },
+    {
+      "id": "barrel-3",
+      "kind": "barrel",
+      "x": 1080,
+      "y": 760,
+      "r": 22
+    },
+    {
+      "id": "crate-1",
+      "kind": "crate",
+      "x": 560,
+      "y": 700,
+      "w": 56,
+      "h": 56
+    },
+    {
+      "id": "crate-2",
+      "kind": "crate",
+      "x": 620,
+      "y": 750,
+      "w": 48,
+      "h": 48
+    },
+    {
+      "id": "crate-3",
+      "kind": "crate",
+      "x": 1340,
+      "y": 420,
+      "w": 56,
+      "h": 56
+    },
+    {
+      "id": "lamp-1",
+      "kind": "lamp",
+      "x": 800,
+      "y": 300,
+      "r": 10
+    },
+    {
+      "id": "lamp-2",
+      "kind": "lamp",
+      "x": 500,
+      "y": 850,
+      "r": 10
+    },
+    {
+      "id": "lamp-3",
+      "kind": "lamp",
+      "x": 1100,
+      "y": 850,
+      "r": 10
+    }
   ],
   "hotspots": [
     {
@@ -47,15 +152,39 @@
       "id": "monster-goblin",
       "kind": "monster",
       "refId": "goblin",
-      "group": ["goblin"],
+      "group": [
+        "goblin"
+      ],
       "x": 680,
       "y": 690,
       "radius": 56,
       "label": "Goblins",
       "prompt": "Shapes crouch behind the crates, watching you."
+    },
+    {
+      "id": "monster-dock-thugs",
+      "kind": "monster",
+      "refId": "dock-thug",
+      "group": [
+        "dock-thug",
+        "brine-hound"
+      ],
+      "x": 1330,
+      "y": 640,
+      "radius": 60,
+      "label": "Dockside ambush",
+      "prompt": "Two shapes peel away from the crates, knuckles and teeth bared."
     }
   ],
   "exits": [
-    { "id": "exit-tavern", "to": "twisted-tea-kettle", "x": 1570, "y": 380, "w": 30, "h": 110, "label": "The Twisted Tea Kettle" }
+    {
+      "id": "exit-tavern",
+      "to": "twisted-tea-kettle",
+      "x": 1570,
+      "y": 380,
+      "w": 30,
+      "h": 110,
+      "label": "The Twisted Tea Kettle"
+    }
   ]
 }

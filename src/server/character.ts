@@ -1,4 +1,5 @@
 import { appearance, type Appearance } from "./appearance.js";
+import { deriveCombat } from "./derived.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { config } from "./config.js";
@@ -32,6 +33,15 @@ export type Character = {
   creatorName?: string;
   createdAt?: number;
   bio?: string;
+  /** Progression */
+  level?: number;
+  xp?: number;
+  /** Equipped gear (item display names); inventory holds everything carried */
+  equipped?: { weapon?: string; armor?: string; shield?: string };
+  /** Spell slots remaining, keyed by level ("1".."3") — casters only */
+  spellSlots?: Record<string, number>;
+  /** Gold pieces */
+  gold?: number;
 };
 
 export type CharacterInput = Partial<Character> & {
@@ -53,7 +63,16 @@ const defaultStats = (): AbilityScores => ({
 
 export function buildCharacter(input: CharacterInput = {}): Character {
   const hp = input.hp ?? 10;
-  return {
+  const withDefaults = {
+    ...input,
+    level: input.level ?? 1,
+    xp: input.xp ?? 0,
+    gold: input.gold ?? 25,
+    equipped: input.equipped ?? defaultEquipped(input),
+    spellSlots: input.spellSlots ?? defaultSpellSlots(input.charClass ?? input.class ?? input.char_class ?? "Fighter", input.level ?? 1),
+  };
+  input = withDefaults;
+  const built: Character = {
     id: input.id,
     appearance: input.appearance ? appearance(input.appearance) : undefined,
     name: input.name ?? "Unnamed",
@@ -71,7 +90,48 @@ export function buildCharacter(input: CharacterInput = {}): Character {
     creatorName: input.creatorName,
     createdAt: input.createdAt,
     bio: input.bio,
+    level: input.level ?? 1,
+    xp: input.xp ?? 0,
+    equipped: input.equipped,
+    spellSlots: input.spellSlots,
+    gold: input.gold ?? 25,
   };
+  // Gear-driven stats: armor sets AC, weapons set attack/damage dice.
+  const derived = deriveCombat(built);
+  return { ...built, ac: derived.ac, attackBonus: derived.attackBonus, damageDice: derived.damageDice };
+}
+
+function defaultEquipped(input: CharacterInput): Character["equipped"] {
+  const inv = input.inventory ?? [];
+  const find = (name: string) => inv.find((i) => i.toLowerCase() === name.toLowerCase());
+  const equipped = {
+    weapon: find("Longsword") ?? find("Shortsword") ?? find("Quarterstaff") ?? find("Mace") ?? find("Dagger") ?? find("Handaxe"),
+    armor: find("Chain Mail") ?? find("Chain Shirt") ?? find("Leather Armor"),
+    shield: find("Shield"),
+  };
+  return equipped.weapon || equipped.armor || equipped.shield ? equipped : undefined;
+}
+
+/** Spell slots for a class at a level — 5e-ish, trimmed to levels 1-3. */
+export function spellSlotsFor(charClass: string, level: number): Record<string, number> | undefined {
+  const lvl = Math.max(1, Math.min(5, level));
+  const table: Record<string, number[][]> = {
+    // index 0 = level 1 slots, 1 = level 2, 2 = level 3
+    mage: [[2, 3, 4, 4, 4], [0, 2, 3, 3, 3], [0, 0, 2, 3, 3]],
+    cleric: [[2, 3, 4, 4, 4], [0, 2, 3, 3, 3], [0, 0, 2, 3, 3]],
+  };
+  const t = table[charClass.toLowerCase()];
+  if (!t) return undefined;
+  const out: Record<string, number> = {};
+  for (let i = 0; i < 3; i++) {
+    const n = t[i]![lvl - 1]!;
+    if (n > 0) out[String(i + 1)] = n;
+  }
+  return out;
+}
+
+function defaultSpellSlots(charClass: string, level: number) {
+  return spellSlotsFor(charClass, level);
 }
 
 export function defaultHero(): Character {
@@ -179,6 +239,12 @@ export function createCharacter(opts: {
   const stats: AbilityScores = opts.stats ? { ...defaultStats(), ...opts.stats } : rollStats(race);
   const conMod = Math.floor((stats.con - 10) / 2);
   const maxHp = Math.max(1, classDef.maxHp + conMod * 2);
+  const kits: Record<string, string[]> = {
+    Fighter: ["Longsword", "Shield", "Chain Shirt", "Traveler's Pack"],
+    Rogue: ["Shortsword", "Dagger", "Leather Armor", "Traveler's Pack"],
+    Mage: ["Quarterstaff", "Traveler's Pack"],
+    Cleric: ["Mace", "Shield", "Chain Shirt", "Traveler's Pack"],
+  };
   return buildCharacter({
     appearance: opts.appearance,
     name: opts.name.trim() || "Wanderer",
@@ -189,6 +255,6 @@ export function createCharacter(opts: {
     ac: classDef.ac,
     attackBonus: classDef.attackBonus + Math.floor((stats.str - 10) / 2),
     damageDice: classDef.damageDice,
-    inventory: ["traveler's pack"],
+    inventory: kits[charClass] ?? ["Traveler's Pack"],
   });
 }

@@ -1,0 +1,11 @@
+{
+  "name": "Dock Thug",
+  "hp": 11,
+  "ac": 12,
+  "attackBonus": 4,
+  "damageDice": [1, 6],
+  "dexMod": 1,
+  "xp": 100,
+  "damageType": "bludgeoning",
+  "notes": "Heavy knuckles, heavier debts. Hits like a dock crane when cornered."
+}

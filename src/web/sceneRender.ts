@@ -53,6 +53,8 @@ export type DrawState = {
   fired: Map<string, number>;
   /** The NPC the local player is talking to — frozen, facing them */
   talkingNpc?: { id: string; x: number; y: number; facing: Facing; t: number } | null;
+  /** Oil and fire on the ground (combat surfaces) */
+  surfaces?: { id: string; kind: "oil" | "fire"; x: number; y: number; r: number }[];
   nearHotspot: SceneHotspot | null;
   sprites: RenderSprite[];
   /** Winx + whether the player is close enough to hear her speech bubble */
@@ -104,6 +106,45 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
     for (const h of layout.hotspots) if (h.kind === "sign") {
       cellarMarker(ctx, h, state.cellar, time - (state.fired.get(`cellar:${h.id}`) ?? -Infinity));
     }
+  }
+  // surfaces — oil slicks and fire, drawn on the floor
+  for (const s of state.surfaces ?? []) {
+    ctx.save();
+    if (s.kind === "oil") {
+      ctx.fillStyle = "rgba(24,20,16,0.55)";
+      ctx.beginPath();
+      ctx.ellipse(s.x, s.y, s.r, s.r * 0.62, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(90,80,60,0.5)";
+      ctx.beginPath();
+      ctx.ellipse(s.x - s.r * 0.3, s.y - 4, s.r * 0.4, s.r * 0.2, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // fire — flickering flame blobs
+      const flick = Math.sin(time / 90 + s.x) * 0.15 + 1;
+      ctx.fillStyle = "rgba(255,140,40,0.35)";
+      ctx.beginPath();
+      ctx.ellipse(s.x, s.y, s.r * flick, s.r * 0.62 * flick, 0, 0, Math.PI * 2);
+      ctx.fill();
+      for (let i = 0; i < 7; i++) {
+        const a = (i / 7) * Math.PI * 2 + time / 500;
+        const fx = s.x + Math.cos(a) * s.r * 0.55;
+        const fy = s.y + Math.sin(a) * s.r * 0.34;
+        const h = 14 + Math.sin(time / 120 + i * 2.1) * 6;
+        ctx.fillStyle = i % 2 ? "#ffb13d" : "#ff7a2a";
+        ctx.beginPath();
+        ctx.moveTo(fx - 5, fy);
+        ctx.lineTo(fx, fy - h);
+        ctx.lineTo(fx + 5, fy);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.fillStyle = "#ffe9a8";
+      ctx.beginPath();
+      ctx.ellipse(s.x, s.y - 2, s.r * 0.3, s.r * 0.16, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
   type Item = { y: number; draw: () => void };
   const items: Item[] = [];

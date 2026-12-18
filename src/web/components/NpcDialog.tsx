@@ -35,6 +35,7 @@ export function NpcDialog({ partyStream,sharedMessages, mode, npc, character, dm
   const closedRef = useRef(false);
   /** nil = chat · look/trade/steal open a small picker under the log */
   const [panel, setPanel] = useState<null | "look" | "trade" | "steal">(null);
+  const [tradeTab, setTradeTab] = useState<"barter" | "sell" | "buy">("barter");
   const [choice, setChoice] = useState("");
   const [acting, setActing] = useState(false);
 
@@ -107,17 +108,17 @@ export function NpcDialog({ partyStream,sharedMessages, mode, npc, character, dm
   };
 
   /** Trade / sneak / steal — the engine resolves it, the result reads as dialogue. */
-  async function runNpcAction(action: "trade" | "steal", item?: string) {
+  async function runNpcAction(action: "trade" | "steal", item?: string, mode?: "barter" | "buy" | "sell") {
     if (!npc || !sessionId || acting) return;
     setActing(true);
     setError(null);
     try {
-      const payload = await npcAction(sessionId, npc.id, action, item);
+      const payload = await npcAction(sessionId, npc.id, action, item, mode);
       const result = payload.messages?.at(-1);
       if (!closedRef.current) {
         setLines((prev) => [
           ...prev,
-          { role: "player", text: action === "trade" ? `offers the ${item}.` : `makes a grab for the ${item}.` },
+          { role: "player", text: action === "trade" ? (mode === "buy" ? `buys the ${item}.` : mode === "sell" ? `sells the ${item}.` : `offers the ${item}.`) : `makes a grab for the ${item}.` },
           { role: "npc", text: result?.content ?? "Done." },
         ]);
       }
@@ -219,19 +220,57 @@ export function NpcDialog({ partyStream,sharedMessages, mode, npc, character, dm
               )}
               {panel === "trade" && (
                 <div className="npc-picker">
-                  {(character?.inventory?.length ?? 0) === 0 ? (
-                    <p className="muted small">You aren't carrying anything to offer.</p>
-                  ) : (
-                    <>
-                      <p className="muted small">
-                        {(npc.wants?.length ?? 0) > 0 ? `${npc.name} wants: ${npc.wants!.join(", ")}.` : `${npc.name} barter is closed.`}
-                      </p>
-                      <select value={choice} onChange={(e) => setChoice(e.target.value)} aria-label="Item to offer">
-                        <option value="">— choose an item —</option>
-                        {character!.inventory.map((item) => <option key={item} value={item}>{item}</option>)}
-                      </select>
-                      <button type="button" className="primary small-btn" disabled={!choice || acting} onClick={() => void runNpcAction("trade", choice)}>OFFER</button>
-                    </>
+                  <p className="muted small">Your purse: <b>{character?.gold ?? 0} gp</b></p>
+                  <div className="npc-trade-tabs" role="tablist">
+                    {(["barter", "sell", "buy"] as const).map((m) => (
+                      <button key={m} type="button" role="tab" aria-selected={tradeTab === m} className={`ghost small-btn${tradeTab === m ? " active" : ""}`} onClick={() => { setTradeTab(m); setChoice(""); }}>
+                        {m === "barter" ? "BARTER" : m === "sell" ? "SELL" : "BUY"}
+                      </button>
+                    ))}
+                  </div>
+                  {tradeTab === "barter" && (
+                    (character?.inventory?.length ?? 0) === 0 ? (
+                      <p className="muted small">You aren't carrying anything to offer.</p>
+                    ) : (
+                      <>
+                        <p className="muted small">
+                          {(npc.wants?.length ?? 0) > 0 ? `${npc.name} wants: ${npc.wants!.join(", ")}.` : `${npc.name} barter is closed.`}
+                        </p>
+                        <select value={choice} onChange={(e) => setChoice(e.target.value)} aria-label="Item to offer">
+                          <option value="">— choose an item —</option>
+                          {character!.inventory.map((item) => <option key={item} value={item}>{item}</option>)}
+                        </select>
+                        <button type="button" className="primary small-btn" disabled={!choice || acting} onClick={() => void runNpcAction("trade", choice, "barter")}>OFFER</button>
+                      </>
+                    )
+                  )}
+                  {tradeTab === "sell" && (
+                    (character?.inventory?.length ?? 0) === 0 ? (
+                      <p className="muted small">Nothing to sell.</p>
+                    ) : (
+                      <>
+                        <p className="muted small">Sells for half price (rounded down, min 1 gp).</p>
+                        <select value={choice} onChange={(e) => setChoice(e.target.value)} aria-label="Item to sell">
+                          <option value="">— choose an item —</option>
+                          {character!.inventory.map((item) => <option key={item} value={item}>{item}</option>)}
+                        </select>
+                        <button type="button" className="primary small-btn" disabled={!choice || acting} onClick={() => void runNpcAction("trade", choice, "sell")}>SELL</button>
+                      </>
+                    )
+                  )}
+                  {tradeTab === "buy" && (
+                    (npc.inventory?.length ?? 0) === 0 ? (
+                      <p className="muted small">{npc.name} has nothing for sale.</p>
+                    ) : (
+                      <>
+                        <p className="muted small">{npc.name}'s stock — priced in gold.</p>
+                        <select value={choice} onChange={(e) => setChoice(e.target.value)} aria-label="Item to buy">
+                          <option value="">— choose an item —</option>
+                          {npc.inventory!.map((item) => <option key={item} value={item}>{item}</option>)}
+                        </select>
+                        <button type="button" className="primary small-btn" disabled={!choice || acting} onClick={() => void runNpcAction("trade", choice, "buy")}>BUY</button>
+                      </>
+                    )
                   )}
                 </div>
               )}

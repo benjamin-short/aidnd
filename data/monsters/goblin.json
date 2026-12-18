@@ -5,5 +5,7 @@
   "attackBonus": 4,
   "damageDice": [1, 6],
   "dexMod": 2,
+  "xp": 50,
+  "damageType": "slashing",
   "notes": "Nimble skulker; prefers ambush and retreat."
 }

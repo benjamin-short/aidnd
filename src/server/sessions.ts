@@ -37,12 +37,26 @@ import {
   playerAttack,
   MOVEMENT_PER_TURN,
   REACH_PX,
+  PX_PER_FT,
+  addCondition,
+  hasCondition,
+  tickConditions,
+  combatXp,
+  allMonstersDown,
   type CombatState,
   type MonsterCombatant,
   type MonsterSeed,
   type MonsterStats,
   type PlayerCombatAction,
+  type ConditionId,
 } from "./combat.js";
+import { deriveCombat } from "./derived.js";
+import { findItem, itemPrice, sellPrice } from "./items.js";
+import {
+  SPELL_BY_ID, knownSpells, spellAttackMod, spellSaveDC, spellcastingAbilityMod,
+  spellHeal, spendSlot, maxSlots,
+} from "./spells.js";
+import { rollD20 } from "./tools.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { config } from "./config.js";
@@ -198,6 +212,8 @@ async function loadMonsterStats(name: string): Promise<MonsterStats | null> {
       damageDice?: [number, number];
       dexMod?: number;
       notes?: string;
+      xp?: number;
+      damageType?: string;
     };
     const hp = data.hp ?? 7;
     return {
@@ -209,6 +225,8 @@ async function loadMonsterStats(name: string): Promise<MonsterStats | null> {
       damageDice: data.damageDice ?? [1, 6],
       dexMod: data.dexMod,
       notes: data.notes,
+      xp: typeof data.xp === "number" ? data.xp : undefined,
+      damageType: typeof data.damageType === "string" ? data.damageType : undefined,
     };
   } catch {
     return null;
@@ -640,15 +658,54 @@ async function resolveSlots(
     if (c.kind === "player" && living.includes(c)) {
       c.dodging = fight.dodging = fight.disengaged = fight.actionUsed = false;
       fight.movement = { used: 0, max: MOVEMENT_PER_TURN };
+      for (const exp of tickConditions(c)) chips.push(`${c.name} is no longer ${exp}.`);
+      const burn = burnTick(fight, c.pos ?? null);
+      if (burn > 0) {
+        const uid = owner(session, c);
+        const sheet = uid ? session.characters[uid] : undefined;
+        if (sheet) {
+          const hp = Math.max(0, sheet.hp - burn);
+          setCharacter(session, uid, { ...sheet, hp });
+          chips.push(`${sheet.name} burns for ${burn} fire damage.`);
+        }
+      }
+      tickSurfaces(fight);
       return;
     }
     if (c.kind === "monster" && c.alive) {
       c.reacted = false;
+      for (const exp of tickConditions(c)) chips.push(`${c.name} is no longer ${exp}.`);
+      const burn = burnTick(fight, c.pos);
+      if (burn > 0) {
+        c.hp = Math.max(0, c.hp - burn);
+        chips.push(`${c.name} burns for ${burn} fire damage.`);
+        if (c.hp <= 0) {
+          c.alive = false;
+          chips.push(`The ${c.name} falls!`);
+          if (allMonstersDown(fight)) {
+            fight.active = false;
+            await awardCombatXpAndMark(session, fight, chips);
+            lines.push("The last foe collapses.");
+            return;
+          }
+          step();
+          continue;
+        }
+      }
+      if (hasCondition(c, "paralyzed")) {
+        chips.push(`${c.name} is paralyzed and cannot act.`);
+        await pause(400);
+        step();
+        continue;
+      }
+      if (hasCondition(c, "grappled")) {
+        chips.push(`${c.name} is held fast and cannot move.`);
+      }
       const gap = (h: PlayerCombatant) => (c.pos && h.pos ? distance(c.pos, h.pos) : 0);
       const target = living.sort((a, b) => gap(a) - gap(b))[0]!;
       const uid = owner(session, target);
       const start = c.pos;
-      if (target.pos) closeDistance(fight, c, target.pos, lines);
+      if (target.pos && !hasCondition(c, "grappled")) closeDistance(fight, c, target.pos, lines);
       const stride = start && c.pos ? distance(start, c.pos) : 0;
       fight.lastExchange = `${c.name} → ${target.name} · ${Math.round(stride / 10)} ft moved`;
       // Keep this initiative card active long enough to see the approach and its own result.
@@ -711,17 +768,21 @@ function monsterSlotStrike(
   lines: string[],
   opts: { chipLabel?: string; line?: string } = {},
 ): boolean {
+  const heroC = heroes(combat).find((h) => owner(session, h) === actorUserId);
   const mResult = monsterAttack(
     actor,
     monster,
-    !!heroes(combat).find((h) => owner(session, h) === actorUserId)?.dodging,
+    !!heroC?.dodging,
+    monster,
+    heroC?.conditions,
   );
   animate(combat,{actor:monster.id,kind:"dagger",target:heroes(combat).find(h=>owner(session,h)===actorUserId)?.pos,amount:mResult.damage});
   actor.hp = mResult.characterHpAfter;
   setCharacter(session, actorUserId, actor);
   combat.lastAction = "monster";
+  const advNote = mResult.advantage ? " · advantage" : mResult.disadvantage ? " · disadvantage" : "";
   chips.push(
-    `${monster.name} vs ${actor.name} ${opts.chipLabel ?? "attacks"}: ${mResult.hit ? "HIT" : "MISS"} · ${mResult.attackRoll} vs AC ${actor.ac}${mResult.disadvantage ? " · disadvantage" : ""} · damage ${mResult.damage} (${mResult.dmgBreakdown})`,
+    `${monster.name} vs ${actor.name} ${opts.chipLabel ?? "attacks"}: ${mResult.hit ? (mResult.crit ? "CRIT" : "HIT") : "MISS"}${advNote} · ${mResult.attackRoll} vs AC ${deriveCombat(actor).ac} · damage ${mResult.damage} (${mResult.dmgBreakdown})`,
   );
   lines.push(opts.line ?? `The ${monster.name} seizes its opening.`);
   return mResult.defeated;
@@ -741,6 +802,8 @@ export async function startCombat(
   if (resolving.has(session) || session.combat?.active) throw new Error("A fight is already in progress.");
 
   if (source?.scene === "kettle-cellar" && !session.flags.includes("cellar:open")) throw new Error("The brewer’s gate is locked.");
+  if (source?.scene === "kettle-cellar" && source.hotspotId === "monster-revenant" && !session.flags.includes("cellar:vault-chest"))
+    throw new Error("The far wall is silent — for now.");
   if (source && session.flags.includes(`slain:${source.scene}:${source.hotspotId}`))
     throw new Error("Encounter already cleared.");
   const actor0 = characterFor(session, actorUserId);
@@ -808,6 +871,191 @@ export async function startCombat(
  * the movement budget locally). `targetId` picks which monster the attack
  * swings at; a pack requires an explicit target.
  */
+/** XP thresholds — index = level - 1. BG3-flavoured fast advancement. */
+export const XP_THRESHOLDS = [0, 100, 300, 600, 1000, 1500];
+export const MAX_LEVEL = XP_THRESHOLDS.length;
+
+export function xpForLevel(level: number): number {
+  return XP_THRESHOLDS[Math.min(Math.max(level - 1, 0), XP_THRESHOLDS.length - 1)]!;
+}
+export function levelForXp(xp: number): number {
+  let level = 1;
+  for (let i = 0; i < XP_THRESHOLDS.length; i++) if (xp >= XP_THRESHOLDS[i]!) level = i + 1;
+  return level;
+}
+
+/** Award XP to every hero in the fight and level them up if they cross a threshold. */
+function awardCombatXp(session: GameSession, combat: CombatState, chips: string[]) {
+  const xp = combatXp(combat);
+  if (xp <= 0) return;
+  for (const h of heroes(combat)) {
+    const uid = owner(session, h);
+    if (!uid) continue;
+    const sheet = session.characters[uid];
+    if (!sheet) continue;
+    const before = sheet.level ?? 1;
+    const newXp = (sheet.xp ?? 0) + xp;
+    const after = levelForXp(newXp);
+    const conMod = abilityMod(sheet.stats.con);
+    let hp = sheet.hp;
+    let maxHp = sheet.maxHp;
+    let gained = 0;
+    if (after > before) {
+      for (let l = before; l < after; l++) {
+        const gain = Math.max(1, 5 + conMod);
+        maxHp += gain;
+        hp = Math.min(maxHp, hp + gain);
+        gained++;
+      }
+    }
+    const updated: typeof sheet = { ...sheet, xp: newXp, level: after, maxHp, hp };
+    if (after > before && updated.spellSlots) updated.spellSlots = maxSlots(updated.charClass, after);
+    setCharacter(session, uid, updated);
+    chips.push(`+${xp} XP${gained ? ` · ${sheet.name} reaches level ${after}!` : ""}`);
+  }
+}
+
+/** XP + slain/quest flags, shared by every victory path. */
+async function awardCombatXpAndMark(session: GameSession, combat: CombatState, chips: string[]) {
+  if (combat.source) {
+    const slainFlag = `slain:${combat.source.scene}:${combat.source.hotspotId}`;
+    if (!(session.flags ?? []).includes(slainFlag)) session.flags = [...(session.flags ?? []), slainFlag];
+    const questFlag = `quest:felled:${combat.source.hotspotId}`;
+    if (!(session.flags ?? []).includes(questFlag)) session.flags = [...(session.flags ?? []), questFlag];
+  }
+  awardCombatXp(session, combat, chips);
+}
+
+/** End-of-fight bookkeeping: XP, slain flag, quest flag. */
+async function winCombat(
+  session: GameSession,
+  _actorUserId: string | null,
+  _actor: Character,
+  combat: CombatState,
+  lines: string[],
+  chips: string[],
+  finish: (narrative: string) => Promise<GameSession>,
+): Promise<GameSession> {
+  combat.active = false;
+  await awardCombatXpAndMark(session, combat, chips);
+  return finish(lines.join(" "));
+}
+
+/** Burning damage from standing in fire at the start of a turn. */
+function burnTick(combat: CombatState, pos: { x: number; y: number } | null): number {
+  if (!pos) return 0;
+  let total = 0;
+  for (const s of combat.surfaces ?? []) {
+    if (s.kind !== "fire") continue;
+    if (Math.hypot(s.x - pos.x, s.y - pos.y) <= s.r) total += rollDice(6, 1, 0).total;
+  }
+  return total;
+}
+
+/** Fire surfaces burn down over time. */
+function tickSurfaces(combat: CombatState) {
+  if (!combat.surfaces?.length) return;
+  for (const s of combat.surfaces) if (s.kind === "fire") s.rounds -= 1;
+  combat.surfaces = combat.surfaces.filter((s) => s.kind === "oil" || s.rounds > 0);
+}
+
+/** Ignite any oil surface under/near a point (fire damage does this). */
+function igniteSurfaces(combat: CombatState, at: { x: number; y: number } | null, chips: string[]) {
+  for (const s of combat.surfaces ?? []) {
+    if (s.kind !== "oil") continue;
+    if (at && Math.hypot(s.x - at.x, s.y - at.y) > s.r + 20) continue;
+    s.kind = "fire";
+    s.rounds = 2;
+    chips.push("The oil ignites!");
+  }
+}
+
+/**
+ * Resolve a cast spell against its target. Damage/healing/conditions are applied
+ * here; the caller handles slots, action economy and narration.
+ */
+function resolveCast(
+  session: GameSession,
+  caster: Character,
+  casterUserId: string | null,
+  spell: import("./spells.js").SpellDef,
+  slotLevel: number,
+  target: MonsterCombatant,
+  combat: CombatState,
+  chips: string[],
+  lines: string[],
+  opts: { hidden?: boolean } = {},
+): string {
+  const slotNote = spell.level > 0 ? ` (level ${slotLevel} slot)` : "";
+  const dc = spellSaveDC(caster);
+  const bless = combat.bless ? 1 : 0;
+
+  if (spell.kind === "attack") {
+    const roll = rollD20(spellAttackMod(caster) + bless, { advantage: !!opts.hidden });
+    const crit = roll.natural === 20;
+    const hit = crit || roll.total >= target.ac;
+    if (spell.damage) {
+      const base = spell.damage;
+      const extra = Math.max(0, slotLevel - spell.level) * (base.perSlotAbove ?? 0);
+      const diceCount = (base.dice[0] + extra) * (crit ? 2 : 1);
+      const dmg = rollDice(base.dice[1], diceCount, 0);
+      const total = hit ? dmg.total : 0;
+      if (hit) {
+        target.hp = Math.max(0, target.hp - total);
+        target.alive = target.hp > 0;
+      }
+      if (base.type === "fire" && hit) igniteSurfaces(combat, target.pos, chips);
+      chips.push(
+        `${spell.name}${slotNote}: ${hit ? (crit ? "CRIT" : "HIT") : "MISS"} · ${roll.total} vs AC ${target.ac}` +
+          (hit ? ` · ${total} ${base.type} damage` : ""),
+      );
+      if (!target.alive) lines.push(`The ${target.name} falls!`);
+      return `${caster.name} casts ${spell.name}.`;
+    }
+  } else if (spell.kind === "save") {
+    const saveMod = target.dexMod ?? 0;
+    const save = rollD20(saveMod, {});
+    const saved = save.total >= dc;
+    const saveLabel = (spell.save ?? "dex").toUpperCase();
+    let dealt = 0;
+    if (spell.damage) {
+      const base = spell.damage;
+      const extra = Math.max(0, slotLevel - spell.level) * (base.perSlotAbove ?? 0);
+      const dmg = rollDice(base.dice[1], base.dice[0] + extra, 0);
+      dealt = saved ? Math.floor(dmg.total / 2) : dmg.total;
+      target.hp = Math.max(0, target.hp - dealt);
+      target.alive = target.hp > 0;
+      if (base.type === "fire") igniteSurfaces(combat, target.pos, chips);
+    }
+    if (spell.condition && !saved) {
+      addCondition(target, spell.condition.id as ConditionId, spell.condition.rounds);
+    }
+    chips.push(
+      `${spell.name}${slotNote}: ${saveLabel} save ${save.total} vs DC ${dc} · ${saved ? "SAVED" : "FAILED"}` +
+        (spell.damage ? ` · ${dealt} ${spell.damage.type} damage` : "") +
+        (spell.condition && !saved ? ` · ${target.name} is ${spell.condition.id}` : ""),
+    );
+    if (!target.alive) lines.push(`The ${target.name} falls!`);
+    return `${caster.name} casts ${spell.name}.`;
+  } else if (spell.kind === "auto") {
+    if (spell.heal) {
+      const heal = spellHeal(spell, slotLevel, spellcastingAbilityMod(caster));
+      const before = caster.hp;
+      caster.hp = Math.min(caster.maxHp, caster.hp + heal.total);
+      setCharacter(session, casterUserId, caster);
+      chips.push(`${spell.name}${slotNote}: +${caster.hp - before} HP (${caster.hp}/${caster.maxHp})`);
+      return `${caster.name} weaves ${spell.name}.`;
+    }
+    if (spell.id === "bless") {
+      combat.bless = { by: casterUserId ?? "party", rounds: 10 };
+      chips.push(`${spell.name}${slotNote}: the party's attacks and saves gain +1d4`);
+      return `${caster.name} speaks a blessing over the party.`;
+    }
+  }
+  chips.push(`${spell.name} fizzles.`);
+  return `${caster.name} casts ${spell.name}.`;
+}
+
 export async function combatPlayerAction(
   sessionId: string,
   actorUserId: string | null,
@@ -816,6 +1064,7 @@ export async function combatPlayerAction(
   playerPos?: { x: number; y: number } | null,
   targetId?: string | null,
   path: Point[] = [],
+  extra?: { spell?: string; slot?: number },
 ): Promise<GameSession> {
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found. Start a new adventure.");
@@ -826,6 +1075,8 @@ export async function combatPlayerAction(
   const actor = characterFor(session, actorUserId);
   const lines: string[] = [];
   const chips: string[] = [];
+  const spellId = extra?.spell;
+  const spellSlot = extra?.slot;
 
   const init = combat.initiative!;
   const hero = heroes(combat).find((h) => h.id === init.order[init.cursor]);
@@ -852,13 +1103,20 @@ export async function combatPlayerAction(
     (hero.windUsed || actor.charClass.toLowerCase() !== "fighter" || actor.hp >= actor.maxHp)
   )
     throw new Error("Second Wind unavailable.");
-  if (action !== "move" && action !== "end-turn" && action !== "second-wind" && combat.actionUsed) throw new Error("Action already spent.");
+  if (!["move", "end-turn", "second-wind"].includes(action) && combat.actionUsed) throw new Error("Action already spent.");
   const foes = livingMonsters(combat);
   const target = foes.find((m) => m.id === targetId) ?? (!targetId && foes.length === 1 ? foes[0] : null);
-  if (action === "attack") {
+  const attackDerived = deriveCombat(actor);
+  const attackReach = attackDerived.ranged ? (attackDerived.weaponRangeFt ?? 6) * PX_PER_FT : REACH_PX;
+  const castSpell = action === "cast" ? (spellId ? SPELL_BY_ID.get(spellId) : undefined) : undefined;
+  if (action === "cast" && !castSpell) throw new Error("Unknown spell.");
+  if (castSpell && !knownSpells(actor.charClass).some((sp) => sp.id === castSpell.id))
+    throw new Error(`${actor.name} does not know ${castSpell.name}.`);
+  if (action === "attack" || (action === "cast" && castSpell?.kind !== "auto")) {
     if (!target) throw new Error("Select a living enemy.");
-    if (target.pos && (!playerPos || distance(target.pos, playerPos) > REACH_PX))
-      throw new Error("Out of reach — move closer.");
+    const reach = action === "cast" ? (castSpell!.rangeFt ?? 6) * PX_PER_FT : attackReach;
+    if (target.pos && (!playerPos || distance(target.pos, playerPos) > reach))
+      throw new Error(action === "cast" ? "Out of range." : "Out of reach — move closer.");
   }
   combat.movement.used = Math.min(used, combat.movement.max);
   if (playerPos && combat.source) hero.pos = { x: playerPos.x, y: playerPos.y };
@@ -905,28 +1163,57 @@ export async function combatPlayerAction(
   // --- The player's action for this turn ---
   if (action !== "end-turn") {
     combat.actionUsed = true;
-    if(action !== "attack") animate(combat,{actor:actorUserId??"",kind:action});
+    if(action !== "attack" && action !== "cast" && action !== "oil") animate(combat,{actor:actorUserId??"",kind:action});
     if (action === "attack" && target) {
       combat.lastAction = "player";
-      const result = playerAttack(actor, combat, target);
+      const result = playerAttack(actor, combat, target, {
+        hidden: !!session.hidden,
+        melee: !attackDerived.ranged,
+        attacker: hero,
+      });
+      if (session.hidden) {
+        session.hidden = undefined; // attacking breaks cover
+      }
+      if (result.damageType === "fire") igniteSurfaces(combat, target.pos, chips);
       animate(combat,{actor:actorUserId??"",kind:actor.charClass === "Rogue"?"dagger":"sword",target:target.pos,amount:result.damage});
+      const advNote = result.advantage ? " · advantage" : result.disadvantage ? " · disadvantage" : "";
       chips.push(
-        `Attack vs ${target.name}: ${result.hit ? "HIT" : "MISS"} · ${result.attackRoll} vs AC ${target.ac} · damage ${result.damage} (${result.dmgBreakdown})`,
+        `${result.weapon} vs ${target.name}: ${result.hit ? (result.crit ? "CRIT" : "HIT") : "MISS"}${advNote} · ${result.attackRoll} vs AC ${target.ac} · damage ${result.damage} (${result.dmgBreakdown})`,
       );
       lines.push(`You attack the ${target.name}.`);
       if (result.targetDefeated) {
         lines.push(`The ${target.name} falls!`);
       }
       if (result.allDown) {
-        combat.active = false;
-        // World encounter won — the spot stays cleared for the rest of the session
-        if (combat.source) {
-          const slainFlag = `slain:${combat.source.scene}:${combat.source.hotspotId}`;
-          if (!(session.flags ?? []).includes(slainFlag)) session.flags = [...(session.flags ?? []), slainFlag];
-        }
-        await finish(lines.join(" "));
-        return session;
+        return await winCombat(session, actorUserId, actor, combat, lines, chips, finish);
       }
+    } else if (action === "cast" && castSpell && (castSpell.kind === "auto" || target)) {
+      combat.lastAction = "player";
+      let slotUsed = 0;
+      if (castSpell.level > 0) {
+        // Default: lowest slot that can hold the spell; client may request a higher one.
+        const wanted = spellSlot ?? castSpell.level;
+        const available = [3, 2, 1].filter((l) => l >= castSpell.level && (actor.spellSlots?.[String(l)] ?? 0) > 0);
+        slotUsed = spellSlot ?? (available.includes(wanted) ? wanted : Math.min(...available, 99));
+        if (!slotUsed || slotUsed < castSpell.level) throw new Error(`No spell slot of level ${castSpell.level} or higher left.`);
+        if (!spendSlot(actor, slotUsed)) throw new Error(`No level ${slotUsed} spell slots left.`);
+      }
+      const castLine = resolveCast(session, actor, actorUserId, castSpell, slotUsed, target as MonsterCombatant, combat, chips, lines, { hidden: !!session.hidden });
+      lines.push(castLine);
+      setCharacter(session, actorUserId, actor); // persist slot spend + heals
+      if (allMonstersDown(combat)) {
+        return await winCombat(session, actorUserId, actor, combat, lines, chips, finish);
+      }
+    } else if (action === "oil") {
+      // Pour oil at your feet: creates a slick surface. Ignited by fire damage.
+      const item = actor.inventory.find((i) => findItem(i)?.id === "oil-flask");
+      if (!item) throw new Error("No oil flask in your pack.");
+      if (!hero.pos) throw new Error("You need to be somewhere to pour it.");
+      actor.inventory.splice(actor.inventory.indexOf(item), 1);
+      combat.surfaces = [...(combat.surfaces ?? []), { id: `oil-${Date.now()}`, kind: "oil", x: hero.pos.x, y: hero.pos.y, r: 70, rounds: 99 }];
+      chips.push("Oil poured — a slick spreads across the floor");
+      lines.push("You upend the flask; oil pools across the stones.");
+      animate(combat, { actor: actorUserId ?? "", kind: "disengage" });
     } else if (action === "dash") {
       // Dash doubles the turn's budget; ground already covered still counts
       combat.movement = { used: combat.movement.used, max: MOVEMENT_PER_TURN * 2 };
@@ -964,15 +1251,31 @@ export async function endCombat(sessionId: string): Promise<GameSession> {
 export async function restCharacter(
   sessionId: string,
   actorUserId: string | null,
+  kind: "short" | "long" = "short",
 ): Promise<GameSession> {
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found.");
   const actor = characterFor(session, actorUserId);
   if (participating(session,actorUserId)) throw new Error("Cannot rest during combat.");
-  const healed = Math.min(actor.maxHp - actor.hp, 10);
-  actor.hp = Math.min(actor.maxHp, actor.hp + healed);
-  setCharacter(session, actorUserId, actor);
-  const chip = `Rest — +${healed} HP (${actor.hp}/${actor.maxHp})`;
+  if (kind === "long") {
+    // Long rest: full heal, slots restored, most conditions cleared.
+    const restored = { ...actor, hp: actor.maxHp, spellSlots: maxSlots(actor.charClass, actor.level ?? 1) };
+    setCharacter(session, actorUserId, restored);
+    const chip = `Long rest — fully restored (${restored.maxHp}/${restored.maxHp} HP, spell slots renewed)`;
+    session.uiMessages.push({ role: "assistant", content: chip, chip });
+    await persist(session);
+    return session;
+  }
+  // Short rest: heal a hit-die chunk (d8 + CON) and refresh one level-1 slot for casters.
+  const conMod = abilityMod(actor.stats.con);
+  const healed = Math.min(actor.maxHp - actor.hp, Math.max(1, 4 + 1 + conMod));
+  const slots = actor.spellSlots ? { ...actor.spellSlots } : undefined;
+  if (slots && slots["1"] !== undefined) {
+    const max = maxSlots(actor.charClass, actor.level ?? 1)["1"] ?? 0;
+    slots["1"] = Math.min(max, (slots["1"] ?? 0) + 1);
+  }
+  setCharacter(session, actorUserId, { ...actor, hp: actor.hp + healed, ...(slots ? { spellSlots: slots } : {}) });
+  const chip = `Short rest — +${healed} HP (${actor.hp + healed}/${actor.maxHp})`;
   session.uiMessages.push({ role: "assistant", content: chip, chip });
   await persist(session);
   return session;
@@ -1053,7 +1356,7 @@ export async function endNpcTalk(sessionId: string, npcId: string) {
 export async function npcAction(
   session: GameSession,
   uid: string | null,
-  input: { npcId: string; action: string; item?: string },
+  input: { npcId: string; action: string; item?: string; mode?: string },
 ) {
   if (participating(session, uid)) throw new Error("Finish the encounter first.");
   const actor = characterFor(session, uid);
@@ -1099,16 +1402,41 @@ export async function npcAction(
     }
   } else if (input.action === "trade") {
     const item = String(input.item ?? "");
-    if (!actor.inventory.includes(item)) throw new Error(`${actor.name} isn't carrying a ${item}.`);
-    if (!(npc.wants ?? []).includes(item)) throw new Error(`${npc.name} has no use for a ${item}.`);
-    const give = npcInv[0];
-    if (!give) throw new Error(`${npc.name} has nothing left to trade.`);
-    actor.inventory.splice(actor.inventory.indexOf(item), 1);
-    npcInv.shift();
-    state[npc.id] = { inventory: [...npcInv] };
-    actor.inventory.push(give);
-    chip = `Trade · ${item} → ${give}`;
-    text = `${actor.name} passes over the ${item}. ${npc.name} slides a ${give} across in return, no questions asked.`;
+    const mode = String(input.mode ?? "barter"); // "barter" (wants-based) | "sell" | "buy"
+    if (mode === "buy") {
+      // Buy from the NPC's stock at catalog price
+      const wanted = String(input.item ?? "");
+      const idx = npcInv.findIndex((i) => i.toLowerCase() === wanted.toLowerCase());
+      if (idx < 0) throw new Error(`${npc.name} isn't selling that.`);
+      const price = itemPrice(npcInv[idx]!);
+      if ((actor.gold ?? 0) < price) throw new Error(`Not enough gold — ${price} gp for ${npcInv[idx]}.`);
+      npcInv.splice(idx, 1);
+      state[npc.id] = { inventory: [...npcInv] };
+      actor.inventory.push(npcInv[idx]!);
+      actor.gold = (actor.gold ?? 0) - price;
+      chip = `Bought ${npcInv[idx] ?? wanted} for ${price} gp`;
+      text = `${actor.name} counts out ${price} gold. ${npc.name} slides the ${wanted} across.`;
+    } else if (mode === "sell") {
+      if (!actor.inventory.includes(item)) throw new Error(`${actor.name} isn't carrying a ${item}.`);
+      const price = sellPrice(item);
+      actor.inventory.splice(actor.inventory.indexOf(item), 1);
+      actor.gold = (actor.gold ?? 0) + price;
+      npcInv.push(item);
+      state[npc.id] = { inventory: [...npcInv] };
+      chip = `Sold ${item} for ${price} gp`;
+      text = `${actor.name} hands over the ${item}. ${npc.name} pays ${price} gold without haggling.`;
+    } else {
+      if (!actor.inventory.includes(item)) throw new Error(`${actor.name} isn't carrying a ${item}.`);
+      if (!(npc.wants ?? []).includes(item)) throw new Error(`${npc.name} has no use for a ${item}.`);
+      const give = npcInv[0];
+      if (!give) throw new Error(`${npc.name} has nothing left to trade.`);
+      actor.inventory.splice(actor.inventory.indexOf(item), 1);
+      npcInv.shift();
+      state[npc.id] = { inventory: [...npcInv] };
+      actor.inventory.push(give);
+      chip = `Trade · ${item} → ${give}`;
+      text = `${actor.name} passes over the ${item}. ${npc.name} slides a ${give} across in return, no questions asked.`;
+    }
   } else {
     throw new Error("Unknown action.");
   }
@@ -1184,6 +1512,7 @@ export async function explore(session: GameSession, uid: string | null, id: stri
     const trap = id.startsWith("arrow-");
     if (distance(pos, h) > (h.radius ?? 40) * (trap ? 1 : 1.6)) throw new Error("Move closer.");
     if (id === "recipe") {
+      if (!flags.includes("cellar:recipe-read")) session.flags = [...flags, "cellar:recipe-read"];
       chip = "The brewer’s verse";
       text =
         "First let the clouds fill my kettle. Next pour in the golden harvest. Only then may the hearth wake.\nThree seals, one brew. A sour note starts the song again.";
@@ -1346,6 +1675,97 @@ export async function sendPlayerMessage(
   return session;
 }
 
+/**
+ * Quest journal, derived from session flags. The mystery is the spine; the
+ * Shadow Clan parcel is the side thread. Keep this deterministic — the LLM
+ * narrates, but flags are the truth.
+ */
+export type QuestState = {
+  id: string;
+  title: string;
+  detail: string;
+  status: "active" | "complete";
+  steps: { label: string; done: boolean }[];
+};
+
+const QUEST_DEFS: Array<{ id: string; title: string; detail: string; steps: { label: string; flag: string }[] }> = [
+  {
+    id: "marsa",
+    title: "The Murder of Marsa Vanily",
+    detail: "No wound, only frost. Find out who killed the crystal merchant — and why.",
+    steps: [
+      { label: "Examine the scene at the Twisted Tea Kettle", flag: "clue:frost" },
+      { label: "Find the missing ledger page", flag: "clue:ledger-page" },
+      { label: "Identify the Shadow Clan courier", flag: "clue:courier" },
+      { label: "Uncover what the Sky Wardens are hiding", flag: "clue:sky-wardens" },
+      { label: "Gather every clue in the case", flag: "clue:mirror" },
+    ],
+  },
+  {
+    id: "cellar",
+    title: "The Brewer's Vault",
+    detail: "Something is locked below the Kettle. The seals, the goblin, the brass chest.",
+    steps: [
+      { label: "Read the brewer's verse", flag: "cellar:recipe-read" },
+      { label: "Open the brewer's gate", flag: "cellar:open" },
+      { label: "Deal with the vault goblin", flag: "slain:kettle-cellar:vault-guard" },
+      { label: "Open the brass chest", flag: "cellar:vault-chest" },
+    ],
+  },
+  {
+    id: "docks",
+    title: "Trouble at the Docks",
+    detail: "Something is moving crates that are too heavy to be honest.",
+    steps: [{ label: "Clear the goblins from the docks", flag: "slain:docks:monster-goblin" }],
+  },
+];
+
+function questState(session: GameSession): QuestState[] {
+  const flags = new Set(session.flags ?? []);
+  return QUEST_DEFS.map((q) => {
+    const steps = q.steps.map((s) => ({ label: s.label, done: flags.has(s.flag) }));
+    const done = steps.filter((s) => s.done).length;
+    return {
+      id: q.id,
+      title: q.title,
+      detail: q.detail,
+      status: done === steps.length ? "complete" : "active",
+      steps,
+    };
+  });
+}
+
+/** Equip or unequip a weapon/armor/shield by item name from the actor's inventory. */
+export async function equipItem(
+  session: GameSession,
+  actorUserId: string | null,
+  slot: "weapon" | "armor" | "shield",
+  item: string | null,
+): Promise<GameSession> {
+  const actor = characterFor(session, actorUserId);
+  const equipped = { ...(actor.equipped ?? {}) };
+  if (item === null) {
+    delete equipped[slot];
+  } else {
+    const owned = actor.inventory.find((i) => i.toLowerCase() === item.toLowerCase());
+    if (!owned) throw new Error(`${actor.name} isn't carrying a ${item}.`);
+    const def = findItem(owned);
+    const ok = slot === "weapon" ? def?.type === "weapon" : slot === "armor" ? def?.type === "armor" : def?.type === "shield";
+    if (!ok) throw new Error(`${owned} isn't ${slot === "weapon" ? "a weapon" : slot === "armor" ? "armor" : "a shield"}.`);
+    equipped[slot] = owned;
+  }
+  const updated = { ...actor, equipped };
+  // Recompute sheet-facing stats from gear
+  const { deriveCombat } = await import("./derived.js");
+  const d = deriveCombat(updated);
+  updated.ac = d.ac;
+  updated.attackBonus = d.attackBonus;
+  updated.damageDice = d.damageDice;
+  setCharacter(session, actorUserId, updated);
+  await persist(session);
+  return session;
+}
+
 export function publicSession(session: GameSession) {
   return {
     id: session.id,
@@ -1372,6 +1792,7 @@ export function publicSession(session: GameSession) {
     ready: session.ready ?? [],
     diceHistory: session.diceHistory,
     knownClues: (session.flags ?? []).filter((f) => f.startsWith("clue:")).map((f) => f.slice(5)),
+    quests: questState(session),
     // Monster hotspots defeated this session ("scene:hotspotId") — stay cleared
     slainSpots: (session.flags ?? []).filter((f) => f.startsWith("slain:")).map((f) => f.slice(6)),
     combat: session.combat
@@ -1391,6 +1812,8 @@ export function publicSession(session: GameSession) {
                   appearance: characterFor(session, owner(session, c)).appearance,
                   hp: characterFor(session, owner(session, c)).hp,
                   maxHp: characterFor(session, owner(session, c)).maxHp,
+                  conditions: c.conditions ?? [],
+                  concentrating: c.concentrating ?? null,
                 }
               : {
                   id: c.id,
@@ -1407,6 +1830,9 @@ export function publicSession(session: GameSession) {
                   alive: c.alive,
                   reacted: !!c.reacted,
                   initiative: c.initiative,
+                  conditions: c.conditions ?? [],
+                  concentrating: c.concentrating ?? null,
+                  xp: c.xp ?? 0,
                 },
           ),
           round: session.combat.round,
@@ -1415,6 +1841,8 @@ export function publicSession(session: GameSession) {
           disengaged: session.combat.disengaged === true,
           actionUsed: session.combat.actionUsed === true,
           movement: session.combat.movement ?? { used: 0, max: 300 },
+          surfaces: session.combat.surfaces ?? [],
+          bless: session.combat.bless ?? null,
           // which spot the encounter came from (slain tracking)
           source: session.combat.source ?? null,
         }

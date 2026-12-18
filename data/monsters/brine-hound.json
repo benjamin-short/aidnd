@@ -1,0 +1,11 @@
+{
+  "name": "Brine Hound",
+  "hp": 9,
+  "ac": 13,
+  "attackBonus": 4,
+  "damageDice": [1, 6],
+  "dexMod": 3,
+  "xp": 100,
+  "damageType": "piercing",
+  "notes": "A dockside stray gone feral — fast, low, and all teeth."
+}

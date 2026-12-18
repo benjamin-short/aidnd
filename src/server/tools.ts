@@ -17,6 +17,28 @@ export function rollDice(
   return { total, rolls, modifier, numDice, sides };
 }
 
+export type D20Result = {
+  rolls: number[];
+  /** The kept die (after advantage/disadvantage) */
+  natural: number;
+  total: number;
+  advantage: boolean;
+  disadvantage: boolean;
+};
+
+/** Roll a d20 with advantage/disadvantage cancellation (both = straight roll). */
+export function rollD20(modifier = 0, opts: { advantage?: boolean; disadvantage?: boolean } = {}): D20Result {
+  const adv = !!opts.advantage && !opts.disadvantage;
+  const dis = !!opts.disadvantage && !opts.advantage;
+  const a = 1 + Math.floor(Math.random() * 20);
+  if (!adv && !dis) {
+    return { rolls: [a], natural: a, total: a + modifier, advantage: false, disadvantage: false };
+  }
+  const b = 1 + Math.floor(Math.random() * 20);
+  const natural = adv ? Math.max(a, b) : Math.min(a, b);
+  return { rolls: [a, b], natural, total: natural + modifier, advantage: adv, disadvantage: dis };
+}
+
 export type ActionResult = {
   kind: "attack" | "check" | "damage" | "heal" | "roll";
   label: string;

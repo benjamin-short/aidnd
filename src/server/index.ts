@@ -404,6 +404,7 @@ app.post("/api/session/:id/npc-action", async (c) => {
       npcId: String(body?.npcId ?? ""),
       action: String(body?.action ?? ""),
       item: typeof body?.item === "string" ? body.item : undefined,
+      mode: typeof body?.mode === "string" ? body.mode : undefined,
     });
     return c.json({ ...publicSession(session), model: config.omlx.model });
   } catch (err) {
@@ -896,7 +897,7 @@ app.post("/api/session/:id/combat/turn", async (c) => {
   }
   const body = await c.req.json().catch(() => ({}));
   const action = String(body?.action ?? "attack");
-  if (!["attack", "move", "skip-offline", "second-wind", "dash", "disengage", "dodge", "end-turn"].includes(action)) {
+  if (!["attack", "move", "skip-offline", "second-wind", "dash", "disengage", "dodge", "end-turn", "cast", "oil"].includes(action)) {
     return c.json({ error: `Unknown combat action "${action}"` }, 400);
   }
   const movementUsed = typeof body?.movementUsed === "number" ? body.movementUsed : undefined;
@@ -911,6 +912,8 @@ app.post("/api/session/:id/combat/turn", async (c) => {
     return c.json({ error: "Invalid movement path" }, 400);
   }
   const targetId = typeof body?.targetId === "string" ? body.targetId : undefined;
+  const spell = typeof body?.spell === "string" ? body.spell : undefined;
+  const slot = typeof body?.slot === "number" ? body.slot : undefined;
   try {
     const session = await combatPlayerAction(
       c.req.param("id"),
@@ -920,10 +923,30 @@ app.post("/api/session/:id/combat/turn", async (c) => {
       playerPos,
       targetId,
       path,
+      { spell, slot },
     );
     return c.json({ ...publicSession(session), model: config.omlx.model });
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+  }
+});
+
+app.post("/api/session/:id/equip", async (c) => {
+  const user = await optionalUser(c);
+  const session = await loadOrRemember(c.req.param("id"));
+  if (!session || !isPlayer(session, user?.id ?? null)) return c.json({ error: "Not a player" }, 403);
+  const body = await c.req.json().catch(() => ({}));
+  const slot = String(body?.slot ?? "");
+  if (slot !== "weapon" && slot !== "armor" && slot !== "shield") {
+    return c.json({ error: "slot must be weapon, armor or shield" }, 400);
+  }
+  const item = typeof body?.item === "string" ? body.item : null;
+  try {
+    const { equipItem } = await import("./sessions.js");
+    const updated = await equipItem(session, user?.id ?? null, slot, item);
+    return c.json({ ...publicSession(updated), model: config.omlx.model });
+  } catch (err) {
+    return c.json({ error: err instanceof Error ? err.message : "Equip failed" }, 400);
   }
 });
 
@@ -934,7 +957,9 @@ app.post("/api/session/:id/rest", async (c) => {
     return c.json({ error: "Not a player in this session" }, 403);
   }
   try {
-    const session = await restCharacter(c.req.param("id"), user?.id ?? null);
+    const body = await c.req.json().catch(() => ({}));
+  const kind = body?.kind === "long" ? "long" : "short";
+  const session = await restCharacter(c.req.param("id"), user?.id ?? null, kind);
     return c.json({ ...publicSession(session), model: config.omlx.model });
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);

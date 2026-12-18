@@ -75,6 +75,8 @@ type Props = {
   onCombatSelect?: (id: string) => void;
   /** Throttled position sync (world coords + the location we're standing in) */
   onPositionChange?: (x: number, y: number, locationId: string) => void;
+  /** Oil/fire surfaces from the live fight (drawn on the floor) */
+  surfaces?: { id: string; kind: "oil" | "fire"; x: number; y: number; r: number }[];
   onInteractSprite?: (sprite: RemoteSprite) => void;
   onInteractNpc?: (hotspot: SceneHotspot) => void;
   /** alreadyFound = the clue was discovered before this interaction */
@@ -123,6 +125,7 @@ export function ScenePlayfield({
   combatFight,
   onCombatPosition,
   onCombatSelect,
+  surfaces,
   onPositionChange,
   onInteractSprite,
   onInteractNpc,
@@ -187,6 +190,7 @@ export function ScenePlayfield({
     combatFight: combatFight ?? null,
     onCombatPosition,
     onCombatSelect,
+    surfaces,
     onPositionChange,
     onInteractSprite,
     onInteractNpc,
@@ -218,6 +222,7 @@ export function ScenePlayfield({
     combatFight: combatFight ?? null,
     onCombatPosition,
     onCombatSelect,
+    surfaces,
     onPositionChange,
     onInteractSprite,
     onInteractNpc,
@@ -658,6 +663,7 @@ export function ScenePlayfield({
               : null,
             slainSpots: p.slainSpots,
             combatFight: p.combatFight ? { monsters: fightMonsters, hideHotspotId: p.combatFight.hideHotspotId } : null,
+            surfaces: p.surfaces,
             nearHotspot: p.inputLocked ? null : nearestThing(),
             sprites,
             dm:
