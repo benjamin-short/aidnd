@@ -292,6 +292,42 @@ export function characterSprite(
     if (mystic) stamp(17, 10, "q");
     if (headwear === "Feather cap") stamp(18, 9, "DDDD");
   }
+  // --- detail pass -------------------------------------------------------
+  // Small, deliberate stamps that add information to the same silhouette:
+  // brows, eye glints, nose/mouth, hair strands, collar, buttons, cuffs,
+  // belt buckle and boot laces. Every cell is a palette key, so the outline
+  // tracer and baker stay intact.
+  if (!flex) {
+    // face
+    stamp(9, 11, "HH", "HH");
+    stamp(15, 11, "HH", "HH");
+    stamp(9, 12, "w", "w");
+    stamp(15, 12, "w", "w");
+    stamp(13, 14, "S");            // nose
+    stamp(11, 15, "rrrr");         // mouth
+    stamp(10, 14, "nn");           // cheek light
+    // hair strands
+    stamp(9, 6, "ff", "f");
+    stamp(16, 7, "ff", "f");
+    stamp(8, 8, "f");
+    // collar + tunic seams + buttons
+    stamp(11, 17, "GGGG", "cccc");
+    stamp(10, 19, "d", "d", "d");
+    stamp(16, 19, "d", "d", "d");
+    stamp(13, 20, "y", "y", "y");
+    stamp(12, 23, "yy", "yy", "cc");
+    // sleeves + cuffs
+    stamp(5, 22, "cc", "BB");
+    stamp(17, 22, "cc", "BB");
+    // belt
+    stamp(9, 24, "kkkkkkkk", "yyyyyyyy");
+    // boot laces
+    stamp(8, foot - 3, "ww", "ww");
+    stamp(14, foot - 3, "ww", "ww");
+    stamp(7, foot - 1, "BBBBBB");
+    stamp(13, foot - 1, "BBBBBB");
+  }
+
   const trace = (ink: string) => {
     const old = grid.map((r) => r.join(""));
     grid.forEach((r, y) =>
@@ -313,6 +349,13 @@ export function characterSprite(
     {
       o: "#191421",
       "+": "#65ff83",
+      // detail tones
+      f: shade(hairColor, 0.3),
+      n: shade(skin, 0.16),
+      c: shade(tunic, 0.2),
+      d: shade(tunic, -0.5),
+      y: "#e8c050",
+      k: "#2a2018",
       e: gob ? "#edb42a" : "#241827",
       w: "#fff3d4",
       q: "#8dfbea",
