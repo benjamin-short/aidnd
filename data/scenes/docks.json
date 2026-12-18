@@ -126,6 +126,26 @@
       "x": 1100,
       "y": 850,
       "r": 10
+    },
+    {
+      "id": "stack-a",
+      "kind": "crate-stack",
+      "x": 640,
+      "y": 640,
+      "w": 64,
+      "h": 56,
+      "height": 48,
+      "label": "Crate stack"
+    },
+    {
+      "id": "stack-b",
+      "kind": "crate-stack",
+      "x": 1210,
+      "y": 560,
+      "w": 64,
+      "h": 56,
+      "height": 48,
+      "label": "Crate stack"
     }
   ],
   "hotspots": [

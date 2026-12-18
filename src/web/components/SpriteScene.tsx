@@ -49,6 +49,7 @@ export type SceneActionHandlers = {
     path?: {x:number;y:number}[],
     spell?: string,
     slot?: number,
+    item?: string,
   ) => Promise<Narration | void>;
   combatEnd: () => Promise<Narration | void>;
   /** Equip a weapon/armor/shield by item name (null unequips). */
@@ -250,13 +251,19 @@ export function SpriteScene({
   const reacting = useRef(false);
   const path = useRef<{ x: number; y: number }[]>([]);
   const [chosen, select] = useState<string | null>(null);
+  /** Attack targeting mode — press ATTACK to arm, click an enemy to confirm. */
+  const [attackMode, setAttackMode] = useState(false);
   /** Auto-approach: walk to an out-of-reach target, then swing on arrival. */
   const [approach, setApproach] = useState<{ targetId: string; x: number; y: number } | null>(null);
+  /** "Leave reach?" confirmation — set when the player tries to walk out of melee */
+  const [leaveReachOpen, setLeaveReachOpen] = useState(false);
+  const leaveReachOk = useRef(false);
   useEffect(() => {
     if (!combat?.active) {
       select(null);
       setCombatWalked(0);
       setApproach(null);
+      setAttackMode(false);
     } else setPlayerPos(livePosition.current);
   }, [combat?.active]);
   const foes = combat?.combatants.filter(isMonsterCombatant).filter((m) => m.alive) ?? [];
@@ -266,11 +273,28 @@ export function SpriteScene({
   const myTurn = !!hero && hero.id === current;
   useEffect(() => {
     path.current = [];
+    leaveReachOk.current = false;
+    setLeaveReachOpen(false);
   }, [combat?.round, current, combat?.active]);
+  // Attack targeting: click ATTACK, then click a foe — in reach swings now, out of reach auto-paths and swings on arrival.
+  const selectTarget = (id: string) => {
+    select(id);
+    if (!attackMode) return;
+    setAttackMode(false);
+    const t = foes.find((m) => m.id === id);
+    if (!t) return;
+    // Ranged weapons attack from their weapon range instead of closing in.
+    const weapon = (character.equipped?.weapon ?? "").toLowerCase();
+    const ranged = /bow|crossbow|sling/.test(weapon);
+    const rangePx = ranged ? 80 * 10 : COMBAT_REACH_PX;
+    const reach = playerPos && t.pos ? Math.hypot(playerPos.x - t.pos.x, playerPos.y - t.pos.y) : Infinity;
+    if (t.pos && reach > rangePx) {
+      setApproach({ targetId: t.id, x: t.pos.x, y: t.pos.y });
+    } else {
+      void menuActionsRef.current.combatTurn("attack");
+    }
+  };
   const target = foes.find((m) => m.id === chosen) ?? (foes.length === 1 ? foes[0] : null);
-  const inReach = target?.pos
-    ? !!playerPos && Math.hypot(playerPos.x - target.pos.x, playerPos.y - target.pos.y) <= COMBAT_REACH_PX
-    : null;
   // Switching targets (or losing one) cancels any auto-approach.
   useEffect(() => setApproach(null), [target?.id, target?.pos?.x, target?.pos?.y]);
   const fight =
@@ -461,6 +485,7 @@ export function SpriteScene({
     );
   };
 
+  const menuActionsRef = useRef({} as GameActions);
   const menuActions: GameActions = {
     attack: () => runAction("ATTACK", actions.attack),
     check: (skill) => runAction(`${skill.toUpperCase()} CHECK`, () => actions.check(skill)),
@@ -469,9 +494,9 @@ export function SpriteScene({
     drink: () => runAction("Health potion",()=>actions.explore("drink")),
     rest: () => runAction("REST", actions.rest),
     combatStart: () => runCombat(actions.combatStart),
-    combatTurn: (action, spell, slot) =>
+    combatTurn: (action, spell, slot, item) =>
       runCombat(async () => {
-        const result = await actions.combatTurn(action, combatWalked, playerPos, target?.id, path.current, spell, slot);
+        const result = await actions.combatTurn(action, combatWalked, playerPos, target?.id, path.current, spell, slot, item);
         path.current = [];
         return result;
       }),
@@ -479,32 +504,11 @@ export function SpriteScene({
     restKind: (kind) => runAction(kind === "long" ? "LONG REST" : "SHORT REST", () => actions.restKind(kind)),
     combatEnd: () => runCombat(actions.combatEnd),
   };
+  menuActionsRef.current = menuActions;
 
   return (
     <div className="sprite-scene px-play">
       <PixelHud character={character} combat={combat} hidden={hidden} onToggleHide={onToggleHide} onMenu={openMenu} menuOpen={menuOpen} />
-      {combat?.active && layout && !loadError && (
-        <CombatBar
-          combat={combat}
-          busy={busy || !!combat.resolving || !myTurn}
-          character={character}
-          heroId={hero?.id}
-          distances={Object.fromEntries(foes.flatMap(m => m.pos && playerPos ? [[m.id, Math.hypot(m.pos.x-playerPos.x,m.pos.y-playerPos.y)]] : []))}
-          targetId={target?.id ?? null}
-          onSelect={select}
-          walked={combatWalked}
-          inReach={inReach}
-          budgetLeft={Math.max(0, (combat.movement?.max ?? 300) - Math.max(combatWalked, combat.movement?.used ?? 0))}
-          onAction={(action) => {
-            // Out of reach but within the turn's budget? Walk in, then swing.
-            if (action === "attack" && target?.pos && inReach === false && !approach) {
-              setApproach({ targetId: target.id, x: target.pos.x, y: target.pos.y });
-              return;
-            }
-            menuActions.combatTurn(action);
-          }}
-        />
-      )}
       {loadError ? (
         <div className="px-panel playfield-error">
           <p className="error">{loadError}</p>
@@ -515,6 +519,7 @@ export function SpriteScene({
       ) : !layout ? (
         <p className="px-dim">Loading {locationId}…</p>
       ) : (
+        <div className="playfield-wrap">
         <ScenePlayfield
           layout={layout}
           myUserId={myUserId}
@@ -548,7 +553,11 @@ export function SpriteScene({
           combatOrigin={combat?.active ? hero?.pos : null}
           onCombatMovement={setCombatWalked}
           combatFight={fight}
-          onCombatSelect={select}
+          targeting={attackMode}
+          targetRadius={COMBAT_REACH_PX}
+          onCombatSelect={selectTarget}
+          confirmLeaveReach={leaveReachOk.current}
+          onConfirmLeaveReach={() => { if (!leaveReachOk.current) setLeaveReachOpen(true); }}
           onCombatPosition={(pos, walked) => {
             const from = livePosition.current;
             livePosition.current = pos;
@@ -587,6 +596,34 @@ export function SpriteScene({
           inputLocked={playing || (dialogOpen && !reply && !combat?.active) || readyOpen || menuOpen || busy || !!(hero && combat?.active && combat.resolving)}
           spawnFrom={spawnFrom}
         />
+        {combat?.active && (
+          <CombatBar
+            combat={combat}
+            busy={busy || !!combat.resolving || !myTurn}
+            character={character}
+            heroId={hero?.id}
+            distances={Object.fromEntries(foes.flatMap(m => m.pos && playerPos ? [[m.id, Math.hypot(m.pos.x-playerPos.x,m.pos.y-playerPos.y)]] : []))}
+            targetId={target?.id ?? null}
+            onSelect={selectTarget}
+            walked={combatWalked}
+            budgetLeft={Math.max(0, (combat.movement?.max ?? 300) - Math.max(combatWalked, combat.movement?.used ?? 0))}
+            attackMode={attackMode}
+            onAction={(action, spell, slot, item) => {
+              if (action === "attack") {
+                if (attackMode) { setAttackMode(false); return; }
+                setAttackMode(true);
+                return;
+              }
+              if (action === "use-item") {
+                // Items don't need a target unless they're scrolls with a target spell
+                menuActions.combatTurn("use-item", undefined, undefined, item);
+                return;
+              }
+              menuActions.combatTurn(action, spell, slot, item);
+            }}
+          />
+        )}
+        </div>
       )}
       {playing && <RingToss close={()=>setPlaying(false)}/>}
       {listeningNpcId && listeningTalk && npcs.get(listeningNpcId) && (
@@ -639,6 +676,20 @@ export function SpriteScene({
       {!menuOpen && (
         <PartyLog open={logOpen} toggle={() => setLogOpen(open => !open)} messages={messages}
           liveText={liveText} exchange={combat?.resolving ? combat.lastExchange : undefined} dm={dmName ?? "Narrator"} />
+      )}
+      {leaveReachOpen && (
+        <div className="confirm-overlay" role="dialog" aria-modal="true" aria-label="Leave melee range?">
+          <div className="confirm-box">
+            <h3>Leave melee range?</h3>
+            <p>Walking out of an enemy's reach provokes an opportunity attack. Move anyway?</p>
+            <div className="confirm-actions">
+              <button type="button" className="px-btn" onClick={() => setLeaveReachOpen(false)}>Stay</button>
+              <button type="button" className="px-btn red" onClick={() => { leaveReachOk.current = true; setLeaveReachOpen(false); }}>
+                Move anyway
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {error && <p className="px-toast" role="alert">{error}</p>}
       <div className="sprite-hud">

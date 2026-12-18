@@ -156,6 +156,7 @@ export function NpcDialog({ partyStream,sharedMessages, mode, npc, character, dm
   const dialog = (
         <div
           className={`npc-dialog panel${inline ? " inline-band" : wide ? " narrator-wide" : ""}`}
+          data-inline={inline ? "true" : undefined}
           role="dialog"
           aria-label={`${subtitle}: ${title}`}
         >

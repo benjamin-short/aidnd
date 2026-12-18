@@ -55,6 +55,10 @@ export type DrawState = {
   talkingNpc?: { id: string; x: number; y: number; facing: Facing; t: number } | null;
   /** Oil and fire on the ground (combat surfaces) */
   surfaces?: { id: string; kind: "oil" | "fire"; x: number; y: number; r: number }[];
+  /** Attack mode — draw the melee/spell range ring around the player */
+  targeting?: boolean;
+  /** Radius of the targeting ring in world px */
+  targetRadius?: number;
   nearHotspot: SceneHotspot | null;
   sprites: RenderSprite[];
   /** Winx + whether the player is close enough to hear her speech bubble */
@@ -242,6 +246,20 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
     if (layout.id !== "kettle-cellar" && h.kind !== "npc" && h.kind !== "monster") drawHotspotMarker(ctx, h, state);
   }
   const mine = state.sprites.find((s) => s.isMine);
+  if (state.targeting && mine) {
+    const r = state.targetRadius ?? 60;
+    const pulse = 1 + Math.sin(time / 220) * 0.07;
+    ctx.save();
+    ctx.strokeStyle = "#ffd98a";
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.9;
+    ctx.setLineDash([6, 5]);
+    ctx.lineDashOffset = -(time / 40) % 11;
+    ctx.beginPath();
+    ctx.ellipse(mine.x, mine.y + 8, r * pulse, r * 0.55 * pulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
   for (const exit of layout.exits) drawExitLabel(ctx, exit, layout, mine);
   if (state.nearHotspot?.prompt) drawPrompt(ctx, state.nearHotspot, state);
   // only while the DM is actually on screen AND in close proximity (otherwise the bubble floats at the view edge)
@@ -287,6 +305,7 @@ function drawCharacter(
   const feetY = snap(y + 10);
   const cx = snap(x);
   shadow(ctx, cx, feetY, 13, 4);
+  // contact shadow keeps feet planted on the floor
   blitFeet(ctx, sprite, cx, feetY - bob);
   label(ctx, name, cx, feetY - sprite.height * PX - 6 - bob, nameColor);
 }

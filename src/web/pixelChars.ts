@@ -46,7 +46,26 @@ export function heroStyle(hero: { name: string; race: string; appearance?: Appea
   return make(hero.race, { ...base, skin: undefined, beard: hero.race === "Dwarf" ? "Braided" : "None" });
 }
 const goblin = make("Goblin", { hair: "Crest", hairColor: "#99412d", tunic: "#814633", trim: "#e18b39" });
-export const monsterStyle = (name: string) => (name.toLowerCase().includes("goblin") ? goblin : npcStyle(name));
+// Distinct silhouettes/palettes for the monsters added to encounters — otherwise
+// every new monster inherited a random villager look.
+const dockThug = make("Human", { hair: "Crest", hairColor: "#2e2a26", tunic: "#5a5148", trim: "#b8b0a0", skin: "#a97a54", gender: "Man" });
+const brineHound = make("Orc", { hair: "Crest", hairColor: "#3a3f45", tunic: "#3f4a52", trim: "#7fd4e0", skin: "#6f8f6a" });
+const cultAcolyte = make("Mystic", { headwear: "Hood", hatColor: "#1e1a2a", tunic: "#241f33", trim: "#8dfbea" });
+const frostRevenant = make("Mystic", { headwear: "Hood", hatColor: "#223043", tunic: "#2b3a52", trim: "#a8e4ff", skin: "#bcd8e8" });
+const MONSTERS: Record<string, CharStyle> = {
+  goblin,
+  "dock-thug": dockThug,
+  "brine-hound": brineHound,
+  "cult-acolyte": cultAcolyte,
+  "frost-revenant": frostRevenant,
+};
+export const monsterStyle = (name: string) => {
+  const key = name.toLowerCase().replace(/[^a-z-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+  if (MONSTERS[key]) return MONSTERS[key]!;
+  // Numbered goblins ("Goblin 2") lose their suffix before the lookup.
+  const base = key.replace(/-\d+$/, "");
+  return MONSTERS[base] ?? (key.includes("goblin") ? goblin : npcStyle(name));
+};
 export function walkFrame(moving: boolean, time: number): WalkFrame {
   if (!moving) return "idle";
   const phase = Math.floor(time / 85) % 4;

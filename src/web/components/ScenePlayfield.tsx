@@ -8,10 +8,13 @@ import {
   MOVE_SPEED,
   buildSolids,
   cameraFor,
+  climbables,
   exitAt,
   hotspotRadius,
   moveWithCollision,
   nearestHotspot,
+  tryClimb,
+  onClimbable,
   spawnPoint,
   approachPoint,
   viewportSize,
@@ -73,10 +76,18 @@ type Props = {
   onCombatPosition?: (pos: { x: number; y: number }, walked?: number) => void;
   /** Clicked a fight monster — select it as the attack target. */
   onCombatSelect?: (id: string) => void;
+  /** True once the player confirmed they may leave melee reach this turn */
+  confirmLeaveReach?: boolean;
+  /** Fired when the player tries to walk out of melee range of every enemy */
+  onConfirmLeaveReach?: () => void;
   /** Throttled position sync (world coords + the location we're standing in) */
   onPositionChange?: (x: number, y: number, locationId: string) => void;
   /** Oil/fire surfaces from the live fight (drawn on the floor) */
   surfaces?: { id: string; kind: "oil" | "fire"; x: number; y: number; r: number }[];
+  /** Attack targeting mode — draws the range ring around the player */
+  targeting?: boolean;
+  /** Radius of the targeting ring in world px */
+  targetRadius?: number;
   onInteractSprite?: (sprite: RemoteSprite) => void;
   onInteractNpc?: (hotspot: SceneHotspot) => void;
   /** alreadyFound = the clue was discovered before this interaction */
@@ -125,7 +136,11 @@ export function ScenePlayfield({
   combatFight,
   onCombatPosition,
   onCombatSelect,
+  confirmLeaveReach,
+  onConfirmLeaveReach,
   surfaces,
+  targeting,
+  targetRadius,
   onPositionChange,
   onInteractSprite,
   onInteractNpc,
@@ -190,7 +205,11 @@ export function ScenePlayfield({
     combatFight: combatFight ?? null,
     onCombatPosition,
     onCombatSelect,
+    confirmLeaveReach,
+    onConfirmLeaveReach,
     surfaces,
+    targeting,
+    targetRadius,
     onPositionChange,
     onInteractSprite,
     onInteractNpc,
@@ -222,7 +241,11 @@ export function ScenePlayfield({
     combatFight: combatFight ?? null,
     onCombatPosition,
     onCombatSelect,
+    confirmLeaveReach,
+    onConfirmLeaveReach,
     surfaces,
+    targeting,
+    targetRadius,
     onPositionChange,
     onInteractSprite,
     onInteractNpc,
@@ -246,8 +269,10 @@ export function ScenePlayfield({
   // Rebuild collision + reset position when the location changes.
   // After travelling, the player steps in through the door they came from.
   useEffect(() => {
+    climbingRef.current = false;
     solidsRef.current = buildSolids(layout);
   }, [layout]);
+  const climbingRef = useRef(false);
   const fired = useRef(new Map<string, number>());
   // While talking, the NPC holds still at the spot the conversation began.
   const frozenRef = useRef<{ id: string; x: number; y: number; t: number } | null>(null);
@@ -270,7 +295,14 @@ export function ScenePlayfield({
   const approachDoneRef = useRef(false);
   useEffect(() => {
     if (approachTarget) {
-      clickTargetRef.current = { x: approachTarget.x, y: approachTarget.y };
+      // Stop just outside the target's body rather than walking through it.
+      const pos = posRef.current;
+      const d = Math.hypot(approachTarget.x - pos.x, approachTarget.y - pos.y) || 1;
+      const stop = Math.max(0, d - (COMBAT_REACH_PX - 8));
+      clickTargetRef.current = {
+        x: pos.x + ((approachTarget.x - pos.x) / d) * stop,
+        y: pos.y + ((approachTarget.y - pos.y) / d) * stop,
+      };
       approachDoneRef.current = false;
     }
   }, [approachTarget]);
@@ -477,6 +509,22 @@ export function ScenePlayfield({
         dy = 0;
         clickTargetRef.current = null;
       }
+      // Leaving melee reach provokes — confirm first. Only when actually in reach of something.
+      if (budget && (dx !== 0 || dy !== 0) && !p.confirmLeaveReach && p.combatFight?.monsters?.length) {
+        const pos = posRef.current;
+        const inReach = p.combatFight.monsters.some((m) => Math.hypot(m.x - pos.x, m.y - pos.y) <= COMBAT_REACH_PX);
+        if (inReach) {
+          // Where would this step take us?
+          const nx = pos.x + dx, ny = pos.y + dy;
+          const stillIn = p.combatFight.monsters.some((m) => Math.hypot(m.x - nx, m.y - ny) <= COMBAT_REACH_PX);
+          if (!stillIn) {
+            dx = 0;
+            dy = 0;
+            clickTargetRef.current = null;
+            p.onConfirmLeaveReach?.();
+          }
+        }
+      }
       // Auto-approach: arrive within swing range, or hand control back when
       // the budget (or the player's own keys) says the walk is over.
       const ap = p.approachTarget;
@@ -499,9 +547,27 @@ export function ScenePlayfield({
         dy *= scale;
       }
       myMovingRef.current = dx !== 0 || dy !== 0;
+      // Climbing: pressing toward a climbable mounts it. While standing on
+      // one its footprint is walkable so you can cross and drop off the far side.
+      const climbs = climbables(p.layout);
+      const onTop = onClimbable(posRef.current.x, posRef.current.y, p.layout);
+      if (climbs.length) {
+        solidsRef.current = buildSolids(p.layout, { climbing: onTop });
+        if (!onTop && (dx !== 0 || dy !== 0)) {
+          const mount = tryClimb(posRef.current, dx, dy, p.layout);
+          if (mount) {
+            posRef.current = mount;
+            facingRef.current = heading(dx, dy, facingRef.current);
+            climbingRef.current = true;
+          }
+        } else if (onTop && !climbables(p.layout).some((c) =>
+          posRef.current.x >= c.x && posRef.current.x <= c.x + c.w && posRef.current.y >= c.y && posRef.current.y <= c.y + c.h)) {
+          climbingRef.current = false;
+        }
+      }
       if (dx !== 0 || dy !== 0) {
         const prev = posRef.current;
-        posRef.current = moveWithCollision(prev, dx, dy, solids, p.layout);
+        posRef.current = moveWithCollision(prev, dx, dy, solidsRef.current, p.layout);
         facingRef.current = heading(posRef.current.x - prev.x, posRef.current.y - prev.y, facingRef.current);
         if (!budget) p.onCombatPosition?.({ ...posRef.current });
         if (budget) {
@@ -664,6 +730,8 @@ export function ScenePlayfield({
             slainSpots: p.slainSpots,
             combatFight: p.combatFight ? { monsters: fightMonsters, hideHotspotId: p.combatFight.hideHotspotId } : null,
             surfaces: p.surfaces,
+            targeting: p.targeting,
+            targetRadius: p.targetRadius,
             nearHotspot: p.inputLocked ? null : nearestThing(),
             sprites,
             dm:

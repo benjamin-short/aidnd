@@ -87,7 +87,7 @@ export type MonsterState = {
 };
 
 /** One action per turn, BG3-style; "end-turn" lets the monster act. */
-export type PlayerCombatAction = "attack" | "move" | "skip-offline" | "second-wind" | "dash" | "disengage" | "dodge" | "end-turn" | "cast" | "oil";
+export type PlayerCombatAction = "attack" | "move" | "skip-offline" | "second-wind" | "dash" | "disengage" | "dodge" | "end-turn" | "cast" | "oil" | "use-item";
 
 export type Condition = { id: "prone" | "grappled" | "poisoned" | "frightened" | "paralyzed" | "burning"; rounds: number };
 
@@ -113,6 +113,10 @@ export type PlayerCombatant = {
   initiative: Initiative;
   conditions?: Condition[];
   concentrating?: string | null;
+  /** Bonus action spent this turn (Second Wind / item use) */
+  bonusUsed?: boolean;
+  /** Reaction spent this round (opportunity attack) */
+  reactionUsed?: boolean;
 };
 
 export type MonsterCombatant = {
@@ -484,6 +488,7 @@ export function combatTurn(
   path?: {x:number;y:number}[],
   spell?: string,
   slot?: number,
+  item?: string,
 ) {
   return request<SessionPayload>(`/api/session/${sessionId}/combat/turn`, {
     method: "POST",
@@ -495,6 +500,7 @@ export function combatTurn(
       ...(targetId ? { targetId } : {}),
       ...(spell ? { spell } : {}),
       ...(slot != null ? { slot } : {}),
+      ...(item ? { item } : {}),
     }),
   });
 }
@@ -884,7 +890,9 @@ export type ScenePropKind =
   | "stall"
   | "tree"
   | "fountain"
-  | "lamp";
+  | "lamp"
+  | "crate-stack"
+  | "ledge";
 
 export type SceneProp = {
   id: string;
@@ -896,6 +904,8 @@ export type SceneProp = {
   r?: number;
   color?: string;
   solid?: boolean;
+  /** Height in world px — tall enough to climb */
+  height?: number;
   label?: string;
 };
 

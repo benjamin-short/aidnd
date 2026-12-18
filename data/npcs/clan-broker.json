@@ -8,7 +8,9 @@
   "passivePerception": 15,
   "inventory": [
     "Coin Purse",
-    "Shadow Sigil"
+    "Shadow Sigil",
+    "Scroll of Fireball",
+    "Scroll of Hold Person"
   ],
   "wants": [
     "Health Potion"

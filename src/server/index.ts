@@ -912,7 +912,7 @@ app.post("/api/session/:id/combat/turn", async (c) => {
   }
   const body = await c.req.json().catch(() => ({}));
   const action = String(body?.action ?? "attack");
-  if (!["attack", "move", "skip-offline", "second-wind", "dash", "disengage", "dodge", "end-turn", "cast", "oil"].includes(action)) {
+  if (!["attack", "move", "skip-offline", "second-wind", "dash", "disengage", "dodge", "end-turn", "cast", "oil", "use-item"].includes(action)) {
     return c.json({ error: `Unknown combat action "${action}"` }, 400);
   }
   const movementUsed = typeof body?.movementUsed === "number" ? body.movementUsed : undefined;
@@ -929,6 +929,7 @@ app.post("/api/session/:id/combat/turn", async (c) => {
   const targetId = typeof body?.targetId === "string" ? body.targetId : undefined;
   const spell = typeof body?.spell === "string" ? body.spell : undefined;
   const slot = typeof body?.slot === "number" ? body.slot : undefined;
+  const item = typeof body?.item === "string" ? body.item : undefined;
   try {
     const session = await combatPlayerAction(
       c.req.param("id"),
@@ -938,7 +939,7 @@ app.post("/api/session/:id/combat/turn", async (c) => {
       playerPos,
       targetId,
       path,
-      { spell, slot },
+      { spell, slot, item },
     );
     return c.json({ ...publicSession(session), model: config.omlx.model });
   } catch (err) {

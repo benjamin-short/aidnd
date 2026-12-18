@@ -32,7 +32,7 @@ export type GameActions = {
   rest: () => void;
   combatStart: () => void;
   /** One action per turn; "end-turn" lets the monster act. */
-  combatTurn: (action: PlayerCombatAction, spell?: string, slot?: number) => void;
+  combatTurn: (action: PlayerCombatAction, spell?: string, slot?: number, item?: string) => void;
   combatEnd: () => void;
   /** Equip/unequip a weapon, armor or shield by item name. */
   equip: (slot: "weapon" | "armor" | "shield", item: string | null) => void;

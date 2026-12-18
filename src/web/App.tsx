@@ -237,7 +237,11 @@ export function App() {
       })
       .catch(() => setAdventures([]));
     me()
-      .then(({ user }) => setUser(user))
+      .then(({ user }) => {
+        setUser(user);
+        // Reload the roster on a fresh page load — login/register already do this.
+        if (user) refreshRoster();
+      })
       .catch(() => setUser(null));
     refreshSessions();
   }, []);
@@ -535,8 +539,8 @@ export function App() {
     rest: () => runSessionCall((id) => restCharacter(id)),
     combatStart: () => runSessionCall((id) => startCombat(id, { monster: "goblin" })),
     combatStartMonster: (hotspotId, playerPos) => runSessionCall((id) => startCombat(id, { hotspotId, playerPos })),
-    combatTurn: (action, movementUsed, playerPos, targetId, path, spell, slot) =>
-      runSessionCall((id) => combatTurn(id, action, movementUsed, playerPos, targetId, path, spell, slot)),
+    combatTurn: (action, movementUsed, playerPos, targetId, path, spell, slot, item) =>
+      runSessionCall((id) => combatTurn(id, action, movementUsed, playerPos, targetId, path, spell, slot, item)),
     equip: (slot, item) => runSessionCall((id) => equipItem(id, slot, item)),
     restKind: (kind) => runSessionCall((id) => restCharacter(id, kind)),
     combatEnd: () => runSessionCall((id) => endCombat(id)),

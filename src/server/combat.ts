@@ -60,7 +60,8 @@ export type PlayerCombatAction =
   | "dodge"
   | "end-turn"
   | "cast"
-  | "oil";
+  | "oil"
+  | "use-item";
 
 export type Initiative = { roll: number; mod: number; total: number };
 
@@ -77,6 +78,10 @@ export type PlayerCombatant = {
   conditions?: Condition[];
   /** spell id being concentrated on, if any */
   concentrating?: string | null;
+  /** bonus action spent this turn (Second Wind / item use) */
+  bonusUsed?: boolean;
+  /** reaction spent this round (opportunity attack) */
+  reactionUsed?: boolean;
 };
 
 export type MonsterCombatant = {

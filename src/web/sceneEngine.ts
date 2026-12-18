@@ -18,7 +18,60 @@ export type Solid =
   | { type: "rect"; x: number; y: number; w: number; h: number }
   | { type: "circle"; x: number; y: number; r: number };
 
-const RECT_KINDS = new Set(["rect", "bar", "shelf", "stall", "fireplace", "crate"]);
+/** Props tall enough to climb (world px). */
+export const CLIMB_HEIGHT = 36;
+
+export type Climbable = { x: number; y: number; w: number; h: number };
+
+/** Rect footprint of every climbable prop in the scene. */
+export function climbables(layout: SceneLayout): Climbable[] {
+  const out: Climbable[] = [];
+  for (const p of layout.props) {
+    if ((p.height ?? 0) >= CLIMB_HEIGHT && (p.kind === "crate-stack" || p.kind === "ledge")) {
+      const w = p.w ?? 60, h = p.h ?? 28;
+      out.push({ x: p.x - w / 2, y: p.y - h / 2, w, h });
+    }
+  }
+  return out;
+}
+
+/** Is (x, y) standing on a climbable? Used to draw the player elevated. */
+export function onClimbable(x: number, y: number, layout: SceneLayout): boolean {
+  return climbables(layout).some((c) => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h);
+}
+
+/**
+ * Attempt to mount a climbable from just outside its footprint.
+ * Returns the position on top of it, or null if there's nothing to climb.
+ * `reach` is how far beyond the edge the player may grab from.
+ */
+export function tryClimb(
+  from: Vec,
+  dx: number,
+  dy: number,
+  layout: SceneLayout,
+  reach = 10,
+): Vec | null {
+  if (dx === 0 && dy === 0) return null;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len, uy = dy / len;
+  for (const c of climbables(layout)) {
+    // Is the player within reach of this climbable's near edge, roughly facing it?
+    const cx = Math.max(c.x, Math.min(from.x, c.x + c.w));
+    const cy = Math.max(c.y, Math.min(from.y, c.y + c.h));
+    const dist = Math.hypot(from.x - cx, from.y - cy);
+    if (dist > reach + PLAYER_RADIUS) continue;
+    // Must be moving toward it (or standing still against it).
+    const toX = cx - from.x, toY = cy - from.y;
+    const dot = toX * ux + toY * uy;
+    if (dot < -0.1) continue;
+    // Land on the near edge, nudged inside.
+    return { x: cx + ux * 4, y: cy + uy * 4 };
+  }
+  return null;
+}
+
+const RECT_KINDS = new Set(["rect", "bar", "shelf", "stall", "fireplace", "crate", "crate-stack", "ledge"]);
 
 /** Collision shapes for one prop, derived from its kind + dimensions. */
 export function propSolids(prop: SceneProp): Solid[] {
@@ -31,7 +84,7 @@ export function propSolids(prop: SceneProp): Solid[] {
   return [{ type: "circle", x: prop.x, y: prop.y, r: prop.r ?? 20 }];
 }
 
-export function buildSolids(layout: SceneLayout): Solid[] {
+export function buildSolids(layout: SceneLayout, opts: { climbing?: boolean } = {}): Solid[] {
   const solids: Solid[] = layout.walls.map((w) => ({
     type: "rect" as const,
     x: w.x,
@@ -39,7 +92,12 @@ export function buildSolids(layout: SceneLayout): Solid[] {
     w: w.w,
     h: w.h,
   }));
-  for (const prop of layout.props) solids.push(...propSolids(prop));
+  for (const prop of layout.props) {
+    // Climbable props are not solid while the climber is on top of them.
+    const climbable = (prop.height ?? 0) >= CLIMB_HEIGHT && (prop.kind === "crate-stack" || prop.kind === "ledge");
+    if (climbable && opts.climbing) continue;
+    solids.push(...propSolids(prop));
+  }
   return solids;
 }
 

@@ -1,7 +1,7 @@
 import type { SceneProp } from "./clientApi";
 import { PX, bevelBox, disc, ell, glow, hash, outlinedDisc, rect, shade, shadow } from "./pixel";
 
-const RECT_KINDS = new Set(["rect", "bar", "shelf", "stall", "fireplace", "crate"]);
+const RECT_KINDS = new Set(["rect", "bar", "shelf", "stall", "fireplace", "crate", "crate-stack", "ledge"]);
 
 /** y used for depth sorting — the bottom of the prop's footprint. */
 export function sortY(p: SceneProp): number {
@@ -39,6 +39,10 @@ export function drawProp(ctx: CanvasRenderingContext2D, p: SceneProp, time: numb
       return shelf(ctx, p);
     case "crate":
       return crate(ctx, p);
+    case "crate-stack":
+      return crateStack(ctx, p);
+    case "ledge":
+      return ledge(ctx, p);
     case "barrel":
       return barrel(ctx, p);
     case "stall":
@@ -242,6 +246,47 @@ function crate(ctx: CanvasRenderingContext2D, p: SceneProp): void {
   }
   for (const [nx, ny] of [[x + 4, y + 4], [x + w - 6, y + 4], [x + 4, y + h - 6], [x + w - 6, y + h - 6]] as [number, number][]) {
     rect(ctx, nx, ny, PX, PX, "#d8c89a");
+  }
+}
+
+/** A climbable stack of crates — taller than a single crate, so it reads as furniture you can mount. */
+function crateStack(ctx: CanvasRenderingContext2D, p: SceneProp): void {
+  const w = p.w ?? 64;
+  const h = p.h ?? 56;
+  const x = p.x - w / 2;
+  const y = p.y - h / 2;
+  shadow(ctx, p.x + 3 * PX, y + h, w * 0.6, 6);
+  // bottom crate
+  bevelBox(ctx, x, y + h / 2, w, h / 2, "#7a5a34");
+  for (let py = y + h / 2 + 8; py < y + h - 4; py += 10) rect(ctx, x + PX, py, w - 2 * PX, PX, "#4e381e");
+  // top crate, offset slightly for a stacked look
+  const tx = x + 6, tw = w - 14, th = h / 2 - 6;
+  bevelBox(ctx, tx, y, tw, th, "#8a6a3a");
+  for (let py = y + 8; py < y + th - 3; py += 8) rect(ctx, tx + PX, py, tw - 2 * PX, PX, "#55401f");
+  // iron straps
+  for (const sx of [x + 8, x + w - 12]) rect(ctx, sx, y + h / 2, 4, h / 2, "#2e2418");
+  rect(ctx, tx + 6, y, 4, th, "#2e2418");
+  rect(ctx, tx + tw - 10, y, 4, th, "#2e2418");
+  // highlight the top so it reads as walkable
+  rect(ctx, tx + 2, y + 2, tw - 4, 3, "#c8a060");
+}
+
+/** A climbable stone ledge — a long low shelf of rock. */
+function ledge(ctx: CanvasRenderingContext2D, p: SceneProp): void {
+  const w = p.w ?? 120;
+  const h = p.h ?? 26;
+  const x = p.x - w / 2;
+  const y = p.y - h / 2;
+  shadow(ctx, p.x + 2 * PX, y + h, w * 0.55, 4);
+  bevelBox(ctx, x, y, w, h, "#5a5a63");
+  rect(ctx, x + PX, y + PX, w - 2 * PX, PX, "#7d7d88");
+  rect(ctx, x + PX, y + h - PX, w - 2 * PX, PX, "#3f3f46");
+  // strata lines
+  for (const t of [0.35, 0.7]) rect(ctx, x + 4, Math.round(y + h * t), w - 8, 2, "#4a4a52");
+  // moss in the cracks
+  for (let i = 0; i < Math.floor(w / 26); i++) {
+    const mx = x + 8 + ((i * 37) % Math.max(1, w - 16));
+    rect(ctx, mx, y + h - 6, 6, 3, "#4a6a3a");
   }
 }
 

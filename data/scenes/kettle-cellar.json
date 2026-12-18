@@ -203,6 +203,16 @@
       "w": 160,
       "h": 160,
       "solid": false
+    },
+    {
+      "id": "ledge-vault",
+      "kind": "ledge",
+      "x": 1300,
+      "y": 250,
+      "w": 110,
+      "h": 26,
+      "height": 44,
+      "label": "Stone ledge"
     }
   ],
   "hotspots": [

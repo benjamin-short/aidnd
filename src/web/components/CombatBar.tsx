@@ -15,13 +15,13 @@ type Props = {
   walked: number;
   /** the attack target's id (validated by the parent) */
   targetId: string | null;
-  /** null = reach unknown (practice fight); false = must move closer to attack */
-  inReach: boolean | null;
   /** movement px left this turn — an out-of-reach target within it can be closed in on */
   budgetLeft: number;
   /** Click a monster card (or its sprite) to make it the target. */
   onSelect: (id: string) => void;
-  onAction: (action: PlayerCombatAction, spell?: string, slot?: number) => void;
+  onAction: (action: PlayerCombatAction, spell?: string, slot?: number, item?: string) => void;
+  /** Attack targeting mode — ATTACK toggles it, clicking an enemy confirms. */
+  attackMode?: boolean;
 };
 
 /**
@@ -37,20 +37,15 @@ export function CombatBar({
   busy,
   walked,
   targetId,
-  inReach,
   budgetLeft,
   onSelect,
   onAction,
+  attackMode = false,
 }: Props) {
   const max = combat.movement?.max ?? 300;
   const used = Math.max(0, Math.min(walked, max));
   const left = Math.round(max - used);
   const spent = combat.actionUsed === true;
-  const canAttack = !!targetId && !busy && !spent && inReach !== false;
-  // Out of reach but inside the turn's movement budget? Attack closes the gap.
-  const targetDist = targetId ? distances[targetId] : undefined;
-  const canApproach =
-    !!targetId && !busy && !spent && inReach === false && targetDist != null && targetDist <= COMBAT_REACH_PX + Math.max(0, budgetLeft);
   const act = (a: PlayerCombatAction) => () => onAction(a);
 
   // cards follow the initiative order; anyone missing from it trails at the end
@@ -67,6 +62,12 @@ export function CombatBar({
   const isCaster = /mage|cleric/i.test(character.charClass);
   const [spells, setSpells] = useState<SpellDef[] | null>(null);
   const [spellOpen, setSpellOpen] = useState(false);
+  const [itemOpen, setItemOpen] = useState(false);
+  // Consumables you can use in combat: potions and scrolls.
+  const usableItems = (character.inventory ?? []).filter((i) => {
+    const n = i.toLowerCase();
+    return n.includes("health potion") || n.startsWith("scroll of ");
+  });
   useEffect(() => {
     if (!isCaster) return;
     let live = true;
@@ -107,6 +108,7 @@ export function CombatBar({
                   dead ? "dead" : "",
                   c.id === actingId ? "acting" : "",
                   m && !dead && distances[c.id] != null ? (reachable(c.id) ? "reachable" : "far") : "",
+                  attackMode && m && !dead ? "targetable" : "",
                 ]
                   .filter(Boolean)
                   .join(" ")}
@@ -157,6 +159,43 @@ export function CombatBar({
                     : `${acting?.name}'s turn`}
           </span>
         </div>
+        {hero && hero.kind === "player" && actingId === heroId && (
+          <div className="combat-pips" role="group" aria-label="Turn resources">
+            <span className={`pip${spent ? " spent" : ""}`} title="Action">
+              <b>ACT</b>{spent ? "spent" : "ready"}
+            </span>
+            <span className={`pip${hero.bonusUsed ? " spent" : ""}`} title="Bonus action">
+              <b>BONUS</b>{hero.bonusUsed ? "spent" : "ready"}
+            </span>
+            <span className={`pip${hero.reactionUsed ? " spent" : ""}`} title="Reaction">
+              <b>REACT</b>{hero.reactionUsed ? "spent" : "ready"}
+            </span>
+            <span className={`pip${left <= 0 ? " spent" : ""}`} title="Movement this turn">
+              <b>MOVE</b>{left}/{max}
+            </span>
+          </div>
+        )}
+        {itemOpen && usableItems.length > 0 && (
+          <div className="combat-spells" role="group" aria-label="Use item">
+            {usableItems.map((item) => (
+              <button
+                key={item}
+                type="button"
+                className="px-btn spell-btn"
+                disabled={busy || (hero?.kind === "player" && hero.bonusUsed)}
+                title="Use as a bonus action"
+                onClick={() => {
+                  setItemOpen(false);
+                  onAction("use-item", undefined, undefined, item);
+                }}
+              >
+                {item.toUpperCase()}
+                <small>{item.toLowerCase().includes("health") ? "2d4+2 HP" : "scroll"}</small>
+              </button>
+            ))}
+            <span className="combat-flag">bonus action</span>
+          </div>
+        )}
         {spellOpen && isCaster && (
           <div className="combat-spells" role="group" aria-label="Spellbook">
             {spells!.map((sp) => {
@@ -188,12 +227,8 @@ export function CombatBar({
               SKIP OFFLINE TURN
             </button>
           )}
-          {!target && !busy && <span className="combat-flag">SELECT TARGET</span>}
           {hero && actingId === heroId && (
             <>
-              <span className={`combat-move${left === 0 ? " spent" : ""}`} title="Movement left this turn">
-                MOVE {left}/{max}
-              </span>
               {(hero as { conditions?: { id: string; rounds: number }[] } | undefined)?.conditions?.map((c) => (
             <span key={c.id} className="combat-flag">{c.id}{c.rounds > 0 ? ` ${c.rounds}` : ""}</span>
           ))}
@@ -201,9 +236,15 @@ export function CombatBar({
           {combat.bless ? <span className="combat-flag good">blessed</span> : null}
           {combat.dodging ? <span className="combat-flag">dodging</span> : null}
               {combat.disengaged ? <span className="combat-flag">disengaged</span> : null}
-              {spent ? <span className="combat-flag spent">action spent</span> : null}
               <span className="combat-bar-actions">
-                <button type="button" className="px-btn red" disabled={!canAttack && !canApproach} onClick={act("attack")}>
+                <button
+                  type="button"
+                  className={`px-btn red${attackMode ? " armed" : ""}`}
+                  disabled={busy || spent}
+                  aria-pressed={attackMode}
+                  title={attackMode ? "Pick a target — click an enemy (click ATTACK again to cancel)" : "Attack — click, then choose a target"}
+                  onClick={act("attack")}
+                >
                   ATTACK
                 </button>
                 <button type="button" className="px-btn" disabled={busy || spent} onClick={act("dash")}>
@@ -224,6 +265,18 @@ export function CombatBar({
                     title="Bonus action · heal 1d10+1 once per fight"
                   >
                     SECOND WIND
+                  </button>
+                )}
+                {usableItems.length > 0 && (
+                  <button
+                    type="button"
+                    className={`px-btn${itemOpen ? " gold" : ""}`}
+                    disabled={busy || (hero?.kind === "player" && hero.bonusUsed)}
+                    onClick={() => setItemOpen((v) => !v)}
+                    aria-expanded={itemOpen}
+                    title="Use an item — costs your bonus action"
+                  >
+                    USE{usableItems.length > 1 ? ` (${usableItems.length})` : ""}
                   </button>
                 )}
                 {(character.inventory ?? []).some((i) => i.toLowerCase() === "oil flask") && (

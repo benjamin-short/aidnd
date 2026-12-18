@@ -673,6 +673,8 @@ async function resolveSlots(
     const c = fight.combatants.find((c) => c.id === init.order[init.cursor])!;
     if (c.kind === "player" && living.includes(c)) {
       c.dodging = fight.dodging = fight.disengaged = fight.actionUsed = false;
+      c.bonusUsed = false;
+      c.reactionUsed = false;
       fight.movement = { used: 0, max: MOVEMENT_PER_TURN };
       for (const exp of tickConditions(c)) chips.push(`${c.name} is no longer ${exp}.`);
       const burn = burnTick(fight, c.pos ?? null);
@@ -1102,7 +1104,7 @@ export async function combatPlayerAction(
   playerPos?: { x: number; y: number } | null,
   targetId?: string | null,
   path: Point[] = [],
-  extra?: { spell?: string; slot?: number },
+  extra?: { spell?: string; slot?: number; item?: string },
 ): Promise<GameSession> {
   const session = sessions.get(sessionId);
   if (!session) throw new Error("Session not found. Start a new adventure.");
@@ -1115,6 +1117,7 @@ export async function combatPlayerAction(
   const chips: string[] = [];
   const spellId = extra?.spell;
   const spellSlot = extra?.slot;
+  const useItemName = extra?.item;
 
   const init = combat.initiative!;
   const hero = heroes(combat).find((h) => h.id === init.order[init.cursor]);
@@ -1128,22 +1131,65 @@ export async function combatPlayerAction(
   if (!hero || owner(session, hero) !== actorUserId || actor.hp <= 0) throw new Error("It is not your turn.");
   const finish = (narrative: string) =>
     narrateCombat(session, `${actor.name} · ${chips.join("\n") || narrative}`, narrative, actorUserId);
+  const foes = livingMonsters(combat);
+  const target = foes.find((m) => m.id === targetId) ?? (!targetId && foes.length === 1 ? foes[0] : null);
   const before = hero.pos;
   if (before && (!playerPos || !Number.isFinite(playerPos.x) || !Number.isFinite(playerPos.y)))
     throw new Error("Position required.");
   const route = before && playerPos ? [before, ...path, playerPos] : [];
   let moved = 0;
   for (let i = 1; i < route.length; i++) moved += distance(route[i - 1]!, route[i]!);
-  const used = Math.max(movementUsed ?? 0, combat.movement.used + moved);
-  if (!Number.isFinite(used) || used > combat.movement.max + 0.01) throw new Error("Movement budget exceeded.");
+  // All three are the same cumulative measure of distance walked this turn:
+  // the client's reported `movementUsed`, the server's running total, and the
+  // length of the submitted route. Take the largest — never the sum — so a
+  // stale/duplicated report can't double-count and throw spuriously, while a
+  // client that under-reports still can't exceed its budget.
+  // Dash raises the cap mid-turn, so compare against the post-action maximum.
+  const cap = action === "dash" ? combat.movement.max * 2 : combat.movement.max;
+  const used = Math.min(cap, Math.max(combat.movement.used, movementUsed ?? 0, moved));
+  if (!Number.isFinite(used)) throw new Error("Invalid movement.");
   if (
     action === "second-wind" &&
     (hero.windUsed || actor.charClass.toLowerCase() !== "fighter" || actor.hp >= actor.maxHp)
   )
     throw new Error("Second Wind unavailable.");
-  if (!["move", "end-turn", "second-wind"].includes(action) && combat.actionUsed) throw new Error("Action already spent.");
-  const foes = livingMonsters(combat);
-  const target = foes.find((m) => m.id === targetId) ?? (!targetId && foes.length === 1 ? foes[0] : null);
+  if (action === "use-item") {
+    const name = useItemName ?? "";
+    const idx = actor.inventory.findIndex((i) => i.toLowerCase() === name.toLowerCase());
+    if (idx < 0) throw new Error(`${actor.name} isn't carrying ${name || "that item"}.`);
+    const def = findItem(actor.inventory[idx]!);
+    if (!def) throw new Error("That isn't something you can use.");
+    const isPotion = def.heal != null;
+    const isScroll = !!def.spell;
+    if (!isPotion && !isScroll) throw new Error(`${def.name} can't be used in combat.`);
+    if (isPotion && actor.hp >= actor.maxHp) throw new Error("Already at full health.");
+    if (hero.bonusUsed) throw new Error("Bonus action already spent this turn.");
+    if (isScroll) {
+      const spell = SPELL_BY_ID.get(def.spell!);
+      if (!spell) throw new Error("That scroll fizzles — unknown spell.");
+      if (spell.kind !== "auto" && !target) throw new Error("Select a target for the scroll.");
+      // A scroll casts at its lowest level and costs no slot.
+      actor.inventory.splice(idx, 1);
+      hero.bonusUsed = true;
+      const castLine = resolveCast(session, actor, actorUserId, spell, spell.level, target as MonsterCombatant, combat, chips, lines, { hidden: !!session.hidden });
+      chips.push(`Scroll · ${def.name}`);
+      lines.push(castLine);
+      setCharacter(session, actorUserId, actor);
+      if (allMonstersDown(combat)) return await winCombat(session, actorUserId, actor, combat, lines, chips, finish);
+      return finish(lines.join(" "));
+    }
+    // Health potion: 2d4+2, bonus action
+    const healed = Math.min(actor.maxHp - actor.hp, rollDice(4, 2, 2).total);
+    actor.inventory.splice(idx, 1);
+    hero.bonusUsed = true;
+    actor.hp += healed;
+    setCharacter(session, actorUserId, actor);
+    animate(combat, { actor: actorUserId ?? "", kind: "second-wind", amount: healed });
+    chips.push(`${def.name} · 2d4+2 · +${healed} HP`);
+    lines.push(`${actor.name} drinks the ${def.name.toLowerCase()}. Warmth returns.`);
+    return finish(lines.join(" "));
+  }
+  if (!["move", "end-turn", "second-wind", "use-item"].includes(action) && combat.actionUsed) throw new Error("Action already spent.");
   const attackDerived = deriveCombat(actor);
   const attackReach = attackDerived.ranged ? (attackDerived.weaponRangeFt ?? 6) * PX_PER_FT : REACH_PX;
   const castSpell = action === "cast" ? (spellId ? SPELL_BY_ID.get(spellId) : undefined) : undefined;
@@ -1169,7 +1215,7 @@ export async function combatPlayerAction(
     if (target.pos && (!playerPos || distance(target.pos, playerPos) > reach))
       throw new Error(action === "cast" ? "Out of range." : "Out of reach — move closer.");
   }
-  combat.movement.used = Math.min(used, combat.movement.max);
+  combat.movement.used = used;
   if (playerPos && combat.source) hero.pos = { x: playerPos.x, y: playerPos.y };
   // Resolve exits before the requested action (including Disengage).
   if (before && playerPos && !combat.disengaged) {
@@ -1182,6 +1228,7 @@ export async function combatPlayerAction(
       )
         continue;
       m.reacted = true;
+      if (hero) hero.reactionUsed = true;
       if (
         monsterSlotStrike(session, actorUserId, combat, actor, m, chips, lines, {
           chipLabel: "opportunity attack",
@@ -1202,7 +1249,9 @@ export async function combatPlayerAction(
     return session;
   }
   if (action === "second-wind") {
+    if (hero.bonusUsed) throw new Error("Bonus action already spent this turn.");
     hero.windUsed = true;
+    hero.bonusUsed = true;
     const healed = Math.min(actor.maxHp - actor.hp, 2 + Math.floor(Math.random() * 10));
     animate(combat,{actor:actorUserId??"",kind:"second-wind",amount:healed});
     actor.hp += healed;

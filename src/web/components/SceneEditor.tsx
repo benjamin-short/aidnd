@@ -5,16 +5,18 @@ import { deleteAdminScene, getAdminScene, saveAdminScene } from "../clientApi";
 type Tool = "select" | "wall" | "prop" | "hotspot" | "exit" | "spawn" | "dm" | "delete";
 type Sel = { kind: "wall" | "prop" | "hotspot" | "exit"; index: number } | null;
 
-const PROP_KINDS: ScenePropKind[] = ["rect", "circle", "ellipse", "table", "rug", "fireplace", "bar", "shelf", "crate", "barrel", "stall", "tree", "fountain", "lamp"];
+const PROP_KINDS: ScenePropKind[] = ["rect", "circle", "ellipse", "table", "rug", "fireplace", "bar", "shelf", "crate", "barrel", "stall", "tree", "fountain", "lamp", "crate-stack", "ledge"];
 const PROP_COLORS: Record<ScenePropKind, string> = {
   rect: "#8a7460", circle: "#7c8a60", ellipse: "#7c6a8a", table: "#9a6a44", rug: "#7a3a44",
   fireplace: "#b05030", bar: "#6a4a34", shelf: "#5f7a4a", crate: "#8a6a3a", barrel: "#7a5a34",
   stall: "#b08040", tree: "#3f7a3f", fountain: "#4a7ab0", lamp: "#e8c050",
+  "crate-stack": "#a87c44", ledge: "#6a6a72",
 };
 const PROP_SIZE: Partial<Record<ScenePropKind, { w?: number; h?: number; r?: number }>> = {
   table: { w: 90, h: 60 }, rug: { w: 200, h: 140 }, fireplace: { w: 120, h: 40 }, bar: { w: 160, h: 60 },
   shelf: { w: 130, h: 24 }, crate: { w: 56, h: 52 }, stall: { w: 190, h: 110 }, tree: { r: 42 },
   fountain: { r: 70 }, circle: { r: 30 }, ellipse: { w: 80, h: 50 }, barrel: { r: 24 }, rect: { w: 100, h: 40 },
+  "crate-stack": { w: 72, h: 64 }, ledge: { w: 120, h: 28 },
 };
 const HOTSPOT_COLORS: Record<SceneHotspot["kind"], string> = { npc: "#d8c8e8", monster: "#e89090", sign: "#ffdc87", clue: "#7ddfcc" };
 

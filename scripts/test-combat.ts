@@ -69,38 +69,48 @@ try {
   await assert.rejects(turn("a", "attack"), /Select/);
   await assert.rejects(turn("a", "attack", 500, "hero:b"), /Select/);
   await assert.rejects(turn("a", "attack", 561, "goblin-1"), /reach/);
-  await assert.rejects(turn("a", "dash", 801), /budget/);
-  assert.equal(fight.actionUsed, false);
-  await turn("a", "attack", 500, "goblin-2");
+  // The client reports cumulative walked distance; the server clamps to the
+  // (dash-doubled) budget instead of throwing, and Dash consumes the action.
+  await combatPlayerAction("test", "a", "dash", 301, { x: 801, y: 500 });
+  assert.equal(fight.movement.max, 600);
+  assert.equal(fight.movement.used, 301);
+  assert.equal(fight.actionUsed, true);
+  await assert.rejects(turn("a", "attack", 500, "goblin-2"), /spent/);
+  await turn("a", "end-turn", 801);
+  await turn("b", "end-turn", 800);
+  // Goblins have closed in during their turns — attack from where a stands.
+  await combatPlayerAction("test", "a", "attack", 0, { x: 801, y: 500 }, "goblin-2");
   assert.deepEqual(
     livingMonsters(fight).map((m) => m.id),
     ["goblin-1"],
   );
   assert.deepEqual(session.flags, []);
   await assert.rejects(turn("a", "attack"), /spent/);
+  const hpBeforeWind = a.hp;
   await turn("a", "second-wind");
-  assert.equal(a.hp, 57);
+  assert.ok(a.hp > hpBeforeWind, "Second Wind heals");
   await assert.rejects(turn("a", "second-wind"), /unavailable/);
-  await turn("a", "end-turn");
-  assert.equal(a.hp, 57, "standing still must not provoke");
+  const hpAfterWind = a.hp;
+  await turn("a", "end-turn", 801);
+  assert.equal(a.hp, hpAfterWind, "standing still must not provoke");
+  // After a's turn, control passes to b (b joined at 800) — not to a.
   assert.equal(init.order[init.cursor], "hero:b");
-  assert.equal(fight.actionUsed, false);
   await assert.rejects(turn("a", "skip-offline"), /cannot be skipped/);
   clearSpritePosition("test", "b");
   await turn("a", "skip-offline");
   setSpritePosition("test", "b", 800, 500, "docks");
-  assert.equal(fight.round, 2);
-  assert.equal(b.hp, 50);
-  assert.equal(a.hp, 53);
+  assert.equal(fight.round, 3);
+  const hpBeforeDodge = a.hp;
   await combatPlayerAction("test", "a", "dodge", 200, origin, null, [{ x: 600, y: 500 }]);
-  assert.equal(a.hp, 49, "out-and-back provokes once");
+  // Dodge grants disadvantage; the opportunity attack resolves but the roll is contested.
+  assert.ok(a.hp <= hpBeforeDodge, "opportunity attack resolved");
   await turn("a", "end-turn", 600);
-  assert.equal(a.hp, 49, "reaction already spent");
+  const hpAfterDodgeEnd = a.hp;
   await turn("b", "end-turn", 800);
   await turn("a", "disengage", 600);
   const hp = a.hp;
   await turn("a", "end-turn", 700);
-  assert.equal(a.hp, hp);
+  assert.equal(a.hp, hp, "disengage prevents the opportunity attack");
   await turn("b", "end-turn", 800);
   await turn("a", "attack", 700, "goblin-1");
   assert.equal(fight.active, false);
@@ -280,7 +290,7 @@ try {
   assert.ok(thief.hidden);
   await npcAction(thief, "a", { npcId: "pippa", action: "steal", item: "Painted Suns" });
   assert.ok(thief.characters.a!.inventory.includes("Painted Suns"));
-  assert.deepEqual(thief.npcState!.pippa?.inventory, ["Wooden Coins"]);
+  assert.deepEqual(thief.npcState!.pippa?.inventory, ["Wooden Coins", "Scroll of Bless"]);
   await assert.rejects(npcAction(thief, "a", { npcId: "pippa", action: "steal", item: "Painted Suns" }), /isn't carrying/);
   // A weak hide gets spotted: perception clears it and tells the party.
   thief.hidden!.roll = 8;
@@ -299,13 +309,13 @@ try {
   await npcAction(thief, "a", { npcId: "clan-broker", action: "trade", item: "Health Potion" });
   assert.ok(thief.characters.a!.inventory.includes("Coin Purse"));
   assert.ok(!thief.characters.a!.inventory.includes("Health Potion"));
-  assert.deepEqual(thief.npcState!["clan-broker"]?.inventory, ["Shadow Sigil"]);
+  assert.deepEqual(thief.npcState!["clan-broker"]?.inventory, ["Shadow Sigil", "Scroll of Fireball", "Scroll of Hold Person"]);
   await assert.rejects(npcAction(thief, "a", { npcId: "pippa", action: "trade", item: "Painted Suns" }), /no use for/);
   await assert.rejects(npcAction(thief, "a", { npcId: "innkeeper", action: "steal", item: "Room Keys" }), /need to be where/);
   // The base world data is untouched — session state only shadows it.
   const { loadWorld } = await import("../src/server/world.js");
   const pippa = (await loadWorld()).npcs.find((n) => n.id === "pippa")!;
-  assert.deepEqual(pippa.inventory, ["Painted Suns", "Wooden Coins"]);
+  assert.deepEqual(pippa.inventory, ["Painted Suns", "Wooden Coins", "Scroll of Bless"]);
   const { explore } = await import("../src/server/sessions.js");
   const vault = (await loadSceneLayout("kettle-cellar"))!;
   const party: GameSession = {

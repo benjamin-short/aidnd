@@ -33,7 +33,9 @@ export type ScenePropKind =
   | "stall"
   | "tree"
   | "fountain"
-  | "lamp";
+  | "lamp"
+  | "crate-stack"
+  | "ledge";
 
 export type SceneProp = {
   id: string;
@@ -49,6 +51,8 @@ export type SceneProp = {
   color?: string;
   /** Blocks movement (defaults to true for solid kinds) */
   solid?: boolean;
+  /** Height in world px — props taller than ~40px can be climbed */
+  height?: number;
   label?: string;
 };
 
@@ -124,6 +128,8 @@ const SOLID_DEFAULTS: Record<ScenePropKind, boolean> = {
   tree: true,
   fountain: true,
   lamp: true,
+  "crate-stack": true,
+  ledge: true,
 };
 
 const num = (v: unknown, fallback: number): number =>
@@ -144,6 +150,7 @@ function parseProp(raw: Record<string, unknown>): SceneProp | null {
     r: typeof raw.r === "number" ? raw.r : undefined,
     color: str(raw.color),
     solid: typeof raw.solid === "boolean" ? raw.solid : SOLID_DEFAULTS[kind],
+    height: typeof raw.height === "number" ? raw.height : undefined,
     label: str(raw.label),
   };
 }
@@ -315,6 +322,7 @@ export function publicSceneLayout(layout: SceneLayout): SceneLayout {
       ...(p.r !== undefined ? { r: p.r } : {}),
       ...(p.color ? { color: p.color } : {}),
       ...(p.solid !== undefined ? { solid: p.solid } : {}),
+      ...(p.height !== undefined ? { height: p.height } : {}),
       ...(p.label ? { label: p.label } : {}),
     })),
     hotspots: layout.hotspots.map((h) => ({

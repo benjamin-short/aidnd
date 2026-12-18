@@ -24,6 +24,8 @@ export type ItemDef = {
   acBase?: number;
   /** armor: max dex bonus (undefined = unlimited) */
   dexCap?: number;
+  /** consumable: casts this spell id when used (no slot required) */
+  spell?: string;
   /** shield: flat AC bonus */
   acBonus?: number;
   heal?: [number, number, number]; // dice, sides, bonus — consumables that heal
@@ -47,6 +49,10 @@ export const ITEMS: ItemDef[] = [
   // consumables & goods
   { id: "health-potion", name: "Health Potion", type: "consumable", price: 50, heal: [2, 4, 2] },
   { id: "oil-flask", name: "Oil Flask", type: "consumable", price: 5 },
+  { id: "scroll-fireball", name: "Scroll of Fireball", type: "consumable", price: 150, spell: "fireball" },
+  { id: "scroll-cure-wounds", name: "Scroll of Cure Wounds", type: "consumable", price: 40, spell: "cure-wounds" },
+  { id: "scroll-bless", name: "Scroll of Bless", type: "consumable", price: 60, spell: "bless" },
+  { id: "scroll-hold-person", name: "Scroll of Hold Person", type: "consumable", price: 80, spell: "hold-person" },
   { id: "travelers-pack", name: "Traveler's Pack", type: "gear", price: 5 },
   { id: "rope-coil", name: "Rope Coil", type: "gear", price: 2 },
   { id: "painted-suns", name: "Painted Suns", type: "trinket", price: 1 },

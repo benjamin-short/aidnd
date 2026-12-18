@@ -143,7 +143,7 @@ for (const file of listJson(path.join(dataDir, "monsters"))) {
 }
 
 // --- scene layouts (walkable playfields) ---
-const PROP_KINDS = new Set(["rect", "circle", "ellipse", "table", "rug", "fireplace", "bar", "shelf", "crate", "barrel", "stall", "tree", "fountain", "lamp"]);
+const PROP_KINDS = new Set(["rect", "circle", "ellipse", "table", "rug", "fireplace", "bar", "shelf", "crate", "barrel", "stall", "tree", "fountain", "lamp", "crate-stack", "ledge"]);
 const HOTSPOT_KINDS = new Set(["npc", "clue", "sign", "monster"]);
 const FLOOR_PATTERNS = new Set(["planks", "stones", "tiles", "grass", "sand", "none"]);
 
