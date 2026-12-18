@@ -74,6 +74,8 @@ export function deriveCombat(c: Character): Derived {
   const attackAbility: "str" | "dex" = ranged ? "dex" : finesse ? (dexMod >= strMod ? "dex" : "str") : "str";
   const atkMod = abilityMod(c.stats[attackAbility]);
 
+  // Legacy sheets with no gear at all keep their stored attack/damage values.
+  const anyEquipped = !!(c.equipped && (c.equipped.weapon || c.equipped.armor || c.equipped.shield));
   let damageDice: [number, number];
   let versatile = false;
   if (weapon?.damageDice) {
@@ -82,11 +84,13 @@ export function deriveCombat(c: Character): Derived {
       damageDice = [...weapon.versatileDice] as [number, number];
       versatile = true;
     }
+  } else if (!anyEquipped && c.damageDice) {
+    damageDice = c.damageDice;
   } else {
     damageDice = [1, 4]; // improvised / fists
   }
 
-  const attackBonus = weapon || c.equipped ? proficiency + atkMod : c.attackBonus;
+  const attackBonus = weapon || anyEquipped ? proficiency + atkMod : c.attackBonus;
 
   return {
     ac,

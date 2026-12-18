@@ -76,7 +76,7 @@ try {
     livingMonsters(fight).map((m) => m.id),
     ["goblin-1"],
   );
-  assert.equal(session.flags.length, 0);
+  assert.deepEqual(session.flags, []);
   await assert.rejects(turn("a", "attack"), /spent/);
   await turn("a", "second-wind");
   assert.equal(a.hp, 57);
@@ -104,13 +104,13 @@ try {
   await turn("b", "end-turn", 800);
   await turn("a", "attack", 700, "goblin-1");
   assert.equal(fight.active, false);
-  assert.deepEqual(session.flags, ["slain:docks:pack"]);
+  assert.deepEqual(session.flags, ["slain:docks:pack", "quest:felled:pack"]);
 
   b.stats.dex = 20;
   b.hp = 1;
   setSpritePosition("test", "b", 500, 500, "docks");
   await startCombat("test", "a", "goblin", { ...source, hotspotId: "another" }, origin, [], { x: 600, y: 500 });
-  await turn("b", "end-turn");
+  await turn("b", "end-turn", 500);
   await turn("a", "end-turn", 600);
   assert.equal(b.hp, 0);
   assert.equal(session.combat!.active, true);

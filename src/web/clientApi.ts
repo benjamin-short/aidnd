@@ -202,6 +202,9 @@ export type NpcTalk = {
   updatedAt: number;
 };
 
+export type QuestStep = { label: string; done: boolean };
+export type Quest = { id: string; title: string; detail: string; status: "active" | "complete"; steps: QuestStep[] };
+
 export type SessionPayload = {
   playerScenes?: Record<string,string>;
   id: string;
@@ -228,6 +231,7 @@ export type SessionPayload = {
   resumed?: boolean;
   flags?: string[];
   knownClues?: string[];
+  quests?: Quest[];
   /** Monster hotspots defeated this session ("scene:hotspotId") */
   slainSpots?: string[];
   npcTalks?: Record<string, NpcTalk>;
@@ -855,6 +859,7 @@ export function getSprites(sessionId: string, revision: string) {
     scene: string | null;
     combat: CombatState;
     slainSpots: string[];
+    quests?: Quest[];
     character?: Character;
     revision: string;
     messages?: UiMessage[];
@@ -1049,4 +1054,50 @@ export function equipItem(sessionId: string, slot: "weapon" | "armor" | "shield"
     method: "POST",
     body: JSON.stringify({ slot, item }),
   });
+}
+
+// --- catalogs (static data, fetched once) ---
+export type ItemDef = {
+  id: string;
+  name: string;
+  type: "weapon" | "armor" | "shield" | "consumable" | "trinket" | "gear";
+  price: number;
+  damageDice?: [number, number];
+  acBase?: number;
+  dexCap?: number;
+  acBonus?: number;
+  damageType?: string;
+  rangeFt?: number;
+  heal?: [number, number, number];
+};
+export type SpellDef = {
+  id: string;
+  name: string;
+  level: number;
+  school: string;
+  kind: "attack" | "save" | "auto";
+  save?: string;
+  rangeFt: number;
+  damage?: { dice: [number, number]; perSlotAbove?: number; type: string };
+  heal?: { dice: [number, number]; perSlotAbove?: number };
+  condition?: { id: string; rounds: number };
+  concentration?: boolean;
+  description: string;
+  classes: string[];
+};
+
+let itemsCache: ItemDef[] | null = null;
+export async function getItems(): Promise<ItemDef[]> {
+  if (!itemsCache) itemsCache = (await request<{ items: ItemDef[] }>("/api/items")).items;
+  return itemsCache;
+}
+
+const spellCache = new Map<string, SpellDef[]>();
+export async function getSpells(cls: string): Promise<SpellDef[]> {
+  const key = cls.toLowerCase();
+  const hit = spellCache.get(key);
+  if (hit) return hit;
+  const { spells } = await request<{ spells: SpellDef[] }>(`/api/spells?class=${encodeURIComponent(key)}`);
+  spellCache.set(key, spells);
+  return spells;
 }

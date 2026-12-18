@@ -31,6 +31,7 @@ import {
   npcPerception,
   setScene as setSceneApi,
   restCharacter,
+  equipItem,
   exportCase,
   performAction,
   startCombat,
@@ -118,6 +119,7 @@ export function App() {
   const [visited,setVisited]=useState<string[]>([]);
   const [hidden,setHiddenState]=useState(false);
   const [slainSpots, setSlainSpots] = useState<string[]>([]);
+  const [quests, setQuests] = useState<import("./clientApi").Quest[]>([]);
   const [onlineUsers, setOnlineUsers] = useState<{ userId: string; username: string }[]>([]);
   const [ambientOn, setAmbientOn] = useState(isAmbientRunning());
 
@@ -168,6 +170,7 @@ export function App() {
         setVisited(snapshot.visited ?? []);
         setHiddenState(snapshot.hidden ?? false);
         setSlainSpots(slainSpots);
+        if (snapshot.quests) setQuests(snapshot.quests);
         setOtherSprites(sprites);
       } catch {
         if (!cancelled && Date.now()-lastSnapshot>5000) setOtherSprites([]);
@@ -279,6 +282,7 @@ export function App() {
     setNpcTalks(payload.npcTalks ?? {});
     setHiddenState(payload.hidden ?? false);
     setSlainSpots(payload.slainSpots ?? []);
+    setQuests(payload.quests ?? []);
     setDiceHistory(payload.diceHistory ?? []);
     setDmName(payload.dmName ?? "Duke");
     setSelectedDifficulty(payload.difficulty ?? "neutral");
@@ -531,7 +535,10 @@ export function App() {
     rest: () => runSessionCall((id) => restCharacter(id)),
     combatStart: () => runSessionCall((id) => startCombat(id, { monster: "goblin" })),
     combatStartMonster: (hotspotId, playerPos) => runSessionCall((id) => startCombat(id, { hotspotId, playerPos })),
-    combatTurn: (action, movementUsed, playerPos, targetId, path) => runSessionCall((id) => combatTurn(id, action, movementUsed, playerPos, targetId, path)),
+    combatTurn: (action, movementUsed, playerPos, targetId, path, spell, slot) =>
+      runSessionCall((id) => combatTurn(id, action, movementUsed, playerPos, targetId, path, spell, slot)),
+    equip: (slot, item) => runSessionCall((id) => equipItem(id, slot, item)),
+    restKind: (kind) => runSessionCall((id) => restCharacter(id, kind)),
     combatEnd: () => runSessionCall((id) => endCombat(id)),
   };
 
@@ -601,6 +608,7 @@ export function App() {
           npcTalks={npcTalks}
           party={party}
           visited={visited}
+          quests={quests}
           hidden={hidden}
           onToggleHide={async () => {
             if (!sessionId) return;

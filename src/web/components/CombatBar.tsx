@@ -1,7 +1,8 @@
+import { useEffect, useState } from "react";
 import { SpriteAvatar } from "./SpriteAvatar";
 import { PixelBar } from "./PixelHud";
-import type { Character, Combatant, CombatState, PlayerCombatAction } from "../clientApi";
-import { COMBAT_REACH_PX, isMonsterCombatant } from "../clientApi";
+import type { Character, Combatant, CombatState, PlayerCombatAction, SpellDef } from "../clientApi";
+import { COMBAT_REACH_PX, isMonsterCombatant, getSpells } from "../clientApi";
 import { heroStyle, monsterStyle } from "../pixelChars";
 
 type Props = {
@@ -20,7 +21,7 @@ type Props = {
   budgetLeft: number;
   /** Click a monster card (or its sprite) to make it the target. */
   onSelect: (id: string) => void;
-  onAction: (action: PlayerCombatAction) => void;
+  onAction: (action: PlayerCombatAction, spell?: string, slot?: number) => void;
 };
 
 /**
@@ -63,6 +64,27 @@ export function CombatBar({
   // Monster cards within swing-or-walk range light up as selectable targets.
   const reachBudget = COMBAT_REACH_PX + Math.max(0, budgetLeft);
   const reachable = (id: string) => distances[id] != null && distances[id]! <= reachBudget;
+  const isCaster = /mage|cleric/i.test(character.charClass);
+  const [spells, setSpells] = useState<SpellDef[] | null>(null);
+  const [spellOpen, setSpellOpen] = useState(false);
+  useEffect(() => {
+    if (!isCaster) return;
+    let live = true;
+    getSpells(character.charClass).then((s) => { if (live) setSpells(s); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [isCaster, character.charClass]);
+  const slots = character.spellSlots ?? {};
+  const slotSummary = Object.entries(slots).sort(([a], [b]) => Number(a) - Number(b)).map(([l, n]) => `L${l}×${n}`).join("  ");
+  // A leveled spell is castable only if a slot of its level or higher remains
+  const castable = (sp: SpellDef) =>
+    sp.level === 0 || Object.entries(slots).some(([l, n]) => Number(l) >= sp.level && n > 0);
+  const canTargetSpell = (sp: SpellDef) => {
+    if (sp.kind === "auto") return true;
+    if (!target) return false;
+    const d = targetId ? distances[targetId] : undefined;
+    if (d == null) return true; // unknown reach (practice fight) — let the server judge
+    return d <= sp.rangeFt * 10;
+  };
 
   return (
     <>
@@ -130,6 +152,31 @@ export function CombatBar({
                     : `${acting?.name}'s turn`}
           </span>
         </div>
+        {spellOpen && isCaster && (
+          <div className="combat-spells" role="group" aria-label="Spellbook">
+            {spells!.map((sp) => {
+              const ok = !spent && !busy && castable(sp) && canTargetSpell(sp);
+              const lvl = sp.level === 0 ? "cantrip" : `L${sp.level}`;
+              return (
+                <button
+                  key={sp.id}
+                  type="button"
+                  className="px-btn spell-btn"
+                  disabled={!ok}
+                  title={`${sp.description}${sp.rangeFt ? ` · ${sp.rangeFt} ft` : ""}${sp.concentration ? " · concentration" : ""}`}
+                  onClick={() => {
+                    setSpellOpen(false);
+                    onAction("cast", sp.id);
+                  }}
+                >
+                  {sp.name.toUpperCase()}
+                  <small>{lvl}{sp.damage ? ` · ${sp.damage.dice[0]}d${sp.damage.dice[1]} ${sp.damage.type}` : sp.heal ? " · heal" : ""}</small>
+                </button>
+              );
+            })}
+            <span className="combat-flag">{slotSummary || "no slots"}</span>
+          </div>
+        )}
         <div className="combat-controls">
           {hero && heroId !== actingId && combat.offlineTurn && !combat.resolving && (
             <button type="button" className="px-btn" onClick={act("skip-offline")}>
@@ -142,7 +189,12 @@ export function CombatBar({
               <span className={`combat-move${left === 0 ? " spent" : ""}`} title="Movement left this turn">
                 MOVE {left}/{max}
               </span>
-              {combat.dodging ? <span className="combat-flag">dodging</span> : null}
+              {(hero as { conditions?: { id: string; rounds: number }[] } | undefined)?.conditions?.map((c) => (
+            <span key={c.id} className="combat-flag">{c.id}{c.rounds > 0 ? ` ${c.rounds}` : ""}</span>
+          ))}
+          {(hero as { concentrating?: string | null } | undefined)?.concentrating ? <span className="combat-flag">concentrating</span> : null}
+          {combat.bless ? <span className="combat-flag good">blessed</span> : null}
+          {combat.dodging ? <span className="combat-flag">dodging</span> : null}
               {combat.disengaged ? <span className="combat-flag">disengaged</span> : null}
               {spent ? <span className="combat-flag spent">action spent</span> : null}
               <span className="combat-bar-actions">
@@ -167,6 +219,23 @@ export function CombatBar({
                     title="Bonus action · heal 1d10+1 once per fight"
                   >
                     SECOND WIND
+                  </button>
+                )}
+                {(character.inventory ?? []).some((i) => i.toLowerCase() === "oil flask") && (
+                  <button type="button" className="px-btn" disabled={busy || spent} onClick={act("oil")} title="Pour oil at your feet — ignites with fire">
+                    OIL
+                  </button>
+                )}
+                {isCaster && spells && spells.length > 0 && (
+                  <button
+                    type="button"
+                    className={`px-btn${spellOpen ? " gold" : ""}`}
+                    disabled={busy || spent}
+                    onClick={() => setSpellOpen((v) => !v)}
+                    aria-expanded={spellOpen}
+                    title={slotSummary ? `Spell slots: ${slotSummary}` : "No spell slots left"}
+                  >
+                    SPELLS
                   </button>
                 )}
                 <button type="button" className="px-btn gold" disabled={busy} onClick={act("end-turn")}>

@@ -175,6 +175,20 @@ app.post("/api/auth/logout", async (c) => {
   return c.json({ ok: true });
 });
 
+// --- spells (static catalog) ---
+app.get("/api/spells", async (c) => {
+  const { SPELLS } = await import("./spells.js");
+  const cls = String(c.req.query("class") ?? "").toLowerCase();
+  const list = SPELLS.filter((s) => !cls || s.classes.includes(cls as "mage" | "cleric"));
+  return c.json({ spells: list });
+});
+
+// --- item catalog (static) ---
+app.get("/api/items", async (c) => {
+  const { ITEMS } = await import("./items.js");
+  return c.json({ items: ITEMS });
+});
+
 // --- world / maps ---
 app.get("/api/world", async (c) => {
   const world = await loadWorld();
@@ -484,7 +498,7 @@ app.get("/api/session/:id/sprite", async (c) => {
     return c.json({ error: "Not a player in this session" }, 403);
   }
   const scene = sceneFor(session, user?.id ?? null);
-  const { combat, slainSpots } = publicSession(session);
+  const { combat, slainSpots, quests } = publicSession(session);
   // Fog of war: rooms this player has travelled through (plus where they stand).
   const visited = [...new Set([...(session.visitedScenes?.[user?.id ?? ""] ?? []), ...(scene ? [scene] : [])])];
   // Where every live player stands, normalized to each room's size for the map.
@@ -514,6 +528,7 @@ app.get("/api/session/:id/sprite", async (c) => {
     scene,
     combat,
     slainSpots,
+    quests,
     character: user ? session.characters[user.id] : session.character,
   });
 });

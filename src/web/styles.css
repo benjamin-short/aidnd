@@ -1448,3 +1448,26 @@ button.action.combat-start { border-color: rgba(224,122,106,0.4); }
 .npc-look, .npc-picker { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.35rem 0.25rem 0; }
 .npc-picker select { background: #171219; color: #e6d8bb; border: 2px solid #514134; padding: 0.3rem; font-size: 0.55rem; }
 .npc-picker .small-btn { align-self: flex-start; }
+
+/* --- quest journal --- */
+.px-quests { display: flex; flex-direction: column; gap: 0.6rem; }
+.px-quest { border: 2px solid #3a2f24; background: #171310; padding: 0.5rem 0.6rem; }
+.px-quest.done { border-color: #4a6b3a; opacity: 0.85; }
+.px-quest header { display: flex; align-items: center; gap: 0.4rem; }
+.px-quest h3 { margin: 0; font-size: 0.62rem; letter-spacing: 0.04em; color: #f0d9a8; }
+.px-quest.done h3 { color: #9fd08a; text-decoration: line-through; }
+.px-quest-mark { color: #e8c050; font-size: 0.6rem; }
+.px-quest.done .px-quest-mark { color: #9fd08a; }
+.px-quest ul { list-style: none; margin: 0.35rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.px-quest li { font-size: 0.55rem; line-height: 1.5; color: #cbbfa8; display: flex; gap: 0.35rem; align-items: baseline; }
+.px-quest li.done { color: #6f7d63; text-decoration: line-through; }
+.px-quest-check { color: #8a6f3a; }
+.px-quest li.done .px-quest-check { color: #9fd08a; }
+
+/* --- combat: spells & conditions --- */
+.combat-spells { display: flex; gap: 0.35rem; flex-wrap: wrap; align-items: center; }
+.spell-btn { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; min-width: 4.4rem; }
+.spell-btn small { font-size: 0.42rem; opacity: 0.75; letter-spacing: 0.05em; }
+.combat-conditions { display: flex; gap: 0.3rem; flex-wrap: wrap; margin-top: 0.2rem; }
+.cond { font-size: 0.45rem; padding: 1px 5px; border: 1px solid #7a4a3a; color: #f0b090; letter-spacing: 0.06em; }
+.cond.good { border-color: #4a6b3a; color: #9fd08a; }

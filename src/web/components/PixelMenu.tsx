@@ -1,13 +1,13 @@
 import {Wardrobe} from "./LookPicker";
 import { useEffect, useState } from "react";
-import type { Character, CombatState, DiceResult, PartyDot, PlayerCombatAction, UiMessage } from "../clientApi";
+import type { Character, CombatState, DiceResult, PartyDot, PlayerCombatAction, Quest, UiMessage } from "../clientApi";
 import { MapScreen } from "./MapScreen";
 import { CasePanel } from "./CasePanel";
 import { DicePanel } from "./DicePanel";
 import { Messages } from "./Messages";
 import { PixelBar } from "./PixelHud";
 
-export type MenuPage = "stats" | "look" | "items" | "map" | "case" | "journal" | "dice" | "actions" | "system";
+export type MenuPage = "stats" | "look" | "items" | "map" | "case" | "journal" | "quests" | "dice" | "actions" | "system";
 
 const PAGES: { id: MenuPage; label: string }[] = [
   { id: "stats", label: "STATS" },
@@ -15,6 +15,7 @@ const PAGES: { id: MenuPage; label: string }[] = [
   { id: "items", label: "ITEMS" },
   { id: "map", label: "MAP" },
   { id: "case", label: "CASE" },
+  { id: "quests", label: "QUESTS" },
   { id: "journal", label: "JOURNAL" },
   { id: "dice", label: "DICE" },
   { id: "actions", label: "ACTIONS" },
@@ -31,8 +32,12 @@ export type GameActions = {
   rest: () => void;
   combatStart: () => void;
   /** One action per turn; "end-turn" lets the monster act. */
-  combatTurn: (action: PlayerCombatAction) => void;
+  combatTurn: (action: PlayerCombatAction, spell?: string, slot?: number) => void;
   combatEnd: () => void;
+  /** Equip/unequip a weapon, armor or shield by item name. */
+  equip: (slot: "weapon" | "armor" | "shield", item: string | null) => void;
+  /** Short rest (partial heal) or long rest (full restore). */
+  restKind: (kind: "short" | "long") => void;
 };
 
 type Props = {
@@ -46,6 +51,8 @@ type Props = {
   /** Live party positions + explored rooms for the in-game map */
   party?: PartyDot[];
   visited?: string[];
+  /** Quest journal derived from session flags */
+  quests?: Quest[];
   diceHistory: DiceResult[];
   busy: boolean;
   isAdmin: boolean;
@@ -95,6 +102,11 @@ function StatsPage({ character }: { character: Character }) {
         ))}
       </div>
       <div className="px-derived">
+        <span title="Experience and level">
+          LEVEL <b>{character.level ?? 1}</b> · XP <b>{character.xp ?? 0}</b>
+        </span>
+      </div>
+      <div className="px-derived">
         <span>
           AC <b>{character.ac}</b>
         </span>
@@ -111,29 +123,75 @@ function StatsPage({ character }: { character: Character }) {
           PASSIVE PERCEPTION <b>{10 + Math.floor(((character.stats.wis ?? 10) - 10) / 2)}</b>
         </span>
       </div>
+      {(character.equipped?.weapon || character.equipped?.armor || character.equipped?.shield) && (
+        <p className="px-dim small">
+          Wielding: {[character.equipped.weapon, character.equipped.armor, character.equipped.shield].filter(Boolean).join(" · ")}
+        </p>
+      )}
+      {character.spellSlots && Object.keys(character.spellSlots).length > 0 && (
+        <p className="px-dim small">
+          Spell slots: {Object.entries(character.spellSlots).map(([lvl, n]) => `L${lvl} ×${n}`).join(" · ")}
+        </p>
+      )}
       {character.bio && <p className="px-text">{character.bio}</p>}
       {character.creatorName && <p className="px-dim small">Created by {character.creatorName}</p>}
     </div>
   );
 }
 
-function ItemsPage({ character, drink }: { character: Character; drink?:()=>void }) {
+const EQUIPPABLE: Record<string, "weapon" | "armor" | "shield"> = {
+  "longsword": "weapon", "shortsword": "weapon", "dagger": "weapon", "handaxe": "weapon",
+  "quarterstaff": "weapon", "mace": "weapon", "shortbow": "weapon", "longbow": "weapon",
+  "leather armor": "armor", "chain shirt": "armor", "chain mail": "armor",
+  "shield": "shield",
+};
+const equipSlotFor = (name: string) => EQUIPPABLE[name.trim().toLowerCase()];
+
+function ItemsPage({
+  character,
+  drink,
+  onEquip,
+  busy,
+}: {
+  character: Character;
+  drink?: () => void;
+  onEquip: (slot: "weapon" | "armor" | "shield", item: string | null) => void;
+  busy: boolean;
+}) {
+  const equipped = character.equipped ?? {};
+  const isEquipped = (name: string) =>
+    [equipped.weapon, equipped.armor, equipped.shield].some((e) => e?.toLowerCase() === name.toLowerCase());
   return (
     <div className="px-page">
       <h2 className="px-h">ITEMS ({character.inventory.length})</h2>
+      <p className="px-dim">Purse: <b>{character.gold ?? 0} gp</b></p>
       {character.inventory.length === 0 ? (
         <p className="px-dim">Your pack is empty.</p>
       ) : (
         <ul className="px-items">
-          {character.inventory.map((item, i) => (
-            <li key={`${item}-${i}`} className="px-item">
-              <span className="px-item-icon" aria-hidden="true">
-                ◆
-              </span>
-              {item}
-              {item === "Health potion" && <button type="button" className="px-btn gold" disabled={!drink || character.hp >= character.maxHp} onClick={drink}>DRINK · 2d4+2</button>}
-            </li>
-          ))}
+          {character.inventory.map((item, i) => {
+            const slot = equipSlotFor(item);
+            const on = isEquipped(item);
+            return (
+              <li key={`${item}-${i}`} className="px-item">
+                <span className="px-item-icon" aria-hidden="true">
+                  ◆
+                </span>
+                {item}
+                {on && <span className="px-dim small"> equipped</span>}
+                {item.toLowerCase() === "health potion" && (
+                  <button type="button" className="px-btn gold" disabled={!drink || character.hp >= character.maxHp} onClick={drink}>
+                    DRINK · 2d4+2
+                  </button>
+                )}
+                {slot && (
+                  <button type="button" className="px-btn" disabled={busy} onClick={() => onEquip(slot, on ? null : item)}>
+                    {on ? "UNEQUIP" : "EQUIP"}
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
@@ -145,12 +203,15 @@ function ActionsPage({
   busy,
   isAdmin,
   actions,
+  character,
 }: {
   combat: CombatState | null;
   busy: boolean;
   isAdmin: boolean;
   actions: GameActions;
+  character: Character;
 }) {
+  const isCaster = /mage|cleric/i.test(character.charClass);
   const inCombat = Boolean(combat?.active);
   const row = (label: string, hint: string, onClick: () => void, tone = "") => (
     <button type="button" className={`px-btn wide ${tone}`} onClick={onClick} disabled={busy}>
@@ -169,7 +230,7 @@ function ActionsPage({
             {combat?.disengaged ? " · disengaged" : ""}
             {combat?.actionUsed ? " · action spent" : ""}
           </p>
-          <p className="px-dim small">Choose an enemy card or sprite, then attack within 6 ft.</p>
+          <p className="px-dim small">Choose an enemy card or sprite, then attack within reach.{isCaster ? " Your spellbook is on the combat bar." : ""}</p>
           {row("END COMBAT", "walk away", actions.combatEnd)}
         </div>
       ) : (
@@ -177,7 +238,8 @@ function ActionsPage({
           {row("ATTACK", "swing at what's near", actions.attack, "red")}
           {row("STR CHECK", "force, lift, break", () => actions.check("str"))}
           {row("DEX CHECK", "sneak, dodge, climb", () => actions.check("dex"))}
-          {row("REST", "recover your strength", actions.rest)}
+          {row("SHORT REST", "a breather — heal a little, one slot returns", () => actions.restKind("short"))}
+          {row("LONG REST", "sleep it off — full heal and slots", () => actions.restKind("long"), "gold")}
           {row("FIGHT GOBLIN", "start a practice fight", actions.combatStart, "red")}
           {isAdmin && (
             <>
@@ -189,6 +251,41 @@ function ActionsPage({
         </div>
       )}
       <p className="px-dim small">Results appear in the dialog box on the play screen.</p>
+    </div>
+  );
+}
+
+function QuestsPage({ quests }: { quests?: Quest[] }) {
+  if (!quests || quests.length === 0) {
+    return (
+      <div className="px-page">
+        <h2 className="px-h">QUESTS</h2>
+        <p className="px-dim">No leads yet. Talk to people — the world keeps its secrets close.</p>
+      </div>
+    );
+  }
+  return (
+    <div className="px-page">
+      <h2 className="px-h">QUESTS</h2>
+      <div className="px-quests">
+        {quests.map((q) => (
+          <section key={q.id} className={`px-quest${q.status === "complete" ? " done" : ""}`}>
+            <header>
+              <span className="px-quest-mark" aria-hidden="true">{q.status === "complete" ? "✓" : "◆"}</span>
+              <h3>{q.title}</h3>
+            </header>
+            <p className="px-dim small">{q.detail}</p>
+            <ul>
+              {q.steps.map((step, i) => (
+                <li key={i} className={step.done ? "done" : ""}>
+                  <span className="px-quest-check" aria-hidden="true">{step.done ? "■" : "□"}</span>
+                  {step.label}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
     </div>
   );
 }
@@ -316,13 +413,21 @@ export function PixelMenu(props: Props) {
         <section className="px-menu-body">
           {page === "stats" && <StatsPage character={props.character} />}
           {page === "look" && <Wardrobe character={props.character} sessionId={props.sessionId}/>}
-          {page === "items" && <ItemsPage character={props.character} drink={props.busy || props.combat?.active ? undefined : props.actions.drink} />}
+          {page === "items" && (
+            <ItemsPage
+              character={props.character}
+              drink={props.busy || props.combat?.active ? undefined : props.actions.drink}
+              onEquip={props.actions.equip}
+              busy={props.busy}
+            />
+          )}
           {page === "map" && (
             <div className="px-page">
               <h2 className="px-h">MAP</h2>
               <MapScreen embedded currentLocationId={props.scene} visited={props.visited} party={props.party} myUserId={props.currentUserId} onClose={onClose} />
             </div>
           )}
+          {page === "quests" && <QuestsPage quests={props.quests} />}
           {page === "case" && (
             <div className="px-page">
               <h2 className="px-h">CASE FILE</h2>
@@ -353,7 +458,7 @@ export function PixelMenu(props: Props) {
             </div>
           )}
           {page === "actions" && (
-            <ActionsPage combat={props.combat} busy={props.busy} isAdmin={props.isAdmin} actions={props.actions} />
+            <ActionsPage combat={props.combat} busy={props.busy} isAdmin={props.isAdmin} actions={props.actions} character={props.character} />
           )}
           {page === "system" && (
             <SystemPage

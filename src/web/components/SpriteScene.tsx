@@ -47,8 +47,14 @@ export type SceneActionHandlers = {
     playerPos?: { x: number; y: number } | null,
     targetId?: string | null,
     path?: {x:number;y:number}[],
+    spell?: string,
+    slot?: number,
   ) => Promise<Narration | void>;
   combatEnd: () => Promise<Narration | void>;
+  /** Equip a weapon/armor/shield by item name (null unequips). */
+  equip: (slot: "weapon" | "armor" | "shield", item: string | null) => Promise<Narration | void>;
+  /** Rest kind — short heals a chunk, long restores everything. */
+  restKind: (kind: "short" | "long") => Promise<Narration | void>;
 };
 
 export type Sprite = {
@@ -83,6 +89,8 @@ type Props = {
   /** Live party positions + explored rooms for the in-game map */
   party?: PartyDot[];
   visited?: string[];
+  /** Quest journal from the session flags */
+  quests?: import("../clientApi").Quest[];
   /** Stealth state + actions for the HIDE button and view-cone perception */
   hidden?: boolean;
   onToggleHide?: () => void;
@@ -166,6 +174,7 @@ export function SpriteScene({
   npcTalks,
   party,
   visited,
+  quests,
   hidden,
   onToggleHide,
   onPerception,
@@ -460,12 +469,14 @@ export function SpriteScene({
     drink: () => runAction("Health potion",()=>actions.explore("drink")),
     rest: () => runAction("REST", actions.rest),
     combatStart: () => runCombat(actions.combatStart),
-    combatTurn: (action) =>
+    combatTurn: (action, spell, slot) =>
       runCombat(async () => {
-        const result = await actions.combatTurn(action, combatWalked, playerPos, target?.id, path.current);
+        const result = await actions.combatTurn(action, combatWalked, playerPos, target?.id, path.current, spell, slot);
         path.current = [];
         return result;
       }),
+    equip: (slot, item) => runAction("EQUIP", () => actions.equip(slot, item)),
+    restKind: (kind) => runAction(kind === "long" ? "LONG REST" : "SHORT REST", () => actions.restKind(kind)),
     combatEnd: () => runCombat(actions.combatEnd),
   };
 
@@ -523,6 +534,7 @@ export function SpriteScene({
           npcTalks={npcTalks}
           talkingNpcId={talkingTo?.id ?? null}
           slainSpots={slainSpots}
+          surfaces={combat?.surfaces}
           movement={combat?.active && hero ? myTurn ? combat.movement : {used:0,max:0} : null}
           approachTarget={approach}
           onApproachArrive={() => {
@@ -671,6 +683,7 @@ export function SpriteScene({
           onDiscover={onDiscover}
           onExport={onExport}
           onExitToLobby={onExitToLobby}
+          quests={quests}
           onBeginAdventure={onBeginAdventure}
           onReadyToggle={isLobby ? toggleReady : undefined}
           ready={ready?.includes(myUserId) === true}

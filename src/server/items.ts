@@ -29,7 +29,7 @@ export type ItemDef = {
   heal?: [number, number, number]; // dice, sides, bonus — consumables that heal
 };
 
-const ITEMS: ItemDef[] = [
+export const ITEMS: ItemDef[] = [
   // weapons
   { id: "dagger", name: "Dagger", type: "weapon", price: 2, damageDice: [1, 4], damageType: "piercing", properties: ["finesse", "light", "thrown"], rangeFt: 20, longRangeFt: 60 },
   { id: "handaxe", name: "Handaxe", type: "weapon", price: 5, damageDice: [1, 6], damageType: "slashing", properties: ["light", "thrown"], rangeFt: 20, longRangeFt: 60 },

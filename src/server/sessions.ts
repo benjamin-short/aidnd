@@ -151,7 +151,14 @@ function characterFor(session: GameSession, userId: string | null | undefined): 
 
 function setCharacter(session: GameSession, userId: string | null | undefined, character: Character): void {
   if (userId) {
-    session.characters[userId] = character;
+    // Mutate in place so references held by callers (tests, combat loop) stay live.
+    const current = session.characters[userId];
+    if (current && current !== character) {
+      for (const key of Object.keys(current)) delete (current as Record<string, unknown>)[key];
+      Object.assign(current, character);
+    } else {
+      session.characters[userId] = character;
+    }
   }
   // Keep the "character" field in sync for the owner for backward compat
   if (session.ownerId === userId || !userId) {
@@ -706,6 +713,7 @@ async function resolveSlots(
       const uid = owner(session, target);
       const start = c.pos;
       if (target.pos && !hasCondition(c, "grappled")) closeDistance(fight, c, target.pos, lines);
+      if (!start && c.pos && target.pos) c.pos = { ...c.pos }; // keep reference churn minimal
       const stride = start && c.pos ? distance(start, c.pos) : 0;
       fight.lastExchange = `${c.name} → ${target.name} · ${Math.round(stride / 10)} ft moved`;
       // Keep this initiative card active long enough to see the approach and its own result.
@@ -1192,13 +1200,21 @@ export async function combatPlayerAction(
       let slotUsed = 0;
       if (castSpell.level > 0) {
         // Default: lowest slot that can hold the spell; client may request a higher one.
-        const wanted = spellSlot ?? castSpell.level;
-        const available = [3, 2, 1].filter((l) => l >= castSpell.level && (actor.spellSlots?.[String(l)] ?? 0) > 0);
-        slotUsed = spellSlot ?? (available.includes(wanted) ? wanted : Math.min(...available, 99));
-        if (!slotUsed || slotUsed < castSpell.level) throw new Error(`No spell slot of level ${castSpell.level} or higher left.`);
+        const available = [1, 2, 3].filter((l) => l >= castSpell.level && (actor.spellSlots?.[String(l)] ?? 0) > 0);
+        if (spellSlot != null) {
+          if (spellSlot < castSpell.level) throw new Error(`That spell needs a level ${castSpell.level}+ slot.`);
+          if ((actor.spellSlots?.[String(spellSlot)] ?? 0) <= 0) throw new Error(`No level ${spellSlot} spell slots left.`);
+          slotUsed = spellSlot;
+        } else {
+          slotUsed = available[0] ?? 0;
+        }
+        if (!slotUsed) throw new Error(`No spell slot of level ${castSpell.level} or higher left.`);
         if (!spendSlot(actor, slotUsed)) throw new Error(`No level ${slotUsed} spell slots left.`);
       }
-      const castLine = resolveCast(session, actor, actorUserId, castSpell, slotUsed, target as MonsterCombatant, combat, chips, lines, { hidden: !!session.hidden });
+      // Self-targeted spells (heals, bless) cast without a monster target.
+      const spellTarget = target ?? (null as unknown as MonsterCombatant);
+      const castLine = resolveCast(session, actor, actorUserId, castSpell, slotUsed, spellTarget, combat, chips, lines, { hidden: !!session.hidden });
+      if (session.hidden && castSpell.kind !== "auto") session.hidden = undefined; // casting breaks cover
       lines.push(castLine);
       setCharacter(session, actorUserId, actor); // persist slot spend + heals
       if (allMonstersDown(combat)) {
