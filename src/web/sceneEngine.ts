@@ -194,6 +194,29 @@ export function spawnPoint(layout: SceneLayout): Vec {
 }
 
 /**
+ * Find a walkable point near `wanted` — used for test spawns and quick drops,
+ * where the editor may have placed the marker inside a newly drawn wall/prop.
+ * Searches outward in a spiral until a spot clears every solid.
+ */
+export function findWalkablePoint(wanted: Vec, solids: Solid[], layout: SceneLayout): Vec {
+  const r = PLAYER_RADIUS;
+  const clampX = (x: number) => Math.max(r + 2, Math.min(layout.size.width - r - 2, x));
+  const clampY = (y: number) => Math.max(r + 2, Math.min(layout.size.height - r - 2, y));
+  const start = { x: clampX(wanted.x), y: clampY(wanted.y) };
+  if (!blocked(start.x, start.y, solids, layout)) return start;
+
+  for (let radius = 6; radius <= Math.max(layout.size.width, layout.size.height); radius += 6) {
+    for (let a = 0; a < 16; a++) {
+      const angle = (a / 16) * Math.PI * 2;
+      const x = clampX(start.x + Math.cos(angle) * radius);
+      const y = clampY(start.y + Math.sin(angle) * radius);
+      if (!blocked(x, y, solids, layout)) return { x, y };
+    }
+  }
+  return { x: layout.size.width / 2, y: layout.size.height / 2 };
+}
+
+/**
  * Point just inside the exit that leads to `fromScene` — where the player
  * arrives after travelling there. Null when the scene has no matching exit.
  */

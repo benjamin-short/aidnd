@@ -1,8 +1,12 @@
 import { useEffect, useRef } from "react";
 import { characterSprite, type CharStyle } from "../pixelChars";
+import { useCustomSprites } from "../spriteStore";
+
 /** The character sprite as a small DOM canvas (pixel-scaled, no smoothing). */
 export function SpriteAvatar({ style }: { style: CharStyle }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const { revision } = useCustomSprites();
+
   useEffect(() => {
     const c = ref.current;
     if (!c) return;
@@ -15,6 +19,7 @@ export function SpriteAvatar({ style }: { style: CharStyle }) {
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, c.width, c.height);
     ctx.drawImage(sprite, 0, 0, c.width, c.height);
-  }, [style]);
+  }, [style, revision]);
+
   return <canvas ref={ref} className="combat-avatar" aria-hidden="true" />;
 }

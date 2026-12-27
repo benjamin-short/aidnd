@@ -573,6 +573,7 @@ export type WorldMap = {
   id: string;
   name: string;
   type: string;
+  adventure?: string;
   description: string;
   hub: string | null;
   locations: WorldLocation[];
@@ -583,6 +584,7 @@ export type WorldNpc = {
   id: string;
   name: string;
   type: string;
+  adventure?: string;
   location: string;
   description: string;
   disposition?: string;
@@ -631,6 +633,7 @@ export type PublicWorldMap = {
   id: string;
   name: string;
   type: string;
+  adventure?: string;
   description: string;
   hub: string | null;
   locations: PublicWorldLocation[];
@@ -640,6 +643,7 @@ export type PublicWorldNpc = {
   id: string;
   name: string;
   type: string;
+  adventure?: string;
   location: string;
   description: string;
   disposition?: string;
@@ -913,6 +917,8 @@ export type SceneHotspot = {
   id: string;
   kind: "npc" | "clue" | "sign" | "monster";
   refId?: string;
+  /** -1 left · 0 front · 1 right · 2 back */
+  facing?: -1 | 0 | 1 | 2;
   x: number;
   y: number;
   radius?: number;
@@ -946,6 +952,10 @@ export type SceneLayout = {
   exits: SceneExit[];
 };
 
+export function getSceneLayouts() {
+  return request<{ layouts: Record<string, SceneLayout> }>("/api/scenes/layouts");
+}
+
 export function getSceneLayout(locationId: string) {
   return request<{ layout: SceneLayout }>(`/api/scenes/${encodeURIComponent(locationId)}/layout`);
 }
@@ -963,7 +973,7 @@ export function getAdminWorld() {
   return request<WorldData>("/api/admin/world");
 }
 
-export function createAdminMap(body: { id?: string; name?: string; type?: string; description?: string }) {
+export function createAdminMap(body: { id?: string; name?: string; type?: string; adventure?: string; description?: string }) {
   return request<{ ok: true; map: WorldMap }>("/api/admin/maps", {
     method: "POST",
     body: JSON.stringify(body),
@@ -1056,6 +1066,159 @@ export function saveAdminScene(sceneId: string, layout: SceneLayout) {
 
 export function deleteAdminScene(sceneId: string) {
   return request<{ ok: true }>(`/api/admin/scenes/${encodeURIComponent(sceneId)}`, { method: "DELETE" });
+}
+
+// --- custom sprites & routing ---
+export type SpriteFrameKey = "idle" | "walkA" | "walkB" | "sideIdle" | "sideA" | "sideB" | "flex";
+
+export type CustomSprite = {
+  id: string;
+  name: string;
+  adventure?: string;
+  width: number;
+  height: number;
+  playable: boolean;
+  fps: number;
+  frames: Partial<Record<SpriteFrameKey, string>>;
+  updatedAt?: number;
+};
+
+export type SpriteRoutes = {
+  npcs: Record<string, string>;
+  monsters: Record<string, string>;
+  races: Record<string, string>;
+};
+
+export type SpriteTargets = {
+  npcs: { id: string; name: string; location?: string; adventure?: string }[];
+  monsters: { id: string; name: string }[];
+  races: string[];
+};
+
+export function getSpriteCatalog() {
+  return request<{ sprites: CustomSprite[]; routes: SpriteRoutes }>("/api/sprites/catalog");
+}
+
+export function getAdminSprites() {
+  return request<{ sprites: CustomSprite[]; routes: SpriteRoutes; targets: SpriteTargets }>("/api/admin/sprites");
+}
+
+export function createAdminSprite(sprite: Partial<CustomSprite> & { name: string }) {
+  return request<{ ok: true; sprite: CustomSprite }>("/api/admin/sprites", {
+    method: "POST",
+    body: JSON.stringify(sprite),
+  });
+}
+
+export function saveAdminSprite(spriteId: string, sprite: CustomSprite) {
+  return request<{ ok: true; sprite: CustomSprite }>(`/api/admin/sprites/${encodeURIComponent(spriteId)}`, {
+    method: "PUT",
+    body: JSON.stringify(sprite),
+  });
+}
+
+export function deleteAdminSprite(spriteId: string) {
+  return request<{ ok: true }>(`/api/admin/sprites/${encodeURIComponent(spriteId)}`, { method: "DELETE" });
+}
+
+export function saveAdminSpriteRoutes(routes: SpriteRoutes) {
+  return request<{ ok: true; routes: SpriteRoutes }>("/api/admin/sprites/routes", {
+    method: "PUT",
+    body: JSON.stringify(routes),
+  });
+}
+
+// --- admin libraries & placement ---
+export type MonsterRow = {
+  id: string;
+  name: string;
+  hp: number;
+  ac: number;
+  attackBonus: number;
+  damageDice: [number, number];
+  dexMod: number;
+  xp: number;
+  damageType: string;
+  notes: string;
+};
+
+export type ClueRow = {
+  id: string;
+  name: string;
+  description: string;
+  location: string;
+  tags: string[];
+  mysteryId: string;
+  mysteryTitle: string;
+};
+
+export function getAdminMonsters() {
+  return request<{ monsters: MonsterRow[] }>("/api/admin/monsters");
+}
+
+export function createAdminMonster(monster: Partial<MonsterRow> & { name: string }) {
+  return request<{ ok: true; monster: MonsterRow }>("/api/admin/monsters", {
+    method: "POST",
+    body: JSON.stringify(monster),
+  });
+}
+
+export function saveAdminMonster(id: string, monster: MonsterRow) {
+  return request<{ ok: true; monster: MonsterRow }>(`/api/admin/monsters/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: JSON.stringify(monster),
+  });
+}
+
+export function deleteAdminMonster(id: string) {
+  return request<{ ok: true }>(`/api/admin/monsters/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export function getAdminClues() {
+  return request<{ clues: ClueRow[]; mysteries: { id: string; title: string }[] }>("/api/admin/clues");
+}
+
+export function createAdminClue(clue: Partial<ClueRow> & { mysteryId: string; name: string }) {
+  return request<{ ok: true; clue: ClueRow }>("/api/admin/clues", {
+    method: "POST",
+    body: JSON.stringify(clue),
+  });
+}
+
+export function saveAdminClue(id: string, clue: ClueRow) {
+  return request<{ ok: true; clue: ClueRow }>(`/api/admin/clues/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: JSON.stringify(clue),
+  });
+}
+
+export function deleteAdminClue(id: string, mysteryId: string) {
+  return request<{ ok: true }>(
+    `/api/admin/clues/${encodeURIComponent(id)}?mystery=${encodeURIComponent(mysteryId)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function placeAdminHotspot(input: {
+  roomId: string;
+  kind: "npc" | "monster" | "clue" | "sign";
+  refId?: string;
+  label?: string;
+  prompt?: string;
+  x?: number;
+  y?: number;
+}) {
+  return request<{ ok: true; layout: SceneLayout; hotspot: SceneHotspot }>("/api/admin/placement", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function removeAdminHotspot(roomId: string, hotspotId: string) {
+  return request<{ ok: true; layout: SceneLayout }>(
+    `/api/admin/placement?room=${encodeURIComponent(roomId)}&hotspot=${encodeURIComponent(hotspotId)}`,
+    { method: "DELETE" },
+  );
 }
 
 /** Equip / unequip a weapon, armor or shield (by item name from inventory). */

@@ -3,7 +3,7 @@ import type { Character, CombatEffect, SceneExit, SceneHotspot, SceneLayout } fr
 import type { Vec } from "./sceneEngine";
 import { PX, blitFeet, dialogBox, label, rect, shadow, snap, wrapText } from "./pixel";
 import {
-  DM_STYLE,
+  dmStyle,
   heroStyle,
   characterSprite,
   monsterStyle,
@@ -53,6 +53,7 @@ export type DrawState = {
   fired: Map<string, number>;
   /** The NPC the local player is talking to — frozen, facing them */
   talkingNpc?: { id: string; x: number; y: number; facing: Facing; t: number } | null;
+  hidden?: boolean;
   /** Oil and fire on the ground (combat surfaces) */
   surfaces?: { id: string; kind: "oil" | "fire"; x: number; y: number; r: number }[];
   /** Attack mode — draw the melee/spell range ring around the player */
@@ -93,18 +94,21 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
   const festival = layout.id === "market-square";
   const clock = Date.now();
   if (festival) lanternwake(ctx, clock);
-  // NPC view cones — faint directional danger zones on the floor.
-  for (const h of layout.hotspots) {
-    if (h.kind !== "npc" || h.refId === "dm") continue;
-    const at = festival ? festivalPosition(h, clock) : h;
-    const facing = (at as { facing?: Facing }).facing ?? 0;
-    const angle = facing === 1 ? 0 : facing === -1 ? Math.PI : Math.PI / 2;
-    ctx.beginPath();
-    ctx.moveTo(at.x, at.y);
-    ctx.arc(at.x, at.y, NPC_VISION.range, angle - NPC_VISION.halfAngle, angle + NPC_VISION.halfAngle);
-    ctx.closePath();
-    ctx.fillStyle = "rgba(232,192,80,0.09)";
-    ctx.fill();
+  // NPC view cones are only revealed while the player is sneaking — normally
+  // they would give away information the player character cannot perceive.
+  if (state.hidden) {
+    for (const h of layout.hotspots) {
+      if (h.kind !== "npc" || h.refId === "dm") continue;
+      const at = festival ? festivalPosition(h, clock) : h;
+      const facing = h.facing ?? (at as { facing?: Facing }).facing ?? 0;
+      const angle = facing === 1 ? 0 : facing === -1 ? Math.PI : facing === 2 ? -Math.PI / 2 : Math.PI / 2;
+      ctx.beginPath();
+      ctx.moveTo(at.x, at.y);
+      ctx.arc(at.x, at.y, NPC_VISION.range, angle - NPC_VISION.halfAngle, angle + NPC_VISION.halfAngle);
+      ctx.closePath();
+      ctx.fillStyle = "rgba(232,192,80,0.13)";
+      ctx.fill();
+    }
   }
   if (layout.id === "kettle-cellar") {
     for (const h of layout.hotspots) if (h.kind === "sign") {
@@ -169,7 +173,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
       items.push({
         y: npc.y + 10,
         draw: () => {
-          drawCharacter(ctx, npc.x, npc.y, h.label, npcStyle(h.refId ?? h.label), !!npc.moving, time, "#d8c8e8", false, undefined, overlays, npc.facing);
+          drawCharacter(ctx, npc.x, npc.y, h.label, npcStyle(h.refId ?? h.label), !!npc.moving, time, "#d8c8e8", false, undefined, overlays, h.facing ?? npc.facing);
           if (festival) performanceArt(ctx, npc, frozen ? frozen.t : clock);
         },
       });
@@ -178,7 +182,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
       // hostile sprites get a red name label
       items.push({
         y: h.y + 10,
-        draw: () => drawCharacter(ctx, h.x, h.y, h.label, monsterStyle(h.refId ?? h.label), false, time, "#e89090"),
+        draw: () => drawCharacter(ctx, h.x, h.y, h.label, monsterStyle(h.refId ?? h.label), false, time, "#e89090", false, undefined, undefined, h.facing),
       });
     }
   }
@@ -235,7 +239,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, layout: SceneLayout, st
   }
   if (state.dm) {
     const dm = state.dm;
-    items.push({ y: dm.y + 10, draw: () => drawCharacter(ctx, dm.x, dm.y, dm.name, DM_STYLE, false, time, "#d8b8f0") });
+    items.push({ y: dm.y + 10, draw: () => drawCharacter(ctx, dm.x, dm.y, dm.name, dmStyle(), false, time, "#d8b8f0") });
   }
   items.sort((a, b) => a.y - b.y);
   for (const item of items) item.draw();
@@ -289,7 +293,7 @@ function drawCharacter(
   overlays?: (() => void)[],
   facing: Facing = 0,
 ): void {
-  const frame = walkFrame(moving, time);
+  const frame = walkFrame(moving, time, style.spriteId);
   const bob = moving && frame === "idle" ? PX : 0;
   const t = effect ? Math.min(1, effect.age / 650) : 0;
   const pulse = Math.sin(t * Math.PI);
