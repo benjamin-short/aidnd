@@ -37,18 +37,21 @@ npm run dev
 ## Layout
 
 ```
-src/server/     Hono API: dm, sessions, combat, persistence, auth, difficulty
-src/web/        React UI (lobby + game)
+src/server/     Hono API: dm, sessions, combat, persistence, auth, difficulty,
+                admin world-builder (libraries, sprites, door sync)
+src/web/        React UI (lobby + game + admin world builder)
 data/
   characters/   hero.json + created sheets
-  monsters/     goblin.json
+  monsters/     monster library (goblin.json, …)
   saves/        named session saves (gitignored)
-  story/        premise + dossier + clues
+  story/        premise + dossier + clues + mysteries
   rules/        dice rules
   lore/         extra lore
   maps/         world maps (locations, links, scenes)
   scenes/       walkable playfields (sprite maps per location)
   npcs/         world NPCs
+  sprites/      custom sprites + routing (created in the Sprite Studio)
+desktop/        Tauri desktop shell (sidecar server + packaged app)
 archive/python/ former Python prototype
 ```
 
@@ -73,8 +76,30 @@ carry players around the map to collect clues.
 - Engine: `src/web/sceneEngine.ts` (collision/camera/hotspots),
   `src/web/sceneRender.ts` (canvas drawing),
   `src/web/components/ScenePlayfield.tsx` (loop + input).
-- `tools/scene-editor/` is a local authoring tool for these layouts
-  (`npm run dev` inside it; writes `data/scenes/` in the repo's format).
+
+## World builder (admin)
+
+Admins (users listed in `ADMIN_USERS`) get two tools in the header:
+
+- **🗺 Map Builder** — tabs for the map, NPCs, monsters, clues and sprites.
+  The scene editor draws with the real game renderer, has a drop-to-place
+  tool, and a play mode that tests a room with a character before shipping.
+  `ScenePlacement` creates NPC/monster/clue/sign records and drops them into
+  scenes as hotspots. Map locations and scene exits stay in sync automatically
+  (`src/server/sceneDoors.ts` carves doorways and creates missing layouts).
+- **🎨 Sprites** — the Sprite Studio authors custom sprites and animation
+  frames (stored as data-URLs in `data/sprites/`) and assigns sprite routes
+  for NPCs, monsters and races.
+
+Layout files must never contain clue descriptions or DM secrets;
+`scripts/check-data.mjs` and `scripts/test-projections.ts` enforce this.
+
+## Desktop app (in progress)
+
+`desktop/` is a Tauri v2 shell that packages the game as a standalone app:
+the Hono server runs as a sidecar binary (Node SEA) serving UI + API
+same-origin, with user data in `~/Library/Application Support/ai.aidnd.desktop/data`.
+See `desktop/README.md` for the build order.
 
 ## Party play and pixel art
 
