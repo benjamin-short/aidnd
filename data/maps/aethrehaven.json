@@ -2,7 +2,7 @@
   "id": "aethrehaven",
   "name": "Aetherhaven",
   "type": "city",
-  "description": "The port-hub of Odea \u2014 a crooked tavern-strung city where the crystal trade moves through the streets. Opening scene of The Murder of Marsa Vanily.",
+  "description": "The port-hub of Odea — a crooked tavern-strung city where the crystal trade moves through the streets. Opening scene of The Murder of Marsa Vanily.",
   "hub": "twisted-tea-kettle",
   "locations": [
     {
@@ -14,8 +14,8 @@
       "hub": true,
       "x": 0.5,
       "y": 0.5,
-      "description": "A crooked tavern in the port-hub of Aetherhaven. Rain beads on stained glass. Locals whisper that Marsa Vanily, a minor noble and crystal merchant, was found dead at dawn \u2014 no wound, only a faint blue frost on her lips.",
-      "notes": "The crooked tavern in the port-hub of Aetherhaven \u2014 the opening scene of the case.",
+      "description": "A crooked tavern in the port-hub of Aetherhaven. Rain beads on stained glass. Locals whisper that Marsa Vanily, a minor noble and crystal merchant, was found dead at dawn — no wound, only a faint blue frost on her lips.",
+      "notes": "The crooked tavern in the port-hub of Aetherhaven — the opening scene of the case.",
       "links": [
         "market-square",
         "docks",
@@ -32,9 +32,11 @@
       "x": 0.72,
       "y": 0.35,
       "description": "The Lanternwake Festival fills the square with music, games and masks.",
-      "notes": "The city's open square \u2014 a place to watch what moves through Aetherhaven.",
+      "notes": "The city's open square — a place to watch what moves through Aetherhaven.",
       "links": [
-        "twisted-tea-kettle"
+        "twisted-tea-kettle",
+        "area-a8hz",
+        "room-j8hi"
       ]
     },
     {
@@ -48,35 +50,82 @@
       "x": 0.78,
       "y": 0.62,
       "description": "Beneath the Kettle, an old brewer’s vault lies behind a door of three seals.",
-      "links": ["twisted-tea-kettle"]
+      "links": [
+        "twisted-tea-kettle"
+      ]
     },
     {
-            "id": "docks",
+      "id": "docks",
       "w": 0.42,
       "h": 0.24,
-"id": "docks",
       "name": "The Docks",
       "type": "port",
       "hub": false,
       "x": 0.28,
       "y": 0.7,
       "description": "The dockside of Aetherhaven, where the city's trade moves.",
-      "notes": "The docks of Aetherhaven \u2014 the port where the city's trade moves.",
+      "notes": "The docks of Aetherhaven — the port where the city's trade moves.",
       "links": [
         "twisted-tea-kettle"
+      ]
+    },
+    {
+      "id": "area-a8hz",
+      "name": "Quiet Church",
+      "type": "church",
+      "x": 0.45,
+      "y": 0.2,
+      "w": 0.16,
+      "h": 0.14,
+      "hub": false,
+      "description": "A small, quiet church where the faithful of Aetherhaven gather.",
+      "notes": "Empty for now — furnish with NPCs, clues or a service of its own.",
+      "links": [
+        "market-square"
+      ]
+    },
+    {
+      "id": "room-j8hi",
+      "name": "New room",
+      "type": "room",
+      "x": 0.9,
+      "y": 0.12,
+      "w": 0.12,
+      "h": 0.1,
+      "hub": false,
+      "description": "An unmarked room off the market square.",
+      "notes": "Placeholder room created while building the world-builder tools — rename and fill in.",
+      "links": [
+        "market-square"
       ]
     }
   ],
   "scenes": [
-    { "id": "lanternwake", "location": "market-square", "name": "Lanternwake", "type": "scene", "description": "Jugglers, dancers and musicians celebrate the floating lights.", "importance": "In the northeast the Shadow Clan trades a sealed parcel for a purse behind the stalls. The festival is their cover.", "order": 1 },
-    { "id": "brewer-vault", "location": "kettle-cellar", "name": "The brewer’s vault", "type": "scene", "description": "Three stone seals and a goblin guard the old stores.", "importance": "The engine resolves all traps, seals, combat and loot. Never invent their outcomes.", "order": 1 },
+    {
+      "id": "lanternwake",
+      "location": "market-square",
+      "name": "Lanternwake",
+      "type": "scene",
+      "description": "Jugglers, dancers and musicians celebrate the floating lights.",
+      "importance": "In the northeast the Shadow Clan trades a sealed parcel for a purse behind the stalls. The festival is their cover.",
+      "order": 1
+    },
+    {
+      "id": "brewer-vault",
+      "location": "kettle-cellar",
+      "name": "The brewer’s vault",
+      "type": "scene",
+      "description": "Three stone seals and a goblin guard the old stores.",
+      "importance": "The engine resolves all traps, seals, combat and loot. Never invent their outcomes.",
+      "order": 1
+    },
     {
       "id": "the-twisted-tea-kettle",
       "location": "twisted-tea-kettle",
       "name": "The Twisted Tea Kettle",
       "type": "scene",
       "description": "A crooked tavern in the port-hub of Aetherhaven. Rain beads on stained glass.",
-      "importance": "Marsa Vanily was found dead at dawn \u2014 no wound, faint blue frost on her lips. A Shadow Clan courier was seen near the Kettle the night before.",
+      "importance": "Marsa Vanily was found dead at dawn — no wound, faint blue frost on her lips. A Shadow Clan courier was seen near the Kettle the night before.",
       "order": 1
     },
     {
@@ -85,7 +134,7 @@
       "name": "The Docks",
       "type": "scene",
       "description": "The dockside of Aetherhaven, where the city's trade moves.",
-      "importance": "The docks of Aetherhaven \u2014 the port where the city's trade moves.",
+      "importance": "The docks of Aetherhaven — the port where the city's trade moves.",
       "order": 1
     }
   ]
