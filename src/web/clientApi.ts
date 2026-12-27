@@ -276,9 +276,20 @@ export function getToken(): string | null {
   return token;
 }
 
+/**
+ * API origin override. Empty in the browser (same-origin, proxied by Vite in
+ * dev); packaged desktop builds set VITE_API_BASE to the sidecar server, e.g.
+ * http://127.0.0.1:8787, because the webview origin is not the API origin.
+ */
+const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/+$/, "");
+
+function apiUrl(url: string): string {
+  return url.startsWith("/api") ? API_BASE + url : url;
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const authToken = getToken();
-  const res = await fetch(url, {
+  const res = await fetch(apiUrl(url), {
     headers: {
       "Content-Type": "application/json",
       ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
@@ -402,7 +413,7 @@ export async function sendMessageStream(
   signal?: AbortSignal,
 ): Promise<SessionPayload> {
   const authToken = getToken();
-  const res = await fetch(`/api/session/${sessionId}/message/stream`, {
+  const res = await fetch(apiUrl(`/api/session/${sessionId}/message/stream`), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -525,7 +536,7 @@ export function restCharacter(sessionId: string, kind: "short" | "long" = "short
 
 export function exportCase(sessionId: string) {
   const authToken = getToken();
-  return fetch(`/api/session/${sessionId}/export`, {
+  return fetch(apiUrl(`/api/session/${sessionId}/export`), {
     headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
   }).then(async (res) => {
     if (!res.ok) {
@@ -831,7 +842,7 @@ export type SpriteEntry = {
 
 export function postSpritePosition(sessionId: string, x: number, y: number, scene?: string) {
   const authToken = getToken();
-  return fetch(`/api/session/${sessionId}/sprite`, {
+  return fetch(apiUrl(`/api/session/${sessionId}/sprite`), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -844,7 +855,7 @@ export function postSpritePosition(sessionId: string, x: number, y: number, scen
 export function leavePlayfield(sessionId: string) {
   const token = getToken();
   if (!token) return;
-  void fetch(`/api/session/${sessionId}/sprite`, {
+  void fetch(apiUrl(`/api/session/${sessionId}/sprite`), {
     method: "POST",
     keepalive: true,
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
