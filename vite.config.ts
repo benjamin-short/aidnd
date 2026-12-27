@@ -8,6 +8,16 @@ export default defineConfig({
   build: {
     outDir: "../../dist/web",
     emptyOutDir: true,
+    rollupOptions: {
+      // Two entries from one codebase: the game (/) and the dedicated
+      // world-builder editor (/editor.html). The editor's heavy deps
+      // (MapBuilder, Phaser, SpriteStudio) are lazy chunks, so the game
+      // bundle never loads them for players.
+      input: {
+        main: "index.html",
+        editor: "editor.html",
+      },
+    },
   },
   server: {
     port: 5173,

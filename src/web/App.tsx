@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   type Adventure,
   type Character,
@@ -58,7 +58,12 @@ import { MapScreen } from "./components/MapScreen";
 import { toggleAmbient, isAmbientRunning } from "./ambient";
 import { LobbyList } from "./components/LobbyList";
 import { SpriteScene, type Narration, type SceneActionHandlers } from "./components/SpriteScene";
-import { MapBuilder } from "./components/MapBuilder";
+// The world builder (and Phaser, its map canvas) is code-split: players never
+// download editor code unless an admin opens the builder. The same component
+// powers the dedicated /editor.html page.
+const MapBuilder = lazy(() =>
+  import("./components/MapBuilder").then((m) => ({ default: m.MapBuilder })),
+);
 import { ensureSpriteCatalogLoaded } from "./spriteStore";
 import {
   postSpritePosition,
@@ -854,13 +859,15 @@ export function App() {
       </Header>
 
       {showMapBuilder && user?.admin ? (
-        <MapBuilder
-          initialTab={showMapBuilder}
-          adventures={adventures}
-          defaultAdventureId={selectedAdventure?.id ?? "murder"}
-          testCharacter={createdCharacter ?? character}
-          onClose={() => setShowMapBuilder(false)}
-        />
+        <Suspense fallback={<div className="landing panel">Loading world builder…</div>}>
+          <MapBuilder
+            initialTab={showMapBuilder}
+            adventures={adventures}
+            defaultAdventureId={selectedAdventure?.id ?? "murder"}
+            testCharacter={createdCharacter ?? character}
+            onClose={() => setShowMapBuilder(false)}
+          />
+        </Suspense>
       ) : showMap ? (
         <MapScreen onClose={() => setShowMap(false)} />
       ) : activeTab === "preferences" ? (
