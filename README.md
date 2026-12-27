@@ -112,8 +112,10 @@ npm run desktop:build   # vite build → sidecar bundle → SEA binary → .app/
 npm run desktop:dev     # tauri dev against a freshly built sidecar
 ```
 
-The packaged app boots straight into game mode (`?game=1`). See
-`desktop/README.md` for the full build order and dev loop.
+The packaged app boots straight into game mode (`?game=1`). The menu bar has
+**World → Open World Builder** (⌘E), which opens the editor as a dedicated
+second window at `/editor.html`. See `desktop/README.md` for the full build
+order and dev loop.
 
 ## Party play and pixel art
 

@@ -12,6 +12,10 @@
 //!   4. poll GET /api/health until 200 (max 20s)
 //!   5. navigate the main window to http://127.0.0.1:<port>
 //!   6. kill the sidecar when the app exits
+//!
+//! The menu bar also opens the world builder as a dedicated second window
+//! ("World → Open World Builder", ⌘E) pointed at /editor.html on the
+//! same sidecar.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::fs;
@@ -21,12 +25,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{Manager, RunEvent};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 
 /// Keeps the sidecar child alive for the app's lifetime.
 struct Sidecar(Mutex<Option<CommandChild>>);
+
+/// The port the sidecar is serving, once known — the editor window needs it.
+struct ServerPort(Mutex<Option<u16>>);
 
 const PORT_RANGE: std::ops::RangeInclusive<u16> = 8787..=8799;
 
@@ -120,6 +128,96 @@ fn health_ok(port: u16) -> bool {
     }
 }
 
+/// Menu bar: standard macOS menus plus "World → Open World Builder" (⌘E),
+/// which opens the dedicated editor window at /editor.html.
+fn build_menu(app: &tauri::App) -> tauri::Result<Menu<tauri::Wry>> {
+    // First submenu becomes the application menu on macOS.
+    let about = PredefinedMenuItem::about(app, Some("About aidnd"), None)?;
+    let services = PredefinedMenuItem::services(app, None)?;
+    let hide = PredefinedMenuItem::hide(app, None)?;
+    let hide_others = PredefinedMenuItem::hide_others(app, None)?;
+    let show_all = PredefinedMenuItem::show_all(app, None)?;
+    let quit = PredefinedMenuItem::quit(app, None)?;
+    let app_menu = Submenu::with_items(
+        app,
+        "aidnd",
+        true,
+        &[
+            &about,
+            &services,
+            &PredefinedMenuItem::separator(app)?,
+            &hide,
+            &hide_others,
+            &show_all,
+            &PredefinedMenuItem::separator(app)?,
+            &quit,
+        ],
+    )?;
+
+    let open_editor =
+        MenuItem::with_id(app, "open-editor", "Open World Builder", true, Some("CmdOrCtrl+E"))?;
+    let world_menu = Submenu::with_items(app, "World", true, &[&open_editor])?;
+
+    // Standard Edit menu — keeps copy/paste working inside the webviews.
+    let undo = PredefinedMenuItem::undo(app, None)?;
+    let redo = PredefinedMenuItem::redo(app, None)?;
+    let cut = PredefinedMenuItem::cut(app, None)?;
+    let copy = PredefinedMenuItem::copy(app, None)?;
+    let paste = PredefinedMenuItem::paste(app, None)?;
+    let select_all = PredefinedMenuItem::select_all(app, None)?;
+    let edit_menu = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &undo,
+            &redo,
+            &PredefinedMenuItem::separator(app)?,
+            &cut,
+            &copy,
+            &paste,
+            &PredefinedMenuItem::separator(app)?,
+            &select_all,
+        ],
+    )?;
+
+    let minimize = PredefinedMenuItem::minimize(app, None)?;
+    let zoom = PredefinedMenuItem::maximize(app, None)?;
+    let close_window = PredefinedMenuItem::close_window(app, None)?;
+    let window_menu = Submenu::with_items(
+        app,
+        "Window",
+        true,
+        &[
+            &minimize,
+            &zoom,
+            &PredefinedMenuItem::separator(app)?,
+            &close_window,
+        ],
+    )?;
+
+    Menu::with_items(app, &[&app_menu, &world_menu, &edit_menu, &window_menu])
+}
+
+/// Focus the existing editor window, or open it at /editor.html on the
+/// sidecar origin.
+fn open_editor_window(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(win) = app.get_webview_window("editor") {
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+        return Ok(());
+    }
+    let port = *app.state::<ServerPort>().0.lock().unwrap();
+    let port = port.ok_or("sidecar port is not ready yet")?;
+    let url = format!("http://127.0.0.1:{port}/editor.html");
+    tauri::WebviewWindowBuilder::new(app, "editor", tauri::WebviewUrl::External(url.parse()?))
+        .title("aidnd — World Builder")
+        .inner_size(1280.0, 860.0)
+        .min_inner_size(960.0, 600.0)
+        .build()?;
+    Ok(())
+}
+
 fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // 1. First-run data seeding -------------------------------------------
     let app_data = app.path().app_data_dir()?;
@@ -146,6 +244,7 @@ fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     // 2. Free port ---------------------------------------------------------
     let port = find_free_port().ok_or("no free port available in 8787..=8799")?;
+    *app.state::<ServerPort>().0.lock().unwrap() = Some(port);
 
     // 3. Spawn the sidecar --------------------------------------------------
     let web_parent = web_parents(app)
@@ -227,7 +326,18 @@ fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .manage(Sidecar(Mutex::new(None)))
-        .setup(|app| setup(app.handle()))
+        .manage(ServerPort(Mutex::new(None)))
+        .setup(|app| {
+            app.handle().set_menu(build_menu(app)?)?;
+            setup(app.handle())
+        })
+        .on_menu_event(|app, event| {
+            if event.id().0 == "open-editor" {
+                if let Err(err) = open_editor_window(app) {
+                    eprintln!("[aidnd] failed to open the world builder: {err}");
+                }
+            }
+        })
         .build(tauri::generate_context!())
         .expect("error while running tauri application");
 
