@@ -94,12 +94,22 @@ Admins (users listed in `ADMIN_USERS`) get two tools in the header:
 Layout files must never contain clue descriptions or DM secrets;
 `scripts/check-data.mjs` and `scripts/test-projections.ts` enforce this.
 
-## Desktop app (in progress)
+## Desktop app
 
-`desktop/` is a Tauri v2 shell that packages the game as a standalone app:
-the Hono server runs as a sidecar binary (Node SEA) serving UI + API
-same-origin, with user data in `~/Library/Application Support/ai.aidnd.desktop/data`.
-See `desktop/README.md` for the build order.
+`desktop/` is a Tauri v2 shell that packages the game as a standalone app.
+One process: a Node SEA sidecar bundles the Hono server and serves the built
+frontend **and** the API same-origin (`http://127.0.0.1:8787..8799`, first
+free port); the webview navigates to it. Player data lives in
+`~/Library/Application Support/ai.aidnd.desktop/data` (seeded from `data/`
+on first run, minus saves/users).
+
+```bash
+npm run desktop:build   # vite build → sidecar bundle → SEA binary → .app/.dmg
+npm run desktop:dev     # tauri dev against a freshly built sidecar
+```
+
+The packaged app boots straight into game mode (`?game=1`). See
+`desktop/README.md` for the full build order and dev loop.
 
 ## Party play and pixel art
 
