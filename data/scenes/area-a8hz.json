@@ -1,0 +1,59 @@
+{
+  "id": "area-a8hz",
+  "name": "Quiet Church",
+  "size": {
+    "width": 960,
+    "height": 624
+  },
+  "viewport": {
+    "width": 960,
+    "height": 624
+  },
+  "spawn": {
+    "x": 928,
+    "y": 296
+  },
+  "floor": {
+    "color": "#333a33",
+    "pattern": "stones"
+  },
+  "walls": [
+    {
+      "x": 40,
+      "y": 163,
+      "w": 41,
+      "h": 338
+    },
+    {
+      "x": 47,
+      "y": 168,
+      "w": 419,
+      "h": 42
+    },
+    {
+      "x": 443,
+      "y": 183,
+      "w": 33,
+      "h": 328
+    },
+    {
+      "x": 41,
+      "y": 456,
+      "w": 436,
+      "h": 55
+    }
+  ],
+  "props": [],
+  "hotspots": [],
+  "exits": [
+    {
+      "id": "auto-exit-market-square",
+      "to": "market-square",
+      "x": 928,
+      "y": 258,
+      "w": 32,
+      "h": 108,
+      "label": "Market Square"
+    }
+  ]
+}

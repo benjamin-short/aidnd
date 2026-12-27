@@ -1,0 +1,102 @@
+{
+  "id": "room-j8hi",
+  "name": "New room",
+  "size": {
+    "width": 960,
+    "height": 624
+  },
+  "viewport": {
+    "width": 960,
+    "height": 624
+  },
+  "spawn": {
+    "x": 480,
+    "y": 312
+  },
+  "floor": {
+    "color": "#333a33",
+    "pattern": "stones"
+  },
+  "walls": [
+    {
+      "x": 0,
+      "y": 0,
+      "w": 960,
+      "h": 24
+    },
+    {
+      "x": 0,
+      "y": 600,
+      "w": 960,
+      "h": 24
+    },
+    {
+      "x": 0,
+      "y": 0,
+      "w": 24,
+      "h": 252
+    },
+    {
+      "x": 0,
+      "y": 372,
+      "w": 24,
+      "h": 252
+    },
+    {
+      "x": 936,
+      "y": 0,
+      "w": 24,
+      "h": 624
+    },
+    {
+      "x": 332,
+      "y": 125,
+      "w": 487,
+      "h": 29
+    },
+    {
+      "x": 794,
+      "y": 139,
+      "w": 37,
+      "h": 320
+    },
+    {
+      "x": 449,
+      "y": 444,
+      "w": 371,
+      "h": 39
+    }
+  ],
+  "props": [
+    {
+      "id": "table-mxslbwb71",
+      "kind": "table",
+      "x": 694,
+      "y": 366,
+      "w": 90,
+      "h": 60,
+      "solid": true
+    },
+    {
+      "id": "table-mxslbx5l2",
+      "kind": "table",
+      "x": 439,
+      "y": 197,
+      "w": 90,
+      "h": 60,
+      "solid": true
+    }
+  ],
+  "hotspots": [],
+  "exits": [
+    {
+      "id": "auto-exit-market-square",
+      "to": "market-square",
+      "x": 0,
+      "y": 258,
+      "w": 32,
+      "h": 108,
+      "label": "Market Square"
+    }
+  ]
+}
