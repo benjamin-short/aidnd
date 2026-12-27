@@ -79,7 +79,11 @@ carry players around the map to collect clues.
 
 ## World builder (admin)
 
-Admins (users listed in `ADMIN_USERS`) get two tools in the header:
+The world builder is code-split from the game (players never download it) and
+is also available as a **dedicated editing page at `/editor.html`** — open it
+in a second window (or a desktop window) and use it as the game's level
+editor while the game runs. Admins (users listed in `ADMIN_USERS`) get two
+tools in the header:
 
 - **🗺 Map Builder** — tabs for the map, NPCs, monsters, clues and sprites.
   The scene editor draws with the real game renderer, has a drop-to-place
