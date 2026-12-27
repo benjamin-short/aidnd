@@ -1,11 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { SceneExit, SceneHotspot, SceneLayout, SceneProp, ScenePropKind, SceneWall } from "../clientApi";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Character, SceneExit, SceneHotspot, SceneLayout, SceneProp, ScenePropKind, SceneWall } from "../clientApi";
 import { deleteAdminScene, getAdminScene, saveAdminScene } from "../clientApi";
+import { drawScene, type DrawState } from "../sceneRender";
+import { useCustomSprites } from "../spriteStore";
+import { ScenePlayfield } from "./ScenePlayfield";
+import { ScenePlacement, type ScenePreselect } from "./ScenePlacement";
 
-type Tool = "select" | "wall" | "prop" | "hotspot" | "exit" | "spawn" | "dm" | "delete";
+type Tool = "select" | "wall" | "prop" | "hotspot" | "exit" | "spawn" | "dm" | "drop" | "delete";
 type Sel = { kind: "wall" | "prop" | "hotspot" | "exit"; index: number } | null;
 
 const PROP_KINDS: ScenePropKind[] = ["rect", "circle", "ellipse", "table", "rug", "fireplace", "bar", "shelf", "crate", "barrel", "stall", "tree", "fountain", "lamp", "crate-stack", "ledge"];
+const PROP_LABEL: Partial<Record<ScenePropKind, string>> = {
+  rect: "Stone block", circle: "Circle", ellipse: "Ellipse", table: "Table", rug: "Rug",
+  fireplace: "Fireplace", bar: "Bar", shelf: "Shelf", crate: "Crate", barrel: "Barrel",
+  stall: "Stall", tree: "Tree", fountain: "Fountain", lamp: "Lamp",
+  "crate-stack": "Crate stack", ledge: "Ledge",
+};
 const PROP_COLORS: Record<ScenePropKind, string> = {
   rect: "#8a7460", circle: "#7c8a60", ellipse: "#7c6a8a", table: "#9a6a44", rug: "#7a3a44",
   fireplace: "#b05030", bar: "#6a4a34", shelf: "#5f7a4a", crate: "#8a6a3a", barrel: "#7a5a34",
@@ -61,11 +71,17 @@ export function SceneEditor({
   locationId,
   npcs,
   locations,
+  testCharacter,
+  initialPlayMode = false,
+  preselect,
   onClose,
 }: {
   locationId: string;
   npcs: { id: string; name: string }[];
   locations: { id: string; name: string }[];
+  testCharacter?: Character | null;
+  initialPlayMode?: boolean;
+  preselect?: ScenePreselect | null;
   onClose: () => void;
 }) {
   const [layout, setLayout] = useState<SceneLayout | null>(null);
@@ -76,7 +92,21 @@ export function SceneEditor({
   const [sel, setSel] = useState<Sel>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [playMode, setPlayMode] = useState(initialPlayMode);
+  const [dropPos, setDropPos] = useState<{ x: number; y: number } | null>(null);
+  const [testRunKey, setTestRunKey] = useState(0);
+  const [testNote, setTestNote] = useState<string | null>(null);
+  const [testLookKey, setTestLookKey] = useState<string>(testCharacter ? "hero" : "Human");
+  const { sprites: customSprites } = useCustomSprites();
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  const reloadLayout = useCallback(() => {
+    getAdminScene(locationId)
+      .then(({ layout: raw }) => {
+        if (raw) setLayout(raw as unknown as SceneLayout);
+      })
+      .catch(() => undefined);
+  }, [locationId]);
   const dragRef = useRef<
     | { mode: "move"; sel: NonNullable<Sel>; ox: number; oy: number }
     | { mode: "draw"; start: { x: number; y: number } }
@@ -97,52 +127,68 @@ export function SceneEditor({
   const scale = layout ? Math.min(920 / layout.size.width, 560 / layout.size.height) : 1;
   const view = layout ? { w: layout.size.width * scale, h: layout.size.height * scale } : { w: 0, h: 0 };
 
-  // --- draw ---
+  // --- draw: the actual game renderer, with light editor overlays on top ---
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx || !layout) return;
+
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.imageSmoothingEnabled = false;
-    ctx.fillStyle = layout.floor.color ?? "#333a33";
-    ctx.fillRect(0, 0, layout.size.width, layout.size.height);
-    ctx.strokeStyle = "rgba(255,255,255,0.07)";
+    ctx.clearRect(0, 0, layout.size.width, layout.size.height);
+
+    // The same compositor the players see — real floors, walls, props, exits,
+    // NPC/monster sprites, clues and markers. A fixed clock keeps the editor
+    // preview calm (no flickering fire/juggling) while still showing the art.
+    const state: DrawState = {
+      time: 0,
+      view: { x: 0, y: 0, w: layout.size.width, h: layout.size.height },
+      discoveredClues: new Set<string>(),
+      cellar: new Set<string>(),
+      fired: new Map<string, number>(),
+      slainSpots: new Set<string>(),
+      nearHotspot: null,
+      sprites: [],
+      dm: layout.dm ? { x: layout.dm.x, y: layout.dm.y, name: "DM" } : null,
+    };
+    try {
+      drawScene(ctx, layout, state);
+    } catch {
+      // A half-edited layout should never blank the whole editor.
+    }
+
+    // Very faint placement grid (editor-only) — keep it subtle over the art.
+    ctx.strokeStyle = "rgba(255,255,255,0.045)";
     ctx.lineWidth = 1 / scale;
-    for (let x = 0; x <= layout.size.width; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, layout.size.height); ctx.stroke(); }
-    for (let y = 0; y <= layout.size.height; y += 32) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(layout.size.width, y); ctx.stroke(); }
+    for (let x = 0; x <= layout.size.width; x += 32) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, layout.size.height); ctx.stroke();
+    }
+    for (let y = 0; y <= layout.size.height; y += 32) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(layout.size.width, y); ctx.stroke();
+    }
+
     const text = (s: string, x: number, y: number, color: string) => {
       ctx.font = `${11 / scale}px monospace`;
       ctx.fillStyle = color;
       ctx.textAlign = "center";
       ctx.fillText(s, x, y);
     };
-    for (const w of layout.walls) { ctx.fillStyle = w.color ?? "#5a4a52"; ctx.fillRect(w.x, w.y, w.w, w.h); }
-    for (const p of layout.props) {
-      const { w = (p.r ?? 24) * 2, h = (p.r ?? 24) * 2 } = p;
-      ctx.fillStyle = p.color ?? PROP_COLORS[p.kind];
-      ctx.globalAlpha = p.solid === false ? 0.55 : 0.9;
-      if (p.kind === "circle" || p.kind === "tree" || p.kind === "fountain" || p.kind === "barrel" || p.kind === "lamp") {
-        ctx.beginPath(); ctx.arc(p.x, p.y, (p.r ?? Math.min(w, h) / 2), 0, Math.PI * 2); ctx.fill();
-      } else ctx.fillRect(p.x - w / 2, p.y - h / 2, w, h);
-      ctx.globalAlpha = 1;
-      text(p.kind, p.x, p.y + 4, "#14100e");
-    }
+
+    // Hotspot reach rings + ref labels (editor-only guides).
     for (const h of layout.hotspots) {
       ctx.strokeStyle = HOTSPOT_COLORS[h.kind];
-      ctx.lineWidth = 2 / scale;
+      ctx.lineWidth = 1.5 / scale;
       ctx.setLineDash([6 / scale, 4 / scale]);
       ctx.beginPath(); ctx.arc(h.x, h.y, h.radius ?? 40, 0, Math.PI * 2); ctx.stroke();
       ctx.setLineDash([]);
       text(`${h.kind}${h.refId ? `:${h.refId}` : ""}`, h.x, h.y + 4, HOTSPOT_COLORS[h.kind]);
     }
+
+    // Exit destination labels (the doors themselves are drawn by the real renderer).
     for (const e of layout.exits) {
-      ctx.strokeStyle = "#e8c050";
-      ctx.lineWidth = 2 / scale;
-      ctx.setLineDash([8 / scale, 5 / scale]);
-      ctx.strokeRect(e.x, e.y, e.w, e.h);
-      ctx.setLineDash([]);
       text(`→ ${e.to}`, e.x + e.w / 2, e.y - 5, "#e8c050");
     }
+
     if (layout.spawn) {
       ctx.strokeStyle = "#7ac88a"; ctx.lineWidth = 2 / scale;
       ctx.beginPath(); ctx.moveTo(layout.spawn.x - 10, layout.spawn.y); ctx.lineTo(layout.spawn.x + 10, layout.spawn.y);
@@ -150,8 +196,6 @@ export function SceneEditor({
       text("spawn", layout.spawn.x, layout.spawn.y + 22, "#7ac88a");
     }
     if (layout.dm) {
-      ctx.fillStyle = "#b08ae8";
-      ctx.beginPath(); ctx.arc(layout.dm.x, layout.dm.y, 8, 0, Math.PI * 2); ctx.fill();
       text("DM", layout.dm.x, layout.dm.y - 12, "#b08ae8");
     }
     if (sel) {
@@ -175,6 +219,49 @@ export function SceneEditor({
     return layout.exits[sel.index];
   }, [sel, layout]);
 
+  const testLook = useMemo(() => {
+    if (testLookKey === "hero" && testCharacter) {
+      return { name: testCharacter.name, race: testCharacter.race, appearance: testCharacter.appearance };
+    }
+    if (testLookKey.startsWith("custom:")) {
+      const spriteId = testLookKey.slice("custom:".length);
+      const sp = customSprites.find((s) => s.id === spriteId);
+      return {
+        name: sp?.name ?? spriteId,
+        race: "Human",
+        appearance: {
+          gender: "Nonbinary" as const,
+          hair: "Sweep" as const,
+          headwear: "None" as const,
+          beard: "None" as const,
+          tunic: "#338b92",
+          trim: "#efb953",
+          hairColor: "#713f30",
+          hatColor: "#604687",
+          spriteId,
+        },
+      };
+    }
+    return { name: "Tester", race: testLookKey || "Human" };
+  }, [testLookKey, testCharacter, customSprites]);
+
+  const playLayout = useMemo(() => {
+    if (!layout) return null;
+    if (!dropPos) return layout;
+    return { ...layout, spawn: dropPos };
+  }, [layout, dropPos]);
+
+  // In test mode the WASD keys must reach the playfield, not a focused button/select.
+  useEffect(() => {
+    if (!playMode) return;
+    const t = window.setTimeout(() => {
+      (document.activeElement as HTMLElement | null)?.blur?.();
+      const canvas = document.querySelector<HTMLCanvasElement>(".scene-test-playfield canvas");
+      canvas?.focus?.();
+    }, 30);
+    return () => window.clearTimeout(t);
+  }, [playMode, testRunKey]);
+
   if (!layout) return (
     <div className="scene-editor-overlay"><div className="scene-editor panel">
       <header><h3>Playfield · {locationId}</h3><button type="button" className="ghost small-btn" onClick={onClose}>Close</button></header>
@@ -191,6 +278,13 @@ export function SceneEditor({
 
   const onDown = (e: React.PointerEvent) => {
     const { x, y } = toWorld(e);
+    if (tool === "drop") {
+      setDropPos({ x: Math.round(x), y: Math.round(y) });
+      setTestRunKey((k) => k + 1);
+      setTestNote("Dropped character — walk with WASD / Arrow keys or click.");
+      setPlayMode(true);
+      return;
+    }
     if (tool === "spawn") return patch((l) => ({ ...l, spawn: { x: Math.round(x), y: Math.round(y) } }));
     if (tool === "dm") return patch((l) => ({ ...l, dm: { x: Math.round(x), y: Math.round(y) } }));
     if (tool === "prop") {
@@ -324,25 +418,125 @@ export function SceneEditor({
             <h3>{layout.name} <span className="muted small">({layout.id} · {layout.size.width}×{layout.size.height}px · light {Math.round((layout.light ?? 1) * 100)}%)</span></h3>
           </div>
           <div className="scene-editor-actions">
+            <button
+              type="button"
+              className={`small-btn ${playMode ? "primary" : "ghost"}`}
+              onClick={() => {
+                setTestNote(null);
+                if (!playMode) setTestRunKey((k) => k + 1);
+                setPlayMode((v) => !v);
+              }}
+            >
+              {playMode ? "✏ Back to Edit" : "▶ Test Walk"}
+            </button>
             <button type="button" className="primary small-btn" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save"}</button>
             {existed && <button type="button" className="ghost small-btn danger" disabled={busy} onClick={remove}>Delete</button>}
             <button type="button" className="ghost small-btn" onClick={onClose}>Close</button>
           </div>
         </header>
         {error && <p className="error">{error}</p>}
+        {playMode && playLayout ? (
+          <div className="scene-test-wrap">
+            <div className="scene-test-bar">
+              <label className="sprite-inline-pair">
+                <span>Character</span>
+                <select
+                  value={testLookKey}
+                  onChange={(e) => {
+                    setTestLookKey(e.target.value);
+                    e.currentTarget.blur();
+                    const canvas = document.querySelector<HTMLCanvasElement>(".scene-test-playfield canvas");
+                    canvas?.focus?.();
+                  }}
+                >
+                  {testCharacter && <option value="hero">{testCharacter.name} ({testCharacter.race})</option>}
+                  {["Human", "Elf", "Dwarf", "Orc", "Mystic"].map((r) => (
+                    <option key={r} value={r}>{r} Adventurer</option>
+                  ))}
+                  {customSprites.map((s) => (
+                    <option key={s.id} value={`custom:${s.id}`}>Custom: {s.name}</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                className="ghost small-btn"
+                onClick={() => {
+                  setDropPos(null);
+                  setTestRunKey((k) => k + 1);
+                  setTestNote("Reset to room spawn.");
+                }}
+              >
+                ↺ Reset to Spawn
+              </button>
+              <button
+                type="button"
+                className="ghost small-btn"
+                onClick={() => {
+                  setPlayMode(false);
+                  setTool("drop");
+                }}
+              >
+                📍 Pick Drop Spot
+              </button>
+              <span className="muted small">
+                {testNote ?? "WASD / Arrow keys or click to walk · E to test hotspots"}
+              </span>
+            </div>
+            <div className="scene-test-playfield">
+              <ScenePlayfield
+                key={`${playLayout.id}:${testRunKey}`}
+                layout={playLayout}
+                myUserId="editor-tester"
+                myUsername={testLook.name}
+                myLook={testLook}
+                remoteSprites={[]}
+                cellar={[]}
+                onInteractNpc={(h) => setTestNote(`Talked to NPC "${h.label}"${h.refId ? ` (${h.refId})` : ""}.`)}
+                onInteractClue={(h) => setTestNote(`Inspected clue "${h.label}".`)}
+                onInteractSign={(h) => setTestNote(`Read sign "${h.label}".`)}
+                onInteractMonster={(h) => setTestNote(`Engaged monster "${h.label}"${h.refId ? ` (${h.refId})` : ""}.`)}
+                onInteractDm={() => setTestNote("Talked to DM.")}
+                onExit={(to) => setTestNote(`Stepped on exit → "${to}" (kept in room test).`)}
+              />
+            </div>
+          </div>
+        ) : (
+        <>
         <div className="scene-editor-toolbar" role="toolbar" aria-label="Tools">
-          {(["select", "wall", "prop", "hotspot", "exit", "spawn", "dm", "delete"] as Tool[]).map((t) => (
-            <button key={t} type="button" className={`ghost small-btn ${tool === t ? "active" : ""}`} onClick={() => { setTool(t); setSel(null); }}>{t}</button>
+          {(["select", "wall", "prop", "hotspot", "exit", "spawn", "dm", "drop", "delete"] as Tool[]).map((t) => (
+            <button key={t} type="button" className={`ghost small-btn ${tool === t ? "active" : ""}`} onClick={() => { setTool(t); setSel(null); }}>
+              {t === "drop" ? "📍 drop & walk" : t}
+            </button>
           ))}
-          {tool === "prop" && (
-            <select value={propKind} onChange={(e) => setPropKind(e.target.value as ScenePropKind)} aria-label="Prop type">
-              {PROP_KINDS.map((k) => <option key={k} value={k}>{k}</option>)}
-            </select>
-          )}
-          {tool === "hotspot" && (
-            <select value={hotspotKind} onChange={(e) => setHotspotKind(e.target.value as SceneHotspot["kind"])} aria-label="Hotspot type">
-              {(["npc", "monster", "sign", "clue"] as const).map((k) => <option key={k} value={k}>{k}</option>)}
-            </select>
+          {(tool === "prop" || tool === "hotspot") && (
+            <div className={`scene-place-picker ${tool}`}>
+              {tool === "prop" ? (
+                PROP_KINDS.map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className={`ghost small-btn ${propKind === k ? "active" : ""}`}
+                    onClick={() => setPropKind(k)}
+                    title={`Place a ${k}`}
+                  >
+                    {PROP_LABEL[k] ?? k}
+                  </button>
+                ))
+              ) : (
+                (["npc", "monster", "sign", "clue"] as const).map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className={`ghost small-btn ${hotspotKind === k ? "active" : ""}`}
+                    onClick={() => setHotspotKind(k)}
+                    title={`Place a ${k} hotspot`}
+                  >
+                    {k}
+                  </button>
+                ))
+              )}
+            </div>
           )}
           <span className="muted small scene-editor-help">
             {tool === "select" && "Click to select · drag to move"}
@@ -352,6 +546,7 @@ export function SceneEditor({
             {tool === "hotspot" && "Click to place the hotspot"}
             {tool === "spawn" && "Click to set the entry point"}
             {tool === "dm" && "Click to place the DM"}
+            {tool === "drop" && "Click anywhere on the room to drop a character & start walking"}
             {tool === "delete" && "Click an item to remove it"}
           </span>
         </div>
@@ -366,6 +561,8 @@ export function SceneEditor({
             onPointerUp={onUp}
           />
           <aside className="scene-editor-side">
+            <div className="scene-editor-side-grid">
+            <div className="scene-editor-side-main">
             {selItem ? (
               <>
                 <h4>{{ wall: "Wall", prop: "Prop", hotspot: "Hotspot", exit: "Exit" }[sel!.kind]}</h4>
@@ -409,6 +606,17 @@ export function SceneEditor({
                     <label className="field"><span>Label</span><input value={(selItem as SceneHotspot).label} onChange={(e) => setField("label", e.target.value)} /></label>
                     <label className="field"><span>Prompt</span><textarea rows={2} value={(selItem as SceneHotspot).prompt ?? ""} onChange={(e) => setField("prompt", e.target.value || undefined)} /></label>
                     <label className="field"><span>Radius</span><input type="number" value={String((selItem as SceneHotspot).radius ?? 40)} onChange={(e) => setField("radius", num(e.target.value, 40))} /></label>
+                    <label className="field"><span>Facing</span>
+                      <select
+                        value={String((selItem as SceneHotspot).facing ?? 0)}
+                        onChange={(e) => setField("facing", Number(e.target.value))}
+                      >
+                        <option value="0">Front (toward camera)</option>
+                        <option value="1">Right</option>
+                        <option value="-1">Left</option>
+                        <option value="2">Back (away)</option>
+                      </select>
+                    </label>
                   </>
                 )}
                 {sel!.kind === "exit" && (
@@ -446,8 +654,23 @@ export function SceneEditor({
                 <p className="muted small">{layout.walls.length} walls · {layout.props.length} props · {layout.hotspots.length} hotspots · {layout.exits.length} exits. Select an item to edit it.</p>
               </>
             )}
+            </div>
+            <div className="scene-editor-side-placement">
+              {!playMode && (
+                <ScenePlacement
+                  roomId={locationId}
+                  npcs={npcs}
+                  hotspots={layout.hotspots}
+                  onPlaced={reloadLayout}
+                  preselect={preselect}
+                />
+              )}
+            </div>
+            </div>
           </aside>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

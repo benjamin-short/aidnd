@@ -58,6 +58,7 @@ import { toggleAmbient, isAmbientRunning } from "./ambient";
 import { LobbyList } from "./components/LobbyList";
 import { SpriteScene, type Narration, type SceneActionHandlers } from "./components/SpriteScene";
 import { MapBuilder } from "./components/MapBuilder";
+import { ensureSpriteCatalogLoaded } from "./spriteStore";
 import {
   postSpritePosition,
   leavePlayfield,
@@ -96,7 +97,10 @@ export function App() {
   const [selectedDifficulty, setSelectedDifficulty] = useState("neutral");
   const [screen, setScreen] = useState<Screen>("lobby");
   const [activeTab, setActiveTab] = useState<TabId | null>(null);
-  const [showMapBuilder, setShowMapBuilder] = useState(false);
+  const [showMapBuilder, setShowMapBuilder] = useState<false | "map" | "sprites">(false);
+  useEffect(() => {
+    ensureSpriteCatalogLoaded();
+  }, []);
   const goLobby = () => setActiveTab(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -715,14 +719,24 @@ export function App() {
           </span>
         )}
         {user?.admin && (
-          <button
-            type="button"
-            className="ghost small-btn map-builder-btn"
-            onClick={() => setShowMapBuilder((v) => !v)}
-            title="Admin map builder"
-          >
-            🗺 Map Builder
-          </button>
+          <>
+            <button
+              type="button"
+              className="ghost small-btn map-builder-btn"
+              onClick={() => setShowMapBuilder((v) => (v === "map" ? false : "map"))}
+              title="Admin map builder"
+            >
+              🗺 Map Builder
+            </button>
+            <button
+              type="button"
+              className="ghost small-btn map-builder-btn"
+              onClick={() => setShowMapBuilder((v) => (v === "sprites" ? false : "sprites"))}
+              title="Admin sprite & animation studio"
+            >
+              🎨 Sprites
+            </button>
+          </>
         )}
         <button type="button" className="ghost small-btn" onClick={() => setShowMap((v) => !v)}>
           {showMap ? "Back to game" : "Map"}
@@ -738,7 +752,13 @@ export function App() {
       </Header>
 
       {showMapBuilder && user?.admin ? (
-        <MapBuilder onClose={() => setShowMapBuilder(false)} />
+        <MapBuilder
+          initialTab={showMapBuilder}
+          adventures={adventures}
+          defaultAdventureId={selectedAdventure?.id ?? "murder"}
+          testCharacter={createdCharacter ?? character}
+          onClose={() => setShowMapBuilder(false)}
+        />
       ) : showMap ? (
         <MapScreen onClose={() => setShowMap(false)} />
       ) : activeTab === "preferences" ? (

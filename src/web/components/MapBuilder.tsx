@@ -1,16 +1,44 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { WorldData, WorldMap, WorldNpc, WorldLocation, WorldScene } from "../clientApi";
+import type {
+  Adventure,
+  Character,
+  ClueRow,
+  MonsterRow,
+  SceneLayout,
+  WorldData,
+  WorldMap,
+  WorldNpc,
+  WorldLocation,
+  WorldScene,
+} from "../clientApi";
 import {
   getAdminWorld,
+  getSceneLayouts,
   createAdminMap,
   deleteAdminMap,
   saveAdminMap,
   createAdminNpc,
   saveAdminNpc,
   deleteAdminNpc,
+  saveAdminSpriteRoutes,
+  getAdminMonsters,
+  createAdminMonster,
+  saveAdminMonster,
+  deleteAdminMonster,
+  getAdminClues,
+  createAdminClue,
+  saveAdminClue,
+  deleteAdminClue,
 } from "../clientApi";
 import { MapBuilderCanvas } from "./MapBuilderCanvas";
 import { SceneEditor } from "./SceneEditor";
+import { SpriteStudio } from "./SpriteStudio";
+import { SpriteAvatar } from "./SpriteAvatar";
+import type { ScenePreselect } from "./ScenePlacement";
+import { npcStyle } from "../pixelChars";
+import { applySpriteCatalog, useCustomSprites } from "../spriteStore";
+
+type BuilderTab = "map" | "npcs" | "monsters" | "clues" | "sprites";
 
 type Selection =
   | { kind: "location"; id: string }
@@ -24,34 +52,225 @@ function slugify(s: string): string {
   return s.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
 
-export function MapBuilder({ onClose }: { onClose: () => void }) {
+function MonsterEditor({
+  monster,
+  onSave,
+  onDelete,
+  onPlace,
+}: {
+  monster: MonsterRow;
+  onSave: (m: MonsterRow) => void;
+  onDelete: (id: string) => void;
+  onPlace: () => void;
+}) {
+  const [d, setD] = useState<MonsterRow>(monster);
+  useEffect(() => setD(monster), [monster]);
+  const set = (k: keyof MonsterRow, v: unknown) => setD((prev) => ({ ...prev, [k]: v }));
+  return (
+    <>
+      <h3>Monster</h3>
+      <form className="mb-form" onSubmit={(e) => { e.preventDefault(); onSave(d); }}>
+        <label className="field"><span>Name</span><input value={d.name} onChange={(e) => set("name", e.target.value)} /></label>
+        <div className="mb-xy-row">
+          <label className="field"><span>HP</span><input type="number" value={d.hp} onChange={(e) => set("hp", Number(e.target.value) || 0)} /></label>
+          <label className="field"><span>AC</span><input type="number" value={d.ac} onChange={(e) => set("ac", Number(e.target.value) || 0)} /></label>
+        </div>
+        <div className="mb-xy-row">
+          <label className="field"><span>Attack bonus</span><input type="number" value={d.attackBonus} onChange={(e) => set("attackBonus", Number(e.target.value) || 0)} /></label>
+          <label className="field"><span>DEX mod</span><input type="number" value={d.dexMod} onChange={(e) => set("dexMod", Number(e.target.value) || 0)} /></label>
+        </div>
+        <div className="mb-xy-row">
+          <label className="field"><span>Damage dice (n)</span><input type="number" value={d.damageDice[0]} onChange={(e) => set("damageDice", [Number(e.target.value) || 1, d.damageDice[1]])} /></label>
+          <label className="field"><span>Sides (d?)</span><input type="number" value={d.damageDice[1]} onChange={(e) => set("damageDice", [d.damageDice[0], Number(e.target.value) || 6])} /></label>
+        </div>
+        <div className="mb-xy-row">
+          <label className="field"><span>XP</span><input type="number" value={d.xp} onChange={(e) => set("xp", Number(e.target.value) || 0)} /></label>
+          <label className="field"><span>Damage type</span><input value={d.damageType} onChange={(e) => set("damageType", e.target.value)} /></label>
+        </div>
+        <label className="field"><span>Notes (DM only)</span><textarea rows={2} value={d.notes} onChange={(e) => set("notes", e.target.value)} /></label>
+        <div className="mb-hub-row">
+          <button type="button" className="ghost small-btn danger" onClick={() => onDelete(d.id)}>Delete</button>
+          <button type="button" className="ghost small-btn" onClick={onPlace}>📍 Place in room</button>
+          <button type="submit" className="primary small-btn">Save monster</button>
+        </div>
+      </form>
+    </>
+  );
+}
+
+function ClueEditor({
+  clue,
+  mysteries,
+  rooms,
+  onSave,
+  onDelete,
+  onPlace,
+}: {
+  clue: ClueRow;
+  mysteries: { id: string; title: string }[];
+  rooms: { id: string; name: string; mapName?: string }[];
+  onSave: (c: ClueRow) => void;
+  onDelete: (c: ClueRow) => void;
+  onPlace: () => void;
+}) {
+  const [d, setD] = useState<ClueRow>(clue);
+  useEffect(() => setD(clue), [clue]);
+  const set = (k: keyof ClueRow, v: unknown) => setD((prev) => ({ ...prev, [k]: v }));
+  return (
+    <>
+      <h3>Clue</h3>
+      <form className="mb-form" onSubmit={(e) => { e.preventDefault(); onSave(d); }}>
+        <label className="field"><span>Mystery</span>
+          <select value={d.mysteryId} onChange={(e) => set("mysteryId", e.target.value)}>
+            {mysteries.map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}
+          </select>
+        </label>
+        <label className="field"><span>Name</span><input value={d.name} onChange={(e) => set("name", e.target.value)} /></label>
+        <label className="field"><span>Location</span>
+          <select value={d.location} onChange={(e) => set("location", e.target.value)}>
+            <option value="">— none —</option>
+            {rooms.map((r) => <option key={r.id} value={r.id}>{r.name}{r.mapName ? ` (${r.mapName})` : ""}</option>)}
+          </select>
+        </label>
+        <label className="field"><span>Description (hidden until discovered)</span><textarea rows={4} value={d.description} onChange={(e) => set("description", e.target.value)} /></label>
+        <label className="field"><span>Tags (comma separated)</span><input value={d.tags.join(", ")} onChange={(e) => set("tags", e.target.value.split(",").map((s) => s.trim()).filter(Boolean))} /></label>
+        <div className="mb-hub-row">
+          <button type="button" className="ghost small-btn danger" onClick={() => onDelete(d)}>Delete</button>
+          <button type="button" className="ghost small-btn" onClick={onPlace}>📍 Place in room</button>
+          <button type="submit" className="primary small-btn">Save clue</button>
+        </div>
+      </form>
+    </>
+  );
+}
+
+export function MapBuilder({
+  onClose,
+  initialTab = "map",
+  adventures = [],
+  defaultAdventureId = "murder",
+  testCharacter = null,
+}: {
+  onClose: () => void;
+  initialTab?: BuilderTab;
+  adventures?: Adventure[];
+  defaultAdventureId?: string;
+  testCharacter?: Character | null;
+}) {
   const [world, setWorld] = useState<WorldData | null>(null);
+  const [layouts, setLayouts] = useState<Record<string, SceneLayout>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"map" | "npcs">("map");
+  const [tab, setTab] = useState<BuilderTab>(initialTab);
+  const [adventureFilter, setAdventureFilter] = useState<string>(defaultAdventureId);
+  const [activeLevel, setActiveLevel] = useState<number>(0);
   const [selectedMapId, setSelectedMapId] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [draft, setDraft] = useState<Record<string, unknown> | null>(null);
   const [busy, setBusy] = useState(false);
-  const [editingScene, setEditingScene] = useState<string | null>(null);
+  const [editingScene, setEditingScene] = useState<{ id: string; play?: boolean; preselect?: ScenePreselect } | null>(null);
+  const [monsters, setMonsters] = useState<MonsterRow[]>([]);
+  const [clues, setClues] = useState<ClueRow[]>([]);
+  const [mysteries, setMysteries] = useState<{ id: string; title: string }[]>([]);
+  const [selectedMonsterId, setSelectedMonsterId] = useState<string | null>(null);
+  const [selectedClueId, setSelectedClueId] = useState<string | null>(null);
+  const { sprites: customSprites, routes: spriteRoutes } = useCustomSprites();
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  const mapAdventure = useCallback((m: WorldMap): string => {
+    if (m.adventure) return m.adventure;
+    if (m.id === "aethrehaven") return "murder";
+    const matched = adventures.find((a) => a.world.toLowerCase() === m.name.toLowerCase() || m.locations.some((l) => l.id === a.scene));
+    return matched?.id ?? "murder";
+  }, [adventures]);
+
+  const locationAdventureMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of world?.maps ?? []) {
+      const adv = mapAdventure(m);
+      for (const l of m.locations) map.set(l.id, adv);
+    }
+    return map;
+  }, [world?.maps, mapAdventure]);
+
+  const npcAdventure = useCallback((n: WorldNpc): string => {
+    if (n.adventure) return n.adventure;
+    return (n.location && locationAdventureMap.get(n.location)) || "unassigned";
+  }, [locationAdventureMap]);
+
+  const visibleMaps = useMemo(() => {
+    const list = world?.maps ?? [];
+    const filtered = adventureFilter === "all" ? list : list.filter((m) => mapAdventure(m) === adventureFilter);
+    return [...filtered].sort((a, b) => mapAdventure(a).localeCompare(mapAdventure(b)) || a.name.localeCompare(b.name));
+  }, [world?.maps, adventureFilter, mapAdventure]);
+
+  const visibleNpcs = useMemo(() => {
+    const list = world?.npcs ?? [];
+    const filtered =
+      adventureFilter === "all"
+        ? list
+        : list.filter((n) => {
+            const adv = npcAdventure(n);
+            return adv === adventureFilter || adv === "unassigned";
+          });
+    return [...filtered].sort((a, b) => {
+      const aa = npcAdventure(a);
+      const bb = npcAdventure(b);
+      if (aa !== bb) return aa.localeCompare(bb);
+      return (a.location || "").localeCompare(b.location || "") || a.name.localeCompare(b.name);
+    });
+  }, [world?.npcs, adventureFilter, npcAdventure]);
 
   const selectedMap = useMemo(
-    () => world?.maps.find((m) => m.id === selectedMapId) ?? null,
-    [world, selectedMapId],
+    () => visibleMaps.find((m) => m.id === selectedMapId) ?? visibleMaps[0] ?? null,
+    [visibleMaps, selectedMapId],
   );
+
+  const mapLevels = useMemo(() => {
+    if (!selectedMap) return [0];
+    const s = new Set(selectedMap.locations.map((l) => l.level ?? 0));
+    return [...s].sort((a, b) => b - a);
+  }, [selectedMap]);
+
+  useEffect(() => {
+    if (!mapLevels.includes(activeLevel)) setActiveLevel(0);
+  }, [mapLevels, activeLevel]);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const w = await getAdminWorld();
+      const [w, l, mons, cls] = await Promise.all([
+        getAdminWorld(),
+        getSceneLayouts().catch(() => ({ layouts: {} })),
+        getAdminMonsters().catch(() => ({ monsters: [] })),
+        getAdminClues().catch(() => ({ clues: [], mysteries: [] })),
+      ]);
       setWorld(w);
+      setLayouts(l.layouts);
+      setMonsters(mons.monsters);
+      setClues(cls.clues);
+      setMysteries(cls.mysteries);
       setSelectedMapId((cur) => cur && w.maps.some((m) => m.id === cur) ? cur : w.maps[0]?.id ?? null);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  const refreshLibraries = useCallback(async () => {
+    const [mons, cls, l] = await Promise.all([
+      getAdminMonsters().catch(() => ({ monsters: [] })),
+      getAdminClues().catch(() => ({ clues: [], mysteries: [] })),
+      getSceneLayouts().catch(() => ({ layouts: {} })),
+    ]);
+    setMonsters(mons.monsters);
+    setClues(cls.clues);
+    setMysteries(cls.mysteries);
+    setLayouts(l.layouts);
   }, []);
 
   useEffect(() => {
@@ -82,10 +301,14 @@ export function MapBuilder({ onClose }: { onClose: () => void }) {
   }
 
   // ----- persistence helpers -----
-  async function handleCreateMap(name: string, type: string) {
+  async function handleCreateMap(name: string, type: string, adventure?: string) {
     setError(null);
     try {
-      const { map } = await createAdminMap({ name, type });
+      const { map } = await createAdminMap({
+        name,
+        type,
+        adventure: adventure || (adventureFilter === "all" ? defaultAdventureId : adventureFilter),
+      });
       setWorld((w) => w ? { ...w, maps: [...w.maps, map] } : w);
       setSelectedMapId(map.id);
       setSelection(null);
@@ -277,11 +500,13 @@ export function MapBuilder({ onClose }: { onClose: () => void }) {
   // ----- NPC library -----
   async function addNpc() {
     setError(null);
-    const location = selectedMap?.locations[0]?.id ?? "";
+    const location = selectedMap?.locations[0]?.id ?? visibleMaps[0]?.locations[0]?.id ?? "";
+    const adv = adventureFilter === "all" ? undefined : adventureFilter;
     try {
       const { npc } = await createAdminNpc({
         name: "New NPC",
         type: "npc",
+        ...(adv ? { adventure: adv } : {}),
         location,
         description: "",
         disposition: "uncertain",
@@ -303,6 +528,7 @@ export function MapBuilder({ onClose }: { onClose: () => void }) {
       ...selectedNpc,
       name: String(draft.name ?? selectedNpc.name),
       type: String(draft.type ?? selectedNpc.type),
+      adventure: String(draft.adventure ?? "") || undefined,
       location: String(draft.location ?? selectedNpc.location),
       description: String(draft.description ?? ""),
       disposition: String(draft.disposition ?? "") || undefined,
@@ -332,9 +558,106 @@ export function MapBuilder({ onClose }: { onClose: () => void }) {
     }
   }
 
+  // ----- monster & clue libraries -----
+  async function addMonster() {
+    setError(null);
+    try {
+      const { monster } = await createAdminMonster({
+        name: "New Monster",
+        hp: 8,
+        ac: 13,
+        attackBonus: 3,
+        damageDice: [1, 6],
+        dexMod: 0,
+        xp: 100,
+        damageType: "slashing",
+        notes: "",
+      });
+      setMonsters((m) => [...m, monster]);
+      setSelectedMonsterId(monster.id);
+      openPlayfield(selectedMap?.locations[0]?.id ?? "", { kind: "monster", refId: monster.id, label: monster.name });
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async function saveMonsterDraft(m: MonsterRow) {
+    setError(null);
+    try {
+      const { monster } = await saveAdminMonster(m.id, m);
+      setMonsters((list) => list.map((x) => (x.id === monster.id ? monster : x)));
+      await refreshLibraries();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async function deleteMonster(id: string) {
+    if (!confirm("Delete this monster?")) return;
+    setError(null);
+    try {
+      await deleteAdminMonster(id);
+      setMonsters((list) => list.filter((x) => x.id !== id));
+      setSelectedMonsterId(null);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async function addClue() {
+    const mysteryId = mysteries[0]?.id ?? "";
+    if (!mysteryId) return;
+    setError(null);
+    try {
+      const { clue } = await createAdminClue({
+        mysteryId,
+        name: "New clue",
+        description: "",
+        location: selectedMap?.locations[0]?.id ?? "",
+        tags: [],
+      });
+      setClues((list) => [...list, clue]);
+      setSelectedClueId(clue.id);
+      openPlayfield(clue.location || selectedMap?.locations[0]?.id || "", { kind: "clue", refId: clue.id, label: clue.name });
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async function saveClueDraft(c: ClueRow) {
+    setError(null);
+    try {
+      const { clue } = await saveAdminClue(c.id, c);
+      setClues((list) => list.map((x) => x.id === clue.id ? clue : x));
+      await refreshLibraries();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  async function deleteClue(c: ClueRow) {
+    if (!confirm("Delete this clue?")) return;
+    setError(null);
+    try {
+      await deleteAdminClue(c.id, c.mysteryId);
+      setClues((list) => list.filter((x) => !(x.id === c.id && x.mysteryId === c.mysteryId)));
+      setSelectedClueId(null);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   // ----- render -----
   const selectedMapScenes = selectedMap?.scenes ?? [];
   const allLocations = world?.maps.flatMap((m) => m.locations.map((l) => ({ ...l, mapName: m.name }))) ?? [];
+
+  function openPlayfield(roomId: string, ps?: ScenePreselect) {
+    const id = roomId || allLocations[0]?.id;
+    if (!id) return;
+    const m = world?.maps.find((mm) => mm.locations.some((l) => l.id === id));
+    if (m) setSelectedMapId(m.id);
+    setEditingScene({ id, preselect: ps });
+  }
 
   return (
     <div className="map-builder">
@@ -350,15 +673,43 @@ export function MapBuilder({ onClose }: { onClose: () => void }) {
       {error && <p className="error map-builder-error">{error}</p>}
       {busy && <p className="muted small">Saving…</p>}
 
+      <div className="map-builder-adv-bar" role="group" aria-label="Filter by adventure">
+        <span className="muted small">Adventure:</span>
+        <button
+          type="button"
+          className={`ghost small-btn ${adventureFilter === "all" ? "active" : ""}`}
+          onClick={() => { setAdventureFilter("all"); setSelection(null); setDraft(null); }}
+        >
+          All
+        </button>
+        {adventures.map((a) => (
+          <button
+            key={a.id}
+            type="button"
+            className={`ghost small-btn ${adventureFilter === a.id ? "active" : ""}`}
+            onClick={() => { setAdventureFilter(a.id); setSelection(null); setDraft(null); }}
+          >
+            {a.theme.icon} {a.title}
+          </button>
+        ))}
+      </div>
+
       <div className="map-builder-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === "map"} className={`tab ${tab === "map" ? "active" : ""}`} onClick={() => setTab("map")}>Map builder</button>
         <button type="button" role="tab" aria-selected={tab === "npcs"} className={`tab ${tab === "npcs" ? "active" : ""}`} onClick={() => setTab("npcs")}>NPC library</button>
+        <button type="button" role="tab" aria-selected={tab === "monsters"} className={`tab ${tab === "monsters" ? "active" : ""}`} onClick={() => setTab("monsters")}>Monster library</button>
+        <button type="button" role="tab" aria-selected={tab === "clues"} className={`tab ${tab === "clues" ? "active" : ""}`} onClick={() => setTab("clues")}>Clue library</button>
+        <button type="button" role="tab" aria-selected={tab === "sprites"} className={`tab ${tab === "sprites" ? "active" : ""}`} onClick={() => setTab("sprites")}>🎨 Sprite studio</button>
       </div>
 
-      {loading ? (
+      {tab === "sprites" ? (
+        <SpriteStudio adventureFilter={adventureFilter} adventures={adventures} />
+      ) : loading ? (
         <p className="muted">Loading world…</p>
-      ) : tab === "map" ? (
-        <div className="map-builder-main">
+      ) : (
+        <>
+          {tab === "map" ? (
+            <div className="map-builder-main">
           <div className="panel map-builder-canvas-panel">
             {selectedMap ? (
               <>
@@ -368,21 +719,46 @@ export function MapBuilder({ onClose }: { onClose: () => void }) {
                     <span className="muted small"> · {selectedMap.type} · hub: {selectedMap.locations.find((l) => l.id === selectedMap.hub)?.name ?? "none"}</span>
                   </div>
                   <div className="map-builder-actions">
+                    <select
+                      aria-label="Map adventure"
+                      value={mapAdventure(selectedMap)}
+                      onChange={(e) => updateMap((m) => ({ ...m, adventure: e.target.value }))}
+                    >
+                      {adventures.map((a) => (
+                        <option key={a.id} value={a.id}>{a.theme.icon} {a.title}</option>
+                      ))}
+                    </select>
                     <button type="button" className="ghost small-btn" onClick={() => addLocation("room")}>+ Room</button>
                     <button type="button" className="ghost small-btn" onClick={() => addLocation("area")}>+ Area</button>
                     <button type="button" className="ghost small-btn danger" onClick={() => handleDeleteMap(selectedMap.id)}>Delete map</button>
                   </div>
                 </div>
+                {mapLevels.length > 1 && (
+                  <div className="map-level-tabs">
+                    {mapLevels.map((lvl) => (
+                      <button
+                        key={lvl}
+                        type="button"
+                        className={`ghost small-btn ${activeLevel === lvl ? "active" : ""}`}
+                        onClick={() => setActiveLevel(lvl)}
+                      >
+                        {lvl === 0 ? "Ground Floor" : lvl < 0 ? `Basement (B${-lvl})` : `Floor L${lvl}`}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <MapBuilderCanvas
                   map={selectedMap}
+                  layouts={layouts}
+                  activeLevel={activeLevel}
                   selectedId={selection?.kind === "location" ? selection.id : null}
                   onSelect={(id) => setSelection(id ? { kind: "location", id } : null)}
                   onMove={(id, x, y) => moveLocation(id, x, y)}
                 />
-                <p className="muted small">Drag nodes to position them · click a node to edit it · hub is gold</p>
+                <p className="muted small">Drag rooms to position them · click a room to edit it · ★ marks the hub</p>
               </>
             ) : (
-              <p className="muted">Select or create a map.</p>
+              <p className="muted">No maps for this adventure yet — create one with “+ New map” below.</p>
             )}
           </div>
 
@@ -390,11 +766,11 @@ export function MapBuilder({ onClose }: { onClose: () => void }) {
           <aside className="panel map-builder-left">
             <h3>Maps</h3>
             <ul className="mb-list">
-              {world?.maps.map((m) => (
+              {visibleMaps.map((m) => (
                 <li key={m.id}>
                   <button
                     type="button"
-                    className={`mb-list-item ${m.id === selectedMapId ? "active" : ""}`}
+                    className={`mb-list-item ${m.id === selectedMap?.id ? "active" : ""}`}
                     onClick={() => { setSelectedMapId(m.id); setSelection(null); setDraft(null); }}
                   >
                     {m.name}
@@ -403,7 +779,23 @@ export function MapBuilder({ onClose }: { onClose: () => void }) {
                 </li>
               ))}
             </ul>
-            <button type="button" className="ghost small-btn" onClick={() => setDraft({ kind: "map", name: "", type: "city", description: "" })}>+ New map</button>
+            <button type="button" className="ghost small-btn" onClick={() => setDraft({ kind: "map", name: "", type: "city", adventure: adventureFilter === "all" ? defaultAdventureId : adventureFilter, description: "" })}>+ New map</button>
+
+            <h3>Rooms</h3>
+            <ul className="mb-list">
+              {(selectedMap?.locations ?? []).map((l) => (
+                <li key={l.id}>
+                  <button
+                    type="button"
+                    className={`mb-list-item ${selection?.kind === "location" && selection.id === l.id ? "active" : ""}`}
+                    onClick={() => { setSelectedMapId(selectedMap!.id); setSelection({ kind: "location", id: l.id }); setDraft(null); }}
+                  >
+                    {l.hub ? "★ " : ""}{l.name}
+                    <span className="muted small">{l.type}{l.level ? ` · level ${l.level}` : ""}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
 
             {draft?.kind === "map" && (
               <form
@@ -412,7 +804,7 @@ export function MapBuilder({ onClose }: { onClose: () => void }) {
                   e.preventDefault();
                   const name = String(draft.name ?? "").trim();
                   if (!name) return;
-                  handleCreateMap(name, String(draft.type ?? "city"));
+                  handleCreateMap(name, String(draft.type ?? "city"), String(draft.adventure ?? ""));
                   setDraft(null);
                 }}
               >
@@ -528,8 +920,11 @@ export function MapBuilder({ onClose }: { onClose: () => void }) {
                     >
                       {selectedMap?.hub === selectedLocation.id ? "★ Hub (click to clear)" : "Set as hub"}
                     </button>
-                    <button type="button" className="ghost small-btn" onClick={() => setEditingScene(selectedLocation.id)}>
+                    <button type="button" className="ghost small-btn" onClick={() => setEditingScene({ id: selectedLocation.id })}>
                       Edit playfield…
+                    </button>
+                    <button type="button" className="ghost small-btn" onClick={() => setEditingScene({ id: selectedLocation.id, play: true })}>
+                      ▶ Test walk
                     </button>
                     <button type="button" className="ghost small-btn danger" onClick={() => deleteLocation(selectedLocation.id)}>Delete</button>
                   </div>
@@ -608,24 +1003,33 @@ export function MapBuilder({ onClose }: { onClose: () => void }) {
             )}
           </aside>
           </div>
-        </div>
-      ) : (
+          ) : tab === "npcs" ? (
         <div className="map-builder-grid npc-grid">
           <aside className="panel map-builder-left">
             <h3>NPC library</h3>
             <ul className="mb-list">
-              {world?.npcs.map((n) => {
+              {visibleNpcs.map((n) => {
                 const loc = allLocations.find((l) => l.id === n.location);
                 return (
                   <li key={n.id}>
-                    <button
-                      type="button"
-                      className={`mb-list-item ${selection?.kind === "npc" && selection.id === n.id ? "active" : ""}`}
-                      onClick={() => { setSelection({ kind: "npc", id: n.id }); setDraft(null); }}
-                    >
-                      {n.name}
-                      <span className="muted small">{n.location ? loc?.name ?? n.location : "no location"}</span>
-                    </button>
+                    <div className="mb-list-row">
+                      <button
+                        type="button"
+                        className={`mb-list-item ${selection?.kind === "npc" && selection.id === n.id ? "active" : ""}`}
+                        onClick={() => { setSelection({ kind: "npc", id: n.id }); setDraft(null); }}
+                      >
+                        {n.name}
+                        <span className="muted small">{n.location ? loc?.name ?? n.location : "no location"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost small-btn place-btn"
+                        title="Place this NPC in a room"
+                        onClick={() => openPlayfield(n.location ?? "", { kind: "npc", refId: n.id, label: n.name })}
+                      >
+                        📍
+                      </button>
+                    </div>
                   </li>
                 );
               })}
@@ -636,7 +1040,10 @@ export function MapBuilder({ onClose }: { onClose: () => void }) {
           <aside className="panel map-builder-right">
             {selection?.kind === "npc" && selectedNpc && draft ? (
               <>
-                <h3>NPC</h3>
+                <div className="sprite-panel-head">
+                  <h3>NPC</h3>
+                  <SpriteAvatar style={npcStyle(selectedNpc.id)} />
+                </div>
                 <form
                   className="mb-form"
                   onSubmit={(e) => {
@@ -645,12 +1052,50 @@ export function MapBuilder({ onClose }: { onClose: () => void }) {
                   }}
                 >
                   <label className="field">
+                    <span>Sprite</span>
+                    <select
+                      value={spriteRoutes.npcs[selectedNpc.id] ?? ""}
+                      onChange={async (e) => {
+                        const val = e.target.value;
+                        const next = {
+                          ...spriteRoutes,
+                          npcs: { ...spriteRoutes.npcs },
+                        };
+                        if (val) next.npcs[selectedNpc.id] = val;
+                        else delete next.npcs[selectedNpc.id];
+                        applySpriteCatalog(customSprites, next);
+                        try {
+                          const { routes } = await saveAdminSpriteRoutes(next);
+                          applySpriteCatalog(customSprites, routes);
+                        } catch (err: unknown) {
+                          setError(err instanceof Error ? err.message : String(err));
+                        }
+                      }}
+                    >
+                      <option value="">Procedural fantasy sprite</option>
+                      {customSprites.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          Custom: {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="field">
                     <span>Name</span>
                     <input value={String(draft.name ?? "")} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
                   </label>
                   <label className="field">
                     <span>Type</span>
                     <input value={String(draft.type ?? "npc")} onChange={(e) => setDraft({ ...draft, type: e.target.value })} placeholder="npc" />
+                  </label>
+                  <label className="field">
+                    <span>Adventure</span>
+                    <select value={String(draft.adventure ?? "")} onChange={(e) => setDraft({ ...draft, adventure: e.target.value })}>
+                      <option value="">Inherit from location</option>
+                      {adventures.map((a) => (
+                        <option key={a.id} value={a.id}>{a.theme.icon} {a.title}</option>
+                      ))}
+                    </select>
                   </label>
                   <label className="field">
                     <span>Location</span>
@@ -693,13 +1138,110 @@ export function MapBuilder({ onClose }: { onClose: () => void }) {
             )}
           </aside>
         </div>
+        </div>
+      ) : tab === "monsters" ? (
+        <div className="map-builder-grid npc-grid">
+          <aside className="panel map-builder-left">
+            <h3>Monster library</h3>
+            <ul className="mb-list">
+              {[...monsters].sort((a, b) => a.name.localeCompare(b.name)).map((m) => (
+                <li key={m.id}>
+                  <div className="mb-list-row">
+                    <button
+                      type="button"
+                      className={`mb-list-item ${selectedMonsterId === m.id ? "active" : ""}`}
+                      onClick={() => setSelectedMonsterId(m.id)}
+                    >
+                      {m.name}
+                      <span className="muted small">{m.hp} HP · AC {m.ac} · {m.xp} XP</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost small-btn place-btn"
+                      title="Place this monster in a room"
+                      onClick={() => openPlayfield(selectedMap?.locations[0]?.id ?? "", { kind: "monster", refId: m.id, label: m.name })}
+                    >
+                      📍
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <button type="button" className="ghost small-btn" onClick={addMonster}>+ New monster</button>
+          </aside>
+          <aside className="panel map-builder-right">
+            {monsters.find((m) => m.id === selectedMonsterId) ? (
+              <MonsterEditor
+                monster={monsters.find((m) => m.id === selectedMonsterId)!}
+                onSave={saveMonsterDraft}
+                onDelete={deleteMonster}
+                onPlace={() => openPlayfield(selectedMap?.locations[0]?.id ?? "", { kind: "monster", refId: selectedMonsterId!, label: monsters.find((m) => m.id === selectedMonsterId)?.name })}
+              />
+            ) : (
+              <div className="mb-empty"><h3>Nothing selected</h3><p className="muted small">Pick a monster, or add a new one.</p></div>
+            )}
+          </aside>
+        </div>
+      ) : tab === "clues" ? (
+        <div className="map-builder-grid npc-grid">
+          <aside className="panel map-builder-left">
+            <h3>Clue library</h3>
+            <ul className="mb-list">
+              {[...clues].sort((a, b) => a.name.localeCompare(b.name)).map((c) => (
+                <li key={`${c.mysteryId}:${c.id}`}>
+                  <div className="mb-list-row">
+                    <button
+                      type="button"
+                      className={`mb-list-item ${selectedClueId === c.id && editingScene?.preselect?.refId !== c.id ? "active" : ""}`}
+                      onClick={() => setSelectedClueId(c.id)}
+                    >
+                      {c.name}
+                      <span className="muted small">{c.mysteryTitle}{c.location ? ` · ${c.location}` : ""}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost small-btn place-btn"
+                      title="Place this clue in a room"
+                      onClick={() => { setSelectedClueId(c.id); openPlayfield(c.location || selectedMap?.locations[0]?.id || "", { kind: "clue", refId: c.id, label: c.name }); }}
+                    >
+                      📍
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <button type="button" className="ghost small-btn" onClick={addClue}>+ New clue</button>
+          </aside>
+          <aside className="panel map-builder-right">
+            {clues.find((c) => c.id === selectedClueId) ? (
+              <ClueEditor
+                clue={clues.find((c) => c.id === selectedClueId)!}
+                mysteries={mysteries}
+                rooms={allLocations}
+                onSave={saveClueDraft}
+                onDelete={deleteClue}
+                onPlace={() => openPlayfield(clues.find((c) => c.id === selectedClueId)?.location || selectedMap?.locations[0]?.id || "", { kind: "clue", refId: selectedClueId!, label: clues.find((c) => c.id === selectedClueId)?.name })}
+              />
+            ) : (
+              <div className="mb-empty"><h3>Nothing selected</h3><p className="muted small">Pick a clue, or add a new one.</p></div>
+            )}
+          </aside>
+        </div>
+      ) : null}
+      </>
       )}
       {editingScene && (
         <SceneEditor
-          locationId={editingScene}
+          locationId={editingScene.id}
+          initialPlayMode={Boolean(editingScene.play)}
+          preselect={editingScene.preselect}
+          testCharacter={testCharacter}
           npcs={(world?.npcs ?? []).map((n) => ({ id: n.id, name: n.name }))}
           locations={allLocations.map((l) => ({ id: l.id, name: l.name }))}
-          onClose={() => setEditingScene(null)}
+          onClose={() => {
+            setEditingScene(null);
+            getSceneLayouts().then((l) => setLayouts(l.layouts)).catch(() => undefined);
+          }}
         />
       )}
     </div>

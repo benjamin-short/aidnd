@@ -10,6 +10,7 @@ import {
   cameraFor,
   climbables,
   exitAt,
+  findWalkablePoint,
   hotspotRadius,
   moveWithCollision,
   nearestHotspot,
@@ -158,7 +159,7 @@ export function ScenePlayfield({
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   // Live mutable state — the rAF loop reads these; React never re-renders per frame.
-  const spawnRef = useRef<Vec>(spawnPoint(layout));
+  const spawnRef = useRef<Vec>(findWalkablePoint(spawnPoint(layout), buildSolids(layout), layout));
   const posRef = useRef<Vec>(spawnRef.current);
   const keysRef = useRef<Set<string>>(new Set());
   const clickTargetRef = useRef<Vec | null>(null);
@@ -313,7 +314,9 @@ export function ScenePlayfield({
   useEffect(() => {
     fired.current.clear();
     for (const flag of propsRef.current.cellar) fired.current.set(flag, -Infinity);
-    spawnRef.current = arrivalPoint(layout, spawnFrom) ?? spawnPoint(layout);
+    const solids = buildSolids(layout);
+    spawnRef.current = findWalkablePoint(arrivalPoint(layout, spawnFrom) ?? spawnPoint(layout), solids, layout);
+    solidsRef.current = solids;
     posRef.current = spawnRef.current;
     propsRef.current.onCombatPosition?.({...posRef.current});
     clickTargetRef.current = null;
@@ -700,8 +703,8 @@ export function ScenePlayfield({
             for (const h of p.layout.hotspots) {
               if (h.kind !== "npc" || h.refId === "dm") continue;
               const at = p.layout.id === "market-square" ? festivalPosition(h) : h;
-              const facing = (at as { facing?: Facing }).facing ?? 0;
-              const angle = facing === 1 ? 0 : facing === -1 ? Math.PI : Math.PI / 2;
+              const facing = h.facing ?? (at as { facing?: Facing }).facing ?? 0;
+              const angle = facing === 1 ? 0 : facing === -1 ? Math.PI : facing === 2 ? -Math.PI / 2 : Math.PI / 2;
               const ddx = posRef.current.x - at.x;
               const ddy = posRef.current.y - at.y;
               if (Math.hypot(ddx, ddy) > NPC_VISION.range) continue;
@@ -732,6 +735,7 @@ export function ScenePlayfield({
             surfaces: p.surfaces,
             targeting: p.targeting,
             targetRadius: p.targetRadius,
+            hidden: p.hidden,
             nearHotspot: p.inputLocked ? null : nearestThing(),
             sprites,
             dm:
@@ -855,6 +859,7 @@ export function ScenePlayfield({
         height={vp.height}
         className="sprite-canvas playfield-canvas"
         onClick={handleClick}
+        tabIndex={0}
         aria-label={layout.name}
       />
       <div className="playfield-chip">{layout.name}</div>
