@@ -189,7 +189,8 @@ fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     app.state::<Sidecar>().0.lock().unwrap().replace(child);
 
     // 4. Wait for health ----------------------------------------------------
-    let url = format!("http://127.0.0.1:{port}");
+    // ?game=1 boots the client straight into game mode (resume current session).
+    let url = format!("http://127.0.0.1:{port}/?game=1");
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut healthy = false;
     while Instant::now() < deadline {

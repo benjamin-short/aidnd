@@ -23,6 +23,7 @@ import {
   listCharacters,
   startSession,
   loadSession,
+  loadCurrentSession,
   listSessions,
   rollDice,
   explore,
@@ -98,6 +99,19 @@ export function App() {
   const [screen, setScreen] = useState<Screen>("lobby");
   const [activeTab, setActiveTab] = useState<TabId | null>(null);
   const [showMapBuilder, setShowMapBuilder] = useState<false | "map" | "sprites">(false);
+  /**
+   * Game mode: the page behaves like a dedicated game window — no page
+   * scroll/zoom, optional fullscreen, and on boot (desktop app or ?game=1)
+   * resume straight into the current session instead of showing the lobby.
+   */
+  const [gameMode, setGameMode] = useState<boolean>(() => {
+    try {
+      if (new URLSearchParams(window.location.search).has("game")) return true;
+      return localStorage.getItem("aidnd_game_mode") === "1";
+    } catch {
+      return false;
+    }
+  });
   useEffect(() => {
     ensureSpriteCatalogLoaded();
   }, []);
@@ -249,6 +263,66 @@ export function App() {
       .catch(() => setUser(null));
     refreshSessions();
   }, []);
+
+  // Game mode locks the page like a game window: no scroll, no text selection.
+  useEffect(() => {
+    document.body.classList.toggle("game-mode", gameMode);
+    return () => document.body.classList.remove("game-mode");
+  }, [gameMode]);
+
+  // Boot into the game: with game mode on (desktop app / ?game=1), resume the
+  // current session once the user is known. One shot per page load.
+  const screenRef = useRef(screen);
+  useEffect(() => {
+    screenRef.current = screen;
+  }, [screen]);
+  const gameAutoResumed = useRef(false);
+  useEffect(() => {
+    if (!gameMode || !user || gameAutoResumed.current) return;
+    gameAutoResumed.current = true;
+    let cancelled = false;
+    (async () => {
+      try {
+        const payload = await loadCurrentSession();
+        if (!cancelled && screenRef.current === "lobby") applySession(payload);
+      } catch {
+        // No current session (or not yours) — stay in the lobby.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gameMode, user]);
+
+  function setGameModeEnabled(on: boolean) {
+    setGameMode(on);
+    try {
+      if (on) localStorage.setItem("aidnd_game_mode", "1");
+      else {
+        localStorage.removeItem("aidnd_game_mode");
+        // Drop a ?game=1 param too, or a refresh would re-enable the mode.
+        const url = new URL(window.location.href);
+        if (url.searchParams.has("game")) {
+          url.searchParams.delete("game");
+          window.history.replaceState(null, "", url.toString());
+        }
+      }
+    } catch {
+      // storage/URL guards are best-effort
+    }
+    if (!on && document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => undefined);
+    }
+  }
+
+  function toggleGameFullscreen() {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => undefined);
+    } else {
+      void document.documentElement.requestFullscreen().catch(() => undefined);
+    }
+  }
 
   async function onSelectAdventure(adventure: Adventure) {
     setSelectedAdventure(adventure);
@@ -695,6 +769,26 @@ export function App() {
           intro={intro}
           onIntroShown={() => setIntro(null)}
         />
+        {gameMode && (
+          <div className="game-mode-controls">
+            <button
+              type="button"
+              className="game-mode-btn"
+              onClick={toggleGameFullscreen}
+              title="Toggle fullscreen (F11 also works)"
+            >
+              ⛶
+            </button>
+            <button
+              type="button"
+              className="game-mode-btn"
+              onClick={() => setGameModeEnabled(false)}
+              title="Leave game mode (next launch opens the lobby)"
+            >
+              ✕
+            </button>
+          </div>
+        )}
       </div>
     );
   }
@@ -748,6 +842,14 @@ export function App() {
           title={ambientOn ? "Mute ambience" : "Play ambience"}
         >
           {ambientOn ? "🔊" : "🔇"}
+        </button>
+        <button
+          type="button"
+          className="ghost small-btn"
+          onClick={() => setGameModeEnabled(!gameMode)}
+          title={gameMode ? "Leave game mode" : "Game mode — resume straight into the game, no page chrome"}
+        >
+          {gameMode ? "🎮 On" : "🎮 Game mode"}
         </button>
       </Header>
 

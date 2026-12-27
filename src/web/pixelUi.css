@@ -342,3 +342,38 @@
   .px-stats { grid-template-columns: repeat(2, 1fr); }
   .px-menu .map-layout { grid-template-columns: 1fr; }
 }
+
+/* --- game mode: the page behaves like a dedicated game window --- */
+body.game-mode {
+  overflow: hidden;
+}
+body.game-mode .px-shell canvas {
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.game-mode-controls {
+  position: fixed;
+  top: 10px;
+  right: 10px;
+  z-index: 90;
+  display: flex;
+  gap: 6px;
+}
+
+.game-mode-btn {
+  font-family: var(--px-font);
+  font-size: 0.7rem;
+  line-height: 1;
+  color: var(--px-ink);
+  background: rgba(13, 10, 7, 0.72);
+  border: 2px solid var(--px-border);
+  border-radius: 0;
+  padding: 6px 9px;
+  cursor: pointer;
+}
+.game-mode-btn:hover {
+  background: var(--px-bg3);
+  color: var(--px-gold);
+}
