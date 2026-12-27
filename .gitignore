@@ -34,3 +34,12 @@ data/users/
 # Scene editor (local authoring tool, own dependencies)
 tools/scene-editor/node_modules/
 tools/scene-editor/dist/
+
+# Desktop app (Tauri v2) — build artifacts, staged assets, sidecar outputs
+desktop/node_modules/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/src-tauri/binaries/
+desktop/src-tauri/web/
+desktop/src-tauri/seed-data/
+desktop/sidecar/

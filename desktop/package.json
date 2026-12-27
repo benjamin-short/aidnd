@@ -1,0 +1,17 @@
+{
+  "name": "aidnd-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Tauri v2 desktop shell for aidnd (packages the Hono server + built web client)",
+  "scripts": {
+    "server": "node ../../scripts/build-server.mjs",
+    "sidecar": "node ../../scripts/build-sidecar.mjs",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}
