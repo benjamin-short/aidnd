@@ -5,6 +5,27 @@ import { config } from "./config.js";
 import { authenticateTokenAsync, type User } from "./auth.js";
 import { loadWorld } from "./world.js";
 import { parseLayout, clearSceneLayoutCache } from "./sceneLayout.js";
+import { createDefaultSceneLayout, ensureExitsForLocation, syncMapDoors, type MapLocRef } from "./sceneDoors.js";
+import {
+  listMonsters,
+  saveMonster,
+  deleteMonster,
+  listClues,
+  listMysteriesForAdmin,
+  saveClue,
+  deleteClue,
+  placeHotspot,
+  removeHotspot,
+  type PlacementInput,
+} from "./libraries.js";
+import {
+  loadSpriteCatalog,
+  loadSpriteTargets,
+  saveCustomSprite,
+  deleteCustomSprite,
+  saveSpriteRoutes,
+  slugifySpriteId,
+} from "./sprites.js";
 
 function bearerToken(c: { req: { header: (n: string) => string | undefined } }): string | undefined {
   const auth = c.req.header("authorization");
@@ -133,6 +154,7 @@ function normalizeNpc(v: unknown): Record<string, unknown> | null {
     id,
     name: asString(n.name) || "NPC",
     type: asString(n.type) || "npc",
+    ...(asString(n.adventure) ? { adventure: asString(n.adventure) } : {}),
     location: asString(n.location),
     description: asString(n.description),
     disposition: asString(n.disposition) || undefined,
@@ -147,6 +169,9 @@ export function adminRoutes(app: Hono): void {
     const { error } = await requireAdmin(c);
     if (error) return c.json({ error: error.message }, error.status);
     const world = await loadWorld();
+    for (const m of world.maps) {
+      await syncMapDoors(m.locations as MapLocRef[]);
+    }
     return c.json(world);
   });
 
@@ -162,6 +187,9 @@ export function adminRoutes(app: Hono): void {
       id,
       name: asString((body as Record<string, unknown>)?.name) || id,
       type: asString((body as Record<string, unknown>)?.type) || "city",
+      ...(asString((body as Record<string, unknown>)?.adventure)
+        ? { adventure: asString((body as Record<string, unknown>)?.adventure) }
+        : {}),
       description: asString((body as Record<string, unknown>)?.description),
       hub: null,
       locations: [],
@@ -212,11 +240,13 @@ export function adminRoutes(app: Hono): void {
       return c.json({ error: `Hub "${hub}" is not a location on this map.` }, 400);
     }
 
+    const adventure = asString(b.adventure) || (existing.adventure ? String(existing.adventure) : undefined);
     const map = {
       ...existing,
       id,
       name: asString(b.name) || (existing.name ? String(existing.name) : id),
       type: asString(b.type) || (existing.type ? String(existing.type) : "city"),
+      ...(adventure ? { adventure } : {}),
       description: asString(b.description),
       hub: hub || null,
       locations,
@@ -227,6 +257,7 @@ export function adminRoutes(app: Hono): void {
       l.hub = Boolean(hub && l.id === hub);
     }
     await writeJsonFile(filePath, map);
+    await syncMapDoors(locations as MapLocRef[]);
     return c.json({ ok: true, map });
   });
 
@@ -271,7 +302,22 @@ export function adminRoutes(app: Hono): void {
     const { error } = await requireAdmin(c);
     if (error) return c.json({ error: error.message }, error.status);
     const id = slugify(c.req.param("sceneId"));
-    const raw = await readJsonFile(path.join(scenesDir(), `${id}.json`));
+    const filePath = path.join(scenesDir(), `${id}.json`);
+    let raw = await readJsonFile(filePath);
+    const world = await loadWorld();
+    const map = world.maps.find((m) => m.locations.some((l) => l.id === id));
+    const loc = map?.locations.find((l) => l.id === id);
+    if (map && loc) {
+      const parsed = raw ? parseLayout({ ...raw, id }) : createDefaultSceneLayout(id, loc.name);
+      if (parsed) {
+        const { layout: synced, changed } = ensureExitsForLocation(parsed, loc as MapLocRef, map.locations as MapLocRef[]);
+        if (!raw || changed) {
+          await writeJsonFile(filePath, synced);
+          clearSceneLayoutCache();
+          raw = synced as unknown as Record<string, unknown>;
+        }
+      }
+    }
     return c.json({ layout: raw });
   });
 
@@ -307,5 +353,142 @@ export function adminRoutes(app: Hono): void {
     await fs.unlink(filePath);
     clearSceneLayoutCache();
     return c.json({ ok: true });
+  });
+
+  // --- custom sprites & routing ---
+  app.get("/api/admin/sprites", async (c) => {
+    const { error } = await requireAdmin(c);
+    if (error) return c.json({ error: error.message }, error.status);
+    const [catalog, targets] = await Promise.all([loadSpriteCatalog(), loadSpriteTargets()]);
+    return c.json({ ...catalog, targets });
+  });
+
+  app.post("/api/admin/sprites", async (c) => {
+    const { error } = await requireAdmin(c);
+    if (error) return c.json({ error: error.message }, error.status);
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const id = slugifySpriteId(String(body.id ?? body.name ?? ""));
+    if (!id || id === "routes") return c.json({ error: "Sprite id or name required." }, 400);
+    const { sprites } = await loadSpriteCatalog();
+    if (sprites.some((s) => s.id === id)) return c.json({ error: "A sprite with that id already exists." }, 409);
+    const sprite = await saveCustomSprite(body, id);
+    if (!sprite) return c.json({ error: "Invalid sprite payload." }, 400);
+    return c.json({ ok: true, sprite });
+  });
+
+  app.put("/api/admin/sprites/routes", async (c) => {
+    const { error } = await requireAdmin(c);
+    if (error) return c.json({ error: error.message }, error.status);
+    const body = await c.req.json().catch(() => ({}));
+    const routes = await saveSpriteRoutes(body);
+    return c.json({ ok: true, routes });
+  });
+
+  app.put("/api/admin/sprites/:spriteId", async (c) => {
+    const { error } = await requireAdmin(c);
+    if (error) return c.json({ error: error.message }, error.status);
+    const id = slugifySpriteId(c.req.param("spriteId"));
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const sprite = await saveCustomSprite(body, id);
+    if (!sprite) return c.json({ error: "Invalid sprite payload." }, 400);
+    return c.json({ ok: true, sprite });
+  });
+
+  app.delete("/api/admin/sprites/:spriteId", async (c) => {
+    const { error } = await requireAdmin(c);
+    if (error) return c.json({ error: error.message }, error.status);
+    const ok = await deleteCustomSprite(c.req.param("spriteId"));
+    if (!ok) return c.json({ error: "Sprite not found." }, 404);
+    return c.json({ ok: true });
+  });
+
+  // --- monster library ---
+  app.get("/api/admin/monsters", async (c) => {
+    const { error } = await requireAdmin(c);
+    if (error) return c.json({ error: error.message }, error.status);
+    return c.json({ monsters: await listMonsters() });
+  });
+
+  app.post("/api/admin/monsters", async (c) => {
+    const { error } = await requireAdmin(c);
+    if (error) return c.json({ error: error.message }, error.status);
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const id = slugifySpriteId(String(body.id ?? body.name ?? ""));
+    if (!id) return c.json({ error: "Monster name required." }, 400);
+    if ((await listMonsters()).some((m) => m.id === id)) return c.json({ error: "A monster with that id already exists." }, 409);
+    const monster = await saveMonster(body, id);
+    return c.json({ ok: true, monster });
+  });
+
+  app.put("/api/admin/monsters/:monsterId", async (c) => {
+    const { error } = await requireAdmin(c);
+    if (error) return c.json({ error: error.message }, error.status);
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const monster = await saveMonster(body, c.req.param("monsterId"));
+    if (!monster) return c.json({ error: "Invalid monster." }, 400);
+    return c.json({ ok: true, monster });
+  });
+
+  app.delete("/api/admin/monsters/:monsterId", async (c) => {
+    const { error } = await requireAdmin(c);
+    if (error) return c.json({ error: error.message }, error.status);
+    const ok = await deleteMonster(c.req.param("monsterId"));
+    if (!ok) return c.json({ error: "Monster not found." }, 404);
+    return c.json({ ok: true });
+  });
+
+  // --- clue library (lives inside mystery files) ---
+  app.get("/api/admin/clues", async (c) => {
+    const { error } = await requireAdmin(c);
+    if (error) return c.json({ error: error.message }, error.status);
+    return c.json({ clues: await listClues(), mysteries: await listMysteriesForAdmin() });
+  });
+
+  app.post("/api/admin/clues", async (c) => {
+    const { error } = await requireAdmin(c);
+    if (error) return c.json({ error: error.message }, error.status);
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const mysteryId = String(body.mysteryId ?? "");
+    const clue = await saveClue(mysteryId, String(body.id ?? body.name ?? ""), body);
+    if (!clue) return c.json({ error: "Mystery or clue id required." }, 400);
+    return c.json({ ok: true, clue });
+  });
+
+  app.put("/api/admin/clues/:clueId", async (c) => {
+    const { error } = await requireAdmin(c);
+    if (error) return c.json({ error: error.message }, error.status);
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const clue = await saveClue(String(body.mysteryId ?? ""), c.req.param("clueId"), body);
+    if (!clue) return c.json({ error: "Mystery or clue invalid." }, 400);
+    return c.json({ ok: true, clue });
+  });
+
+  app.delete("/api/admin/clues/:clueId", async (c) => {
+    const { error } = await requireAdmin(c);
+    if (error) return c.json({ error: error.message }, error.status);
+    const mysteryId = c.req.query("mystery") ?? "";
+    const ok = await deleteClue(mysteryId, c.req.param("clueId"));
+    if (!ok) return c.json({ error: "Clue not found." }, 404);
+    return c.json({ ok: true });
+  });
+
+  // --- placement: place library entries directly into a room's playfield ---
+  app.post("/api/admin/placement", async (c) => {
+    const { error } = await requireAdmin(c);
+    if (error) return c.json({ error: error.message }, error.status);
+    const body = (await c.req.json().catch(() => ({}))) as PlacementInput;
+    const result = await placeHotspot(body);
+    if (!result) return c.json({ error: "Unknown room, kind, or ref id." }, 400);
+    return c.json({ ok: true, ...result });
+  });
+
+  app.delete("/api/admin/placement", async (c) => {
+    const { error } = await requireAdmin(c);
+    if (error) return c.json({ error: error.message }, error.status);
+    const roomId = c.req.query("room") ?? "";
+    const hotspotId = c.req.query("hotspot") ?? "";
+    const layout = await removeHotspot(roomId, hotspotId);
+    if (!layout) return c.json({ error: "Playfield not found." }, 404);
+    return c.json({ ok: true, layout });
   });
 }

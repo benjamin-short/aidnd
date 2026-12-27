@@ -12,12 +12,19 @@ export const dyes = {
   hairColor: "#713f30",
   hatColor: "#604687",
 };
-export type Appearance = { [K in keyof typeof looks]: (typeof looks)[K][number] } & typeof dyes & { skin?: string };
+export type Appearance = { [K in keyof typeof looks]: (typeof looks)[K][number] } & typeof dyes & {
+  skin?: string;
+  spriteId?: string;
+};
 
 export function appearance(input: Partial<Appearance> = {}): Appearance {
   const pick = <K extends keyof typeof looks>(key: K) =>
     looks[key].find((value) => value === input[key]) ?? looks[key][0];
   const color = (value?: string) => (typeof value === "string" && /^#[a-f0-9]{6}$/i.test(value) ? value : undefined);
+  const spriteId =
+    typeof input.spriteId === "string" && /^[a-z0-9-]+$/i.test(input.spriteId.trim())
+      ? input.spriteId.trim().toLowerCase()
+      : undefined;
   return {
     gender: pick("gender"),
     hair: pick("hair"),
@@ -28,5 +35,6 @@ export function appearance(input: Partial<Appearance> = {}): Appearance {
     hairColor: color(input.hairColor) ?? dyes.hairColor,
     hatColor: color(input.hatColor) ?? dyes.hatColor,
     skin: color(input.skin),
+    ...(spriteId ? { spriteId } : {}),
   } as Appearance;
 }

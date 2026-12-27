@@ -65,6 +65,8 @@ export type SceneHotspot = {
   refId?: string;
   /** Monster ids that join a monster encounter (in addition to refId) */
   group?: string[];
+  /** Fixed facing for placed NPCs/monsters: -1 left, 0 front, 1 right, 2 back */
+  facing?: -1 | 0 | 1 | 2;
   x: number;
   y: number;
   /** Interaction radius in world pixels (default 40) */
@@ -165,6 +167,10 @@ function parseHotspot(raw: Record<string, unknown>): SceneHotspot | null {
     group:
       kind === "monster" && Array.isArray(raw.group)
         ? raw.group.filter((g): g is string => typeof g === "string" && g.length > 0)
+        : undefined,
+    facing:
+      typeof raw.facing === "number" && [-1, 0, 1, 2].includes(raw.facing)
+        ? (raw.facing as -1 | 0 | 1 | 2)
         : undefined,
     x: num(raw.x, 0),
     y: num(raw.y, 0),
@@ -330,6 +336,7 @@ export function publicSceneLayout(layout: SceneLayout): SceneLayout {
       kind: h.kind,
       ...(h.refId ? { refId: h.refId } : {}),
       ...(h.group?.length ? { group: h.group } : {}),
+      ...(h.facing !== undefined ? { facing: h.facing } : {}),
       x: h.x,
       y: h.y,
       ...(h.radius !== undefined ? { radius: h.radius } : {}),

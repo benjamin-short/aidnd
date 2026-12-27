@@ -37,6 +37,7 @@ export type WorldMap = {
   id: string;
   name: string;
   type: string;
+  adventure?: string;
   description: string;
   hub: string | null;
   locations: WorldLocation[];
@@ -56,6 +57,7 @@ export type WorldNpc = {
   id: string;
   name: string;
   type: string;
+  adventure?: string;
   location: string;
   description: string;
   /** How the NPC is perceived (friendly/hostile/uncertain/etc.) */
@@ -105,6 +107,7 @@ export async function loadWorld(): Promise<WorldData> {
     id: String(m.id ?? "map"),
     name: String(m.name ?? "Map"),
     type: String(m.type ?? "map"),
+    adventure: typeof m.adventure === "string" && m.adventure ? m.adventure : undefined,
     description: String(m.description ?? ""),
     hub: m.hub ? String(m.hub) : null,
     scenes: Array.isArray(m.scenes)
@@ -141,6 +144,7 @@ export async function loadWorld(): Promise<WorldData> {
     id: String(n.id ?? "npc"),
     name: String(n.name ?? "NPC"),
     type: String(n.type ?? "npc"),
+    adventure: typeof n.adventure === "string" && n.adventure ? n.adventure : undefined,
     location: String(n.location ?? ""),
     description: String(n.description ?? ""),
     disposition: n.disposition ? String(n.disposition) : undefined,
@@ -197,6 +201,7 @@ export type PublicWorldMap = {
   id: string;
   name: string;
   type: string;
+  adventure?: string;
   description: string;
   hub: string | null;
   locations: PublicWorldLocation[];
@@ -206,6 +211,7 @@ export type PublicWorldNpc = {
   id: string;
   name: string;
   type: string;
+  adventure?: string;
   location: string;
   description: string;
   disposition?: string;
@@ -243,6 +249,7 @@ export function publicWorld(world: WorldData): PublicWorld {
       id: m.id,
       name: m.name,
       type: m.type,
+      ...(m.adventure ? { adventure: m.adventure } : {}),
       description: m.description,
       hub: m.hub,
       locations: m.locations.map((l) => ({
@@ -265,6 +272,7 @@ export function publicWorld(world: WorldData): PublicWorld {
       id: n.id,
       name: n.name,
       type: n.type,
+      ...(n.adventure ? { adventure: n.adventure } : {}),
       location: n.location,
       description: n.description,
       disposition: n.disposition,

@@ -189,6 +189,12 @@ app.get("/api/items", async (c) => {
   return c.json({ items: ITEMS });
 });
 
+// --- custom sprites catalog (player-safe visuals) ---
+app.get("/api/sprites/catalog", async (c) => {
+  const { loadSpriteCatalog } = await import("./sprites.js");
+  return c.json(await loadSpriteCatalog());
+});
+
 // --- world / maps ---
 app.get("/api/world", async (c) => {
   const world = await loadWorld();
@@ -534,6 +540,24 @@ app.get("/api/session/:id/sprite", async (c) => {
 });
 
 // --- scene layouts (walkable playfields) ---
+app.get("/api/scenes/layouts", async (c) => {
+  const fs = await import("node:fs/promises");
+  const path = await import("node:path");
+  const dir = path.join(config.dataDir, "scenes");
+  const layouts: Record<string, ReturnType<typeof publicSceneLayout>> = {};
+  try {
+    for (const file of await fs.readdir(dir)) {
+      if (!file.endsWith(".json")) continue;
+      const id = path.basename(file, ".json");
+      const layout = await loadSceneLayout(id);
+      if (layout) layouts[id] = publicSceneLayout(layout);
+    }
+  } catch {
+    // ignore missing scenes dir
+  }
+  return c.json({ layouts });
+});
+
 app.get("/api/scenes/:locationId/layout", async (c) => {
   const layout = await loadSceneLayout(c.req.param("locationId"));
   if (!layout) return c.json({ error: "No layout for this location" }, 404);
