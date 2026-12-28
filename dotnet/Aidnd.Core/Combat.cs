@@ -14,9 +14,18 @@ public sealed class Condition(ConditionId id, int rounds)
 
 public enum SurfaceKind { Oil, Fire }
 
-public sealed record Surface(string Id, SurfaceKind Kind, double X, double Y, double R,
+/// <summary>Mutable: burning surfaces tick down and oil ignites in place (TS parity).</summary>
+public sealed class Surface(string id, SurfaceKind kind, double x, double y, double r,
     /// <summary>Rounds until the surface burns out (fire only).</summary>
-    int Rounds);
+    int rounds)
+{
+    public string Id { get; set; } = id;
+    public SurfaceKind Kind { get; set; } = kind;
+    public double X { get; set; } = x;
+    public double Y { get; set; } = y;
+    public double R { get; set; } = r;
+    public int Rounds { get; set; } = rounds;
+}
 
 public sealed record Vec2(double X, double Y);
 
