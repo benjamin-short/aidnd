@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="Aidnd.Core.Tests/Aidnd.Core.Tests.csproj" />
   <Project Path="Aidnd.Core/Aidnd.Core.csproj" />
+  <Project Path="Aidnd.Server.Tests/Aidnd.Server.Tests.csproj" />
   <Project Path="Aidnd.Server/Aidnd.Server.csproj" />
 </Solution>
