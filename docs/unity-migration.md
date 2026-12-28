@@ -227,3 +227,28 @@ ambient audio · difficulty personas · export case file.
 - The test suites are the specification — they get ported before the code
   they protect, which is what makes a rewrite of rules logic survivable.
 - `data/` never changes. The world outlives the engine.
+
+---
+
+## Progress log
+
+### 2026-12-28 — U0 complete, U1 complete (Gate 1 passed)
+
+**U0:** Unity 6000.7.1f1 + `unity/AidndClient` (URP 2D, `--no-cloud`, Pipeline
+package for CLI editor control). .NET 11 solution at `dotnet/Aidnd.slnx`
+(Aidnd.Core / Aidnd.Server / Aidnd.Core.Tests).
+
+**U1:** the pure rule engine is ported to `Aidnd.Core` — Tools, Items (27-item
+catalog), Appearance, Character/CharacterFactory, DerivedStats, Spells,
+Combat/CombatEngine, Xp, the world model + player-safe projections, and the
+mystery model + projections. **154 parity tests** in `Aidnd.Core.Tests`,
+including `FixedRandom`/`SequenceRandom` reproducing the TS suite's pinned
+`Math.random` values (0 → nat 1, 0.5 → 11, 0.999 → 20).
+
+**Gate 1 mutation check:** broke the crit threshold (nat 20 → 18) in both
+attack functions — the suite failed exactly where expected; reverted, green.
+
+**Deferred deliberately:** `migrateLegacyCombat` and all file I/O loaders
+(U2 persistence); `publicSceneLayout` + the NPC leak guard (next U1 increment
+— small, pure, security-critical); quest-journal derivation and the session
+integration flow of `test-combat.ts` (U2); `sceneDoors` carving (U2/U5).
