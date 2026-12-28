@@ -11,9 +11,23 @@ public sealed class AppConfig
     public IReadOnlyList<string> AdminUsers { get; }
     public string DataDir { get; }
 
+    // -- oMLX (OpenAI-compatible local endpoint) --------------------------------
+
+    public string OmlxApiKey { get; }
+    public string OmlxBaseUrl { get; }
+    public string OmlxModel { get; }
+    public int OmlxTimeoutMs { get; }
+    /// <summary>
+    /// Reasoning models (Qwen3.x) burn the token budget on chain-of-thought and
+    /// return an empty content for short roleplay replies. This disables that
+    /// via chat_template_kwargs.enable_thinking; non-reasoning models ignore it.
+    /// </summary>
+    public bool DisableThinking { get; }
+
     public AppConfig(string? rootDir = null)
     {
         RootDir = rootDir ?? ResolveRoot();
+        LoadEnvFile(Path.Combine(RootDir, ".env")); // dotenv parity: never overrides real env
         Port = int.TryParse(Environment.GetEnvironmentVariable("PORT"), out var p) ? p : 8787;
         AdminUsers = (Environment.GetEnvironmentVariable("ADMIN_USERS") ?? "")
             .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -21,6 +35,37 @@ public sealed class AppConfig
         DataDir = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("AIDND_DATA_DIR"))
             ? Path.GetFullPath(Environment.GetEnvironmentVariable("AIDND_DATA_DIR")!)
             : Path.Combine(RootDir, "data");
+        OmlxApiKey = Environment.GetEnvironmentVariable("OMLX_API_KEY") ?? "";
+        OmlxBaseUrl = Environment.GetEnvironmentVariable("OMLX_BASE_URL") ?? "http://127.0.0.1:6969/v1";
+        OmlxModel = Environment.GetEnvironmentVariable("OMLX_MODEL") ?? "Inkling 2 Mini";
+        OmlxTimeoutMs = int.TryParse(Environment.GetEnvironmentVariable("OMLX_TIMEOUT_MS"), out var t) ? t : 600_000;
+        DisableThinking = (Environment.GetEnvironmentVariable("OMLX_DISABLE_THINKING") ?? "true").ToLowerInvariant() != "false";
+    }
+
+    /// <summary>Minimal KEY=VALUE .env loader (comments, quotes, export prefix).</summary>
+    private static void LoadEnvFile(string path)
+    {
+        try
+        {
+            foreach (var rawLine in File.ReadLines(path))
+            {
+                var line = rawLine.Trim();
+                if (line.Length == 0 || line.StartsWith('#')) continue;
+                if (line.StartsWith("export ")) line = line[7..];
+                var eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                var key = line[..eq].Trim();
+                var value = line[(eq + 1)..].Trim();
+                if (value.Length >= 2 && ((value[0] == '"' && value[^1] == '"') || (value[0] == '\'' && value[^1] == '\'')))
+                    value = value[1..^1];
+                if (Environment.GetEnvironmentVariable(key) is null)
+                    Environment.SetEnvironmentVariable(key, value);
+            }
+        }
+        catch
+        {
+            // missing .env: fine
+        }
     }
 
     /// <summary>Walk up from the assembly to the repo root (dotnet run cwd fallback).</summary>
