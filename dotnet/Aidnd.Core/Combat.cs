@@ -127,6 +127,7 @@ public sealed class CombatState
     public List<Combatant> Combatants { get; set; } = [];
     public int Round { get; set; } = 1;
     public LastActionKind? LastAction { get; set; }
+    [System.Text.Json.Serialization.JsonPropertyName("initiative")]
     public InitiativeTracker? InitiativeOrder { get; set; }
     /// <summary>Dodge: attacks against the player have disadvantage until their next turn.</summary>
     public bool Dodging { get; set; }
