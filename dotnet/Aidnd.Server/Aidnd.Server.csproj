@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Aidnd.Core\Aidnd.Core.csproj" />
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.5.1" />
   </ItemGroup>
 
   <PropertyGroup>
