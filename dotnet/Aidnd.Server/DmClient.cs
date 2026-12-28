@@ -24,9 +24,12 @@ public sealed class DmClient(AppConfig config, HttpMessageHandler? handler = nul
                 "OMLX_API_KEY is not set. Export it in your shell or add it to a .env file.");
     }
 
-    private JsonObject CompletionExtras() => config.DisableThinking
-        ? new JsonObject { ["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false } }
-        : [];
+    /// <summary>Extra params every completion shares (e.g. disabling reasoning).</summary>
+    private void AddCompletionExtras(JsonObject payload)
+    {
+        if (config.DisableThinking)
+            payload["chat_template_kwargs"] = new JsonObject { ["enable_thinking"] = false };
+    }
 
     /// <summary>One completion; reasoning models may answer via reasoning_content.</summary>
     public async Task<string> SampleReply(List<LlmMessage> messages, string? model = null,
@@ -40,7 +43,7 @@ public sealed class DmClient(AppConfig config, HttpMessageHandler? handler = nul
             ["max_tokens"] = maxTokens ?? Prompts.DmMaxTokens,
         };
         if (temperature is { } t) payload["temperature"] = t;
-        foreach (var (k, v) in CompletionExtras()) payload[k] = v;
+        AddCompletionExtras(payload);
 
         using var response = await _http.PostAsync($"{config.OmlxBaseUrl.TrimEnd('/')}/chat/completions",
             new StringContent(payload.ToJsonString(), Encoding.UTF8, "application/json"), ct);
@@ -89,7 +92,7 @@ public sealed class DmClient(AppConfig config, HttpMessageHandler? handler = nul
             ["stream"] = true,
             ["max_tokens"] = Prompts.DmMaxTokens,
         };
-        foreach (var (k, v) in CompletionExtras()) payload[k] = v;
+        AddCompletionExtras(payload);
 
         var request = new HttpRequestMessage(HttpMethod.Post, $"{config.OmlxBaseUrl.TrimEnd('/')}/chat/completions")
         {

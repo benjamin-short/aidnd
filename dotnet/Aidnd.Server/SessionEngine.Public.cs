@@ -79,7 +79,7 @@ public partial class SessionEngine
             ["characters"] = CharactersNode(session),
             ["messages"] = JsonSerializer.SerializeToNode(session.UiMessages, JsonContract.Options),
             ["flags"] = JsonSerializer.SerializeToNode(session.Flags),
-            ["npcTalks"] = JsonSerializer.SerializeToNode(ActiveNpcTalks(session)),
+            ["npcTalks"] = JsonSerializer.SerializeToNode(ActiveNpcTalks(session), JsonContract.Options),
             ["hidden"] = session.Hidden is not null,
             ["scene"] = session.Scene,
             ["playerScenes"] = session.PlayerScenes is null ? null
@@ -87,10 +87,10 @@ public partial class SessionEngine
             ["shareCode"] = session.ShareCode,
             ["solo"] = session.Solo == true,
             ["ready"] = JsonSerializer.SerializeToNode(session.Ready ?? []),
-            ["diceHistory"] = JsonSerializer.SerializeToNode(session.DiceHistory),
+            ["diceHistory"] = JsonSerializer.SerializeToNode(session.DiceHistory, JsonContract.Options),
             ["knownClues"] = JsonSerializer.SerializeToNode(
                 session.Flags.Where(f => f.StartsWith("clue:")).Select(f => f[5..]).ToList()),
-            ["quests"] = JsonSerializer.SerializeToNode(QuestState(session)),
+            ["quests"] = JsonSerializer.SerializeToNode(QuestState(session), JsonContract.Options),
             // Monster hotspots defeated this session ("scene:hotspotId") — stay cleared
             ["slainSpots"] = JsonSerializer.SerializeToNode(
                 session.Flags.Where(f => f.StartsWith("slain:")).Select(f => f[6..]).ToList()),
@@ -127,7 +127,7 @@ public partial class SessionEngine
                     ["userId"] = Owner(session, p),
                     ["race"] = sheet.Race,
                     ["appearance"] = p is not null && sheet.Appearance is not null
-                        ? JsonSerializer.SerializeToNode(sheet.Appearance) : null,
+                        ? JsonSerializer.SerializeToNode(sheet.Appearance, JsonContract.Options) : null,
                     ["hp"] = sheet.Hp,
                     ["maxHp"] = sheet.MaxHp,
                     ["dodging"] = p.Dodging,

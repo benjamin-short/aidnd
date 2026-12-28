@@ -59,7 +59,11 @@ public static class SavedSessionJson
             {
                 w.WritePropertyName(npcId);
                 w.WriteStartObject();
-                if (state.Inventory is not null) WriteStringArray(w, state.Inventory);
+                if (state.Inventory is not null)
+                {
+                    w.WritePropertyName("inventory");
+                    WriteStringArray(w, state.Inventory);
+                }
                 w.WriteEndObject();
             }
             w.WriteEndObject();

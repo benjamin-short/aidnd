@@ -24,7 +24,7 @@ public sealed class AppConfig
     /// </summary>
     public bool DisableThinking { get; }
 
-    public AppConfig(string? rootDir = null)
+    public AppConfig(string? rootDir = null, string? omlxApiKey = null)
     {
         RootDir = rootDir ?? ResolveRoot();
         LoadEnvFile(Path.Combine(RootDir, ".env")); // dotenv parity: never overrides real env
@@ -35,7 +35,7 @@ public sealed class AppConfig
         DataDir = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("AIDND_DATA_DIR"))
             ? Path.GetFullPath(Environment.GetEnvironmentVariable("AIDND_DATA_DIR")!)
             : Path.Combine(RootDir, "data");
-        OmlxApiKey = Environment.GetEnvironmentVariable("OMLX_API_KEY") ?? "";
+        OmlxApiKey = omlxApiKey ?? Environment.GetEnvironmentVariable("OMLX_API_KEY") ?? "";
         OmlxBaseUrl = Environment.GetEnvironmentVariable("OMLX_BASE_URL") ?? "http://127.0.0.1:6969/v1";
         OmlxModel = Environment.GetEnvironmentVariable("OMLX_MODEL") ?? "Inkling 2 Mini";
         OmlxTimeoutMs = int.TryParse(Environment.GetEnvironmentVariable("OMLX_TIMEOUT_MS"), out var t) ? t : 600_000;
