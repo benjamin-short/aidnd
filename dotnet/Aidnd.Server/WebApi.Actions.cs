@@ -22,11 +22,14 @@ public static partial class WebApi
             c.Response.ContentType = "text/event-stream";
             c.Response.Headers["Cache-Control"] = "no-cache";
             c.Response.Headers["Connection"] = "keep-alive";
+            // The engine's onChunk callback is sync; Kestrel forbids the sync
+            // Write methods but allows awaiting the async ones inline (no
+            // SynchronizationContext here, so blocking is safe and ordered).
             void SendEvent(JsonObject node)
             {
                 var bytes = System.Text.Encoding.UTF8.GetBytes($"data: {node.ToJsonString()}\n\n");
-                c.Response.Body.Write(bytes);
-                c.Response.Body.Flush();
+                c.Response.Body.WriteAsync(bytes).GetAwaiter().GetResult();
+                c.Response.Body.FlushAsync().GetAwaiter().GetResult();
             }
             try
             {

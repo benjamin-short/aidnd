@@ -256,3 +256,70 @@ of `test-combat.ts` (U2); `sceneDoors` carving (U2/U5).
 (playfield model, solid-default table, whitelist projection; 166 parity tests
 total) and `NpcChat.cs` (identity model, system prompt, belt-and-braces
 secret leak guard, mystery-NPC fallback folding).
+
+### 2026-12-28 — U2 complete (Gate 2 passed)
+
+**Persistence (`5aac900`):** `CharacterJson` (camelCase TS-order writer,
+snake_case alias reader), `CombatJson` (kind discriminator, `initiative`
+field name), `SavedSession` + `FromElement` normalization with injected
+roster repair + `MigrateLegacyCombat` port, `SavedSessionJson` writer.
+Cross-runtime proof: Node's `buildCharacter`/`migrateLegacyCombat` read the
+C#-written save with identical results.
+
+**Stores (`0040772`):** `DataStore` (AppConfig with DataDir/env resolution +
+world/monster/mystery/NPC loaders), `SceneStore` (parseLayout port + mtime
+cache), `SaveStore` (saves CRUD + current.txt + rosters + PlayerDefault +
+GetUsername). 15 tests with real-data leak guards.
+
+**Prompts + DM client (`3508d28`):** all 9 adventure×difficulty personas
+composed from shared TS fragments (byte-parity diff = zero), `DmClient`
+(SampleReply/GenerateResponse/StreamReply SSE, PromptWindow byte clipper),
+AppConfig OMLX_* + .env loader.
+
+**Lore + presence (`5dc62ff`):** keyword retrieval, 5s sprite window with
+injectable clock.
+
+**Session engine (`21eb352`):** the 1948-line `sessions.ts` as a six-file
+partial class — registry with serialized per-session write queue, narrator
+queue, lobby lifecycle, message pipeline, world interaction (NPC trade/
+steal/perception with the session inventory shadow), combat flow (initiative
+slots, opportunity attacks, surfaces/bless/concentration, Second Wind/oil/
+scrolls), quest journal, and the `publicSession` projection.
+
+**test-combat.ts parity (`0dc96bb`):** the full 456-line integration suite
+ported — proximity joins, turn validation, dash budget, mid-fight death,
+save/load roster repair, stealth/pickpocket/barter, the brewer's vault seal
+chain, spell-slot economy, narrator-queue revision polling (OpenAI endpoint
+stubbed via `HttpMessageHandler`). **215 tests green.** Two real bugs
+exposed: `npcState.inventory` written without a property name; `JsonNode`
+re-parent crash in DmClient extras.
+
+**HTTP API (`2a8347d`, `51ceb8a`):** all 57 endpoints of `index.ts` plus the
+21 admin routes (`admin.ts`/`libraries.ts`/`sceneDoors.ts` ports) on ASP.NET
+Core minimal APIs; scrypt user auth byte-identical to Node's `scryptSync`
+(verified against Node-generated vectors — the two servers share one users
+dir); presence store; sprite catalog; CORS allowlist; production static
+serving of `dist/web`.
+
+**Gate 2 — passed:** the existing web client (Vite build with
+`VITE_API_BASE=http://127.0.0.1:8790`) served by the C# server itself played
+a full session end-to-end: register → New game (lobby) → join → ready →
+begin → DM opening narration (oMLX via C#) → streamed DM chat → d20 roll in
+the party feed → WASD movement with sprite-presence sync → walked to the
+"abandoned glass" hotspot → [E] inspect → clue "Frost on the lips" discovered
+and narrated → CASE panel shows 1/5 clues. Contract fixes the live
+comparison exposed along the way: DmClient never sent the `Authorization:
+Bearer` header (the OpenAI SDK does); SSE writes needed async (Kestrel
+forbids sync IO); scene spawn/dm serialize as `{x,y}`; prop/hotspot kinds as
+lowercase strings; `crate-stack` kebab-case; character `ownerId` always
+written (null when unowned); optional session keys omitted when null like
+`JSON.stringify` drops undefined.
+
+**Live parity harnesses** (kept in the session temp dir): `compare.py`
+(22 static endpoints shape-identical + auth interop), `flow.py` (full
+lifecycle shapes + Node reads C# saves and C# reads Node saves),
+`admin_compare.py` (admin GETs identical, monster/clue/route writes visible
+across servers). **221 unit tests green.**
+
+**Next:** U3 — the Unity client core against the live Node server (contract
+§4.2), one location playable (Gate 3).

@@ -12,10 +12,19 @@ namespace Aidnd.Server;
 /// </summary>
 public sealed class DmClient(AppConfig config, HttpMessageHandler? handler = null)
 {
-    private readonly HttpClient _http = new(handler ?? new HttpClientHandler())
+    private readonly HttpClient _http = BuildClient(config, handler);
+
+    private static HttpClient BuildClient(AppConfig config, HttpMessageHandler? handler)
     {
-        Timeout = TimeSpan.FromMilliseconds(config.OmlxTimeoutMs),
-    };
+        var http = new HttpClient(handler ?? new HttpClientHandler())
+        {
+            Timeout = TimeSpan.FromMilliseconds(config.OmlxTimeoutMs),
+        };
+        // The OpenAI SDK sends "Authorization: Bearer <key>" on every call.
+        if (!string.IsNullOrEmpty(config.OmlxApiKey))
+            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", config.OmlxApiKey);
+        return http;
+    }
 
     public void EnsureConfigured()
     {
