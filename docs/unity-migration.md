@@ -249,6 +249,10 @@ including `FixedRandom`/`SequenceRandom` reproducing the TS suite's pinned
 attack functions — the suite failed exactly where expected; reverted, green.
 
 **Deferred deliberately:** `migrateLegacyCombat` and all file I/O loaders
-(U2 persistence); `publicSceneLayout` + the NPC leak guard (next U1 increment
-— small, pure, security-critical); quest-journal derivation and the session
-integration flow of `test-combat.ts` (U2); `sceneDoors` carving (U2/U5).
+(U2 persistence); quest-journal derivation and the session integration flow
+of `test-combat.ts` (U2); `sceneDoors` carving (U2/U5).
+
+**U1 follow-up (same day):** the last pure pieces ported — `SceneLayout.cs`
+(playfield model, solid-default table, whitelist projection; 166 parity tests
+total) and `NpcChat.cs` (identity model, system prompt, belt-and-braces
+secret leak guard, mystery-NPC fallback folding).
