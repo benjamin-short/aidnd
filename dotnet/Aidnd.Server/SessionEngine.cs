@@ -49,6 +49,9 @@ public partial class SessionEngine(SessionServices services)
     /// back to its roster. The anonymous single-player fallback also refreshes
     /// hero.json (character.ts getOrCreateHero's file).
     /// </summary>
+    /// <summary>Public save entry point (HTTP layer: rename and friends).</summary>
+    public Task PersistPublic(SavedSession session) => Persist(session);
+
     protected async Task Persist(SavedSession session)
     {
         var gate = _writeLocks.GetOrAdd(session, _ => new SemaphoreSlim(1, 1));

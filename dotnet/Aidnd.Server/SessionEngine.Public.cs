@@ -81,10 +81,6 @@ public partial class SessionEngine
             ["flags"] = JsonSerializer.SerializeToNode(session.Flags),
             ["npcTalks"] = JsonSerializer.SerializeToNode(ActiveNpcTalks(session), JsonContract.Options),
             ["hidden"] = session.Hidden is not null,
-            ["scene"] = session.Scene,
-            ["playerScenes"] = session.PlayerScenes is null ? null
-                : JsonSerializer.SerializeToNode(session.PlayerScenes),
-            ["shareCode"] = session.ShareCode,
             ["solo"] = session.Solo == true,
             ["ready"] = JsonSerializer.SerializeToNode(session.Ready ?? []),
             ["diceHistory"] = JsonSerializer.SerializeToNode(session.DiceHistory, JsonContract.Options),
@@ -96,6 +92,10 @@ public partial class SessionEngine
                 session.Flags.Where(f => f.StartsWith("slain:")).Select(f => f[6..]).ToList()),
             ["combat"] = session.Combat is null ? null : CombatNode(session, session.Combat),
         };
+        // JSON.stringify drops undefined-valued keys; these fields are optional in TS.
+        if (session.Scene is not null) json["scene"] = session.Scene;
+        if (session.PlayerScenes is not null) json["playerScenes"] = JsonSerializer.SerializeToNode(session.PlayerScenes);
+        if (session.ShareCode is not null) json["shareCode"] = session.ShareCode;
         return json;
     }
 

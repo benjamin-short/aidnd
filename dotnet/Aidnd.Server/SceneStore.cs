@@ -57,9 +57,9 @@ public sealed class SceneStore(AppConfig config)
         if (raw.TryGetProperty("viewport", out var vp) && vp.ValueKind == JsonValueKind.Object)
             layout.Viewport = new SceneSize { Width = Dbl(vp, "width", 800), Height = Dbl(vp, "height", 520) };
         if (raw.TryGetProperty("spawn", out var spawn) && spawn.ValueKind == JsonValueKind.Object)
-            layout.Spawn = new SceneSize { Width = Dbl(spawn, "x", 400), Height = Dbl(spawn, "y", 260) };
+            layout.Spawn = new Vec2(Dbl(spawn, "x", 400), Dbl(spawn, "y", 260));
         if (raw.TryGetProperty("dm", out var dm) && dm.ValueKind == JsonValueKind.Object)
-            layout.Dm = new SceneSize { Width = Dbl(dm, "x", 0), Height = Dbl(dm, "y", 0) };
+            layout.Dm = new Vec2(Dbl(dm, "x", 0), Dbl(dm, "y", 0));
         if (raw.TryGetProperty("light", out var light) && light.ValueKind == JsonValueKind.Number
             && light.TryGetDouble(out var l) && !double.IsNaN(l) && !double.IsInfinity(l))
             layout.Light = Math.Clamp(l, 0, 1);
@@ -132,7 +132,7 @@ public sealed class SceneStore(AppConfig config)
             R = raw.TryGetProperty("r", out var r) && r.ValueKind == JsonValueKind.Number ? r.GetDouble() : null,
             Color = Str(raw, "color"),
             Solid = raw.TryGetProperty("solid", out var solid) && solid.ValueKind is JsonValueKind.True or JsonValueKind.False
-                ? solid.GetBoolean() : null,
+                ? solid.GetBoolean() : ScenePropDefaults.IsSolid(kind.Value),
             Height = raw.TryGetProperty("height", out var height) && height.ValueKind == JsonValueKind.Number ? height.GetDouble() : null,
             Label = Str(raw, "label"),
         };

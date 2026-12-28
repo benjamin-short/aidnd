@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 namespace Aidnd.Core;
 
 /// <summary>
@@ -24,6 +26,16 @@ public enum ScenePropKind
     Stall, Tree, Fountain, Lamp, CrateStack, Ledge,
 }
 
+/// <summary>ScenePropKind serializes as its lowercase name ("rect", "crate-stack") — the TS contract.</summary>
+public sealed class ScenePropKindConverter : JsonConverter<ScenePropKind>
+{
+    public override ScenePropKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        Enum.Parse<ScenePropKind>(reader.GetString().Replace("\u002D", ""), ignoreCase: true);
+
+    public override void Write(Utf8JsonWriter writer, ScenePropKind value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value == ScenePropKind.CrateStack ? "crate-stack" : value.ToString().ToLowerInvariant());
+}
+
 /// <summary>Whether a prop kind blocks movement by default (SOLID_DEFAULTS).</summary>
 public static class ScenePropDefaults
 {
@@ -33,6 +45,7 @@ public static class ScenePropDefaults
 public sealed class SceneProp
 {
     public string Id { get; set; } = "prop";
+    [JsonConverter(typeof(ScenePropKindConverter))]
     public ScenePropKind Kind { get; set; }
     /// <summary>Center of the prop in world pixels.</summary>
     public double X { get; set; }
@@ -50,14 +63,26 @@ public sealed class SceneProp
     public string? Label { get; set; }
 
     /// <summary>Effective solidity: explicit flag wins, else the kind default.</summary>
+    [JsonIgnore]
     public bool EffectiveSolid => Solid ?? ScenePropDefaults.IsSolid(Kind);
 }
 
 public enum SceneHotspotKind { Npc, Clue, Sign, Monster }
 
+/// <summary>SceneHotspotKind serializes as its lowercase name ("npc", "monster") — the TS contract.</summary>
+public sealed class SceneHotspotKindConverter : JsonConverter<SceneHotspotKind>
+{
+    public override SceneHotspotKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        Enum.Parse<SceneHotspotKind>(reader.GetString(), ignoreCase: true);
+
+    public override void Write(Utf8JsonWriter writer, SceneHotspotKind value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value.ToString().ToLowerInvariant());
+}
+
 public sealed class SceneHotspot
 {
     public string Id { get; set; } = "hotspot";
+    [JsonConverter(typeof(SceneHotspotKindConverter))]
     public SceneHotspotKind Kind { get; set; }
     /// <summary>References a world npc id, a mystery clue id, or a monster id.</summary>
     public string? RefId { get; set; }
@@ -109,9 +134,9 @@ public sealed class SceneLayout
     /// <summary>Canvas/viewport size; the camera follows the player when size &gt; viewport.</summary>
     public SceneSize? Viewport { get; set; }
     /// <summary>Where a player appears when entering this playfield.</summary>
-    public SceneSize? Spawn { get; set; }
+    public Vec2? Spawn { get; set; }
     /// <summary>Where the DM stands (optional).</summary>
-    public SceneSize? Dm { get; set; }
+    public Vec2? Dm { get; set; }
     /// <summary>Ambient brightness 0 (pitch dark) … 1 (full daylight); default 1.</summary>
     public double? Light { get; set; }
     public SceneFloor Floor { get; set; } = new();
@@ -135,8 +160,8 @@ public static class SceneLayoutProjections
         Name = layout.Name,
         Size = new SceneSize { Width = layout.Size.Width, Height = layout.Size.Height },
         Viewport = layout.Viewport is { } v ? new SceneSize { Width = v.Width, Height = v.Height } : null,
-        Spawn = layout.Spawn is { } s ? new SceneSize { Width = s.Width, Height = s.Height } : null,
-        Dm = layout.Dm is { } d ? new SceneSize { Width = d.Width, Height = d.Height } : null,
+        Spawn = layout.Spawn is { } s ? new Vec2(s.X, s.Y) : null,
+        Dm = layout.Dm is { } d ? new Vec2(d.X, d.Y) : null,
         Light = layout.Light,
         Floor = new SceneFloor { Color = layout.Floor.Color, Pattern = layout.Floor.Pattern },
         Walls = layout.Walls.Select(w => new SceneWall

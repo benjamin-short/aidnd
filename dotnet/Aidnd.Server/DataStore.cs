@@ -23,6 +23,8 @@ public sealed class AppConfig
     /// via chat_template_kwargs.enable_thinking; non-reasoning models ignore it.
     /// </summary>
     public bool DisableThinking { get; }
+    /// <summary>config.isProd: serve the Vite build from ./dist/web.</summary>
+    public bool IsProd { get; }
 
     public AppConfig(string? rootDir = null, string? omlxApiKey = null)
     {
@@ -40,6 +42,7 @@ public sealed class AppConfig
         OmlxModel = Environment.GetEnvironmentVariable("OMLX_MODEL") ?? "Inkling 2 Mini";
         OmlxTimeoutMs = int.TryParse(Environment.GetEnvironmentVariable("OMLX_TIMEOUT_MS"), out var t) ? t : 600_000;
         DisableThinking = (Environment.GetEnvironmentVariable("OMLX_DISABLE_THINKING") ?? "true").ToLowerInvariant() != "false";
+        IsProd = Environment.GetEnvironmentVariable("NODE_ENV") == "production";
     }
 
     /// <summary>Minimal KEY=VALUE .env loader (comments, quotes, export prefix).</summary>

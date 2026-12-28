@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Aidnd.Core;
 
 namespace Aidnd.Server;
@@ -32,6 +34,21 @@ public partial class SessionEngine
             liveText = st.LiveText,
             messages = seen == revision ? null : session.UiMessages,
         };
+    }
+
+    /// <summary>The same state as a JSON object, for the /sprite spread.</summary>
+    public JsonObject NarratorStateJson(SavedSession session, string? seen = null)
+    {
+        var st = StateOf(session);
+        var revision = $"{session.UiMessages.Count}:{st.Revision}";
+        var json = new JsonObject
+        {
+            ["revision"] = revision,
+            ["liveText"] = st.LiveText,
+        };
+        // messages: undefined when already seen at this revision — JSON.stringify drops the key.
+        if (seen != revision) json["messages"] = JsonSerializer.SerializeToNode(session.UiMessages, JsonContract.Options);
+        return json;
     }
 
     /// <summary>
@@ -172,7 +189,7 @@ public partial class SessionEngine
     }
 
     /// <summary>hero.json: the anonymous single-player fallback roster.</summary>
-    private Character GetOrCreateHero()
+    public Character GetOrCreateHero()
     {
         try
         {
@@ -452,6 +469,36 @@ public partial class SessionEngine
         SetCharacter(session, actorUserId, actor);
         var restChip = $"Short rest — +{healed} HP ({actor.Hp}/{actor.MaxHp})";
         session.UiMessages.Add(new SavedMessage { Role = "assistant", Content = restChip, Chip = restChip });
+        await Persist(session);
+        return session;
+    }
+
+    /// <summary>Mark a clue discovered and narrate the discovery.</summary>
+    public async Task<SavedSession> DiscoverClue(string sessionId, string? actorUserId, string clueId)
+    {
+        var session = Require(sessionId);
+
+        var mystery = Services.Data.LoadMystery("marsa-vanily");
+        if (mystery is null) throw new InvalidOperationException("Mystery not found.");
+        var clue = mystery.Clues.Find(c => c.Id == clueId);
+        if (clue is null) throw new InvalidOperationException($"Unknown clue: {clueId}");
+
+        var flag = $"clue:{clue.Id}";
+        if (!session.Flags.Contains(flag)) session.Flags.Add(flag);
+
+        var known = session.Flags.Where(f => f.StartsWith("clue:")).Select(f => f[5..]).ToList();
+        var actor = CharacterFor(session, actorUserId);
+        var mysteryBlock = MysteryContext(session);
+        var charCtx = CharacterBlock(actor, SceneFor(session, actorUserId));
+        var lore = LoreRetrieval.RetrieveLore(Services.Config.DataDir, clue.Name, 2);
+        var loreBlock = LoreRetrieval.FormatLoreContext(lore);
+
+        var augmented = $"{charCtx}\n\nClue discovered: {clue.Name} — {clue.Description}\n\nThe player has now discovered {known.Count}/{mystery.Clues.Count} clues.\n{mysteryBlock}";
+        if (loreBlock.Length > 0) augmented += $"\n\nRelevant Info:\n{loreBlock}";
+        augmented += "\n\nNarrate the discovery vividly but concisely. Do not reveal secrets beyond what the player has discovered.";
+
+        var reply = await AskNarrator(session, augmented);
+        session.UiMessages.Add(new SavedMessage { Role = "assistant", Content = reply, Chip = $"Clue: {clue.Name}" });
         await Persist(session);
         return session;
     }

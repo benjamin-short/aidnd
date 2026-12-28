@@ -206,7 +206,9 @@ public sealed class CharacterJsonConverter : JsonConverter<Character>
         writer.WriteNumberValue(value.DamageDice.Num);
         writer.WriteNumberValue(value.DamageDice.Sides);
         writer.WriteEndArray();
+        // TS buildCharacter always writes ownerId (null when unowned) — JSON.stringify keeps nulls.
         if (value.OwnerId is not null) writer.WriteString("ownerId", value.OwnerId);
+        else writer.WriteNull("ownerId");
         WriteStr(writer, "creatorName", value.CreatorName);
         if (value.CreatedAt is { } createdAt) writer.WriteNumber("createdAt", createdAt);
         WriteStr(writer, "bio", value.Bio);
