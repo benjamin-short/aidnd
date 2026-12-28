@@ -40,12 +40,19 @@ public sealed class SceneStore(AppConfig config)
         return layout;
     }
 
+    /// <summary>Admin routes: parseLayout({ ...raw, id }) — force the id, then parse.</summary>
+    public static SceneLayout? ParseLayoutFromNode(System.Text.Json.Nodes.JsonNode? raw, string forceId)
+    {
+        if (raw is not System.Text.Json.Nodes.JsonObject obj) return null;
+        obj["id"] = forceId;
+        return ParseLayout(JsonSerializer.SerializeToElement(obj.DeepClone()));
+    }
+
     public static SceneLayout? ParseLayout(JsonElement raw)
     {
         if (raw.ValueKind != JsonValueKind.Object) return null;
         var id = Str(raw, "id");
         if (string.IsNullOrEmpty(id)) return null;
-
         var layout = new SceneLayout
         {
             Id = id,

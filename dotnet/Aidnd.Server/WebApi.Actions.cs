@@ -374,7 +374,7 @@ public static partial class WebApi
     }
 
     /// <summary>Read a JSON object body, or null when absent/not an object.</summary>
-    private static async Task<JsonObject?> TryReadObject(HttpContext c)
+    internal static async Task<JsonObject?> TryReadObject(HttpContext c)
     {
         try
         {

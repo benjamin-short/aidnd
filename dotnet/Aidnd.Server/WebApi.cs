@@ -29,7 +29,7 @@ public static partial class WebApi
         "https://dnd.dungeonsofparadisia.com", "http://dnd.dungeonsofparadisia.com",
     ];
 
-    private static string? BearerToken(HttpContext c)
+    internal static string? BearerToken(HttpContext c)
     {
         var authHeader = c.Request.Headers.Authorization.ToString();
         if (string.IsNullOrEmpty(authHeader)) return null;
@@ -79,6 +79,7 @@ public static partial class WebApi
         MapSessionEndpoints(app, hub);
         MapCombatEndpoints(app, hub);
         MapTalkEndpoints(app, hub);
+        app.MapAdminEndpoints(hub);
     }
 
     /// <summary>{ ...publicSession(session), model } — the standard session response.</summary>
@@ -89,10 +90,10 @@ public static partial class WebApi
         return json;
     }
 
-    private static IResult Error(string message, int status) =>
+    internal static IResult Error(string message, int status) =>
         Results.Json(new JsonObject { ["error"] = message }, statusCode: status);
 
-    private static async Task<JsonObject> ReadBody(HttpContext c)
+    internal static async Task<JsonObject> ReadBody(HttpContext c)
     {
         try
         {
