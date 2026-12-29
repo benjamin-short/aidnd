@@ -148,7 +148,7 @@ namespace Aidnd.Editor
         {
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button($"← Back to map builder  (scene: {_editingScene.LocationId}{(_editingScene.PlayMode ? " · play test" : "")})",
+                if (GUILayout.Button($"← Back to map builder  (scene: {_editingScene.LocationId}{(_editingScene.PlayMode ? " · play test" : "")}",
                         EditorStyles.toolbarButton))
                 {
                     _editingScene = null;
@@ -156,6 +156,10 @@ namespace Aidnd.Editor
                     Run(async () => _layouts = await SafeLayouts());
                 }
             }
+            if (_editingScene.PreselectKind != null)
+                EditorGUILayout.HelpBox(
+                    $"Preselect: place \"{_editingScene.PreselectLabel}\" ({_editingScene.PreselectKind} ref {_editingScene.PreselectRefId}) " +
+                    "into this room via POST /api/admin/placement once the scene editor lands.", MessageType.Info);
             EditorGUILayout.HelpBox(
                 "The grid-canvas scene editor (walls/props/hotspots/exits palette, doorway auto-carving, play-test) " +
                 "lands in the next U5 milestone. The location already has a server-managed playfield — " +
@@ -166,6 +170,11 @@ namespace Aidnd.Editor
         {
             public string LocationId;
             public bool PlayMode;
+            // 📍 preselect (ScenePreselect in ScenePlacement.tsx): place this
+            // library entry into the room once the scene editor lands
+            public string PreselectKind;
+            public string PreselectRefId;
+            public string PreselectLabel;
         }
 
         // ------------------------------------------------------------------

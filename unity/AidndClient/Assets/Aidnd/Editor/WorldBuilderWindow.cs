@@ -158,9 +158,9 @@ namespace Aidnd.Editor
             switch (_tab)
             {
                 case 0: DrawMapTab(); break;
-                case 1: DrawNotBuiltYet("NPC library"); break;
-                case 2: DrawNotBuiltYet("Monster library"); break;
-                case 3: DrawNotBuiltYet("Clue library"); break;
+                case 1: DrawNpcTab(); break;
+                case 2: DrawMonsterTab(); break;
+                case 3: DrawClueTab(); break;
                 case 4: DrawNotBuiltYet("Sprite studio"); break;
             }
         }
