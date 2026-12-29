@@ -31,6 +31,7 @@ namespace Aidnd.Client
 
         private static readonly HttpClient Http = CreateHttp();
         private string _token;
+        private string _tokenKey = "aidnd_token";
         private static int _mainThreadId = -1;
 
         /// <summary>Bearer token. PlayerPrefs is main-thread-only, so the
@@ -49,8 +50,8 @@ namespace Aidnd.Client
 
         private void Persist()
         {
-            if (string.IsNullOrEmpty(_token)) PlayerPrefs.DeleteKey("aidnd_token");
-            else PlayerPrefs.SetString("aidnd_token", _token);
+            if (string.IsNullOrEmpty(_token)) PlayerPrefs.DeleteKey(_tokenKey);
+            else PlayerPrefs.SetString(_tokenKey, _token);
         }
 
         public UserView User { get; set; }
@@ -62,13 +63,14 @@ namespace Aidnd.Client
             return http;
         }
 
-        public ApiClient(string baseUrl = null)
+        public ApiClient(string baseUrl = null, string tokenKey = "aidnd_token")
         {
             BaseUrl = (baseUrl ?? DefaultBaseUrl).TrimEnd('/');
+            _tokenKey = string.IsNullOrEmpty(tokenKey) ? "aidnd_token" : tokenKey;
             // Constructed on the main thread (PlayController.Awake) — safe to
             // read PlayerPrefs here and remember the thread for later.
             if (_mainThreadId < 0) _mainThreadId = Thread.CurrentThread.ManagedThreadId;
-            _token = PlayerPrefs.GetString("aidnd_token", "");
+            _token = PlayerPrefs.GetString(_tokenKey, "");
         }
 
         private static readonly JsonSerializerSettings JsonOpts = new()
@@ -118,6 +120,9 @@ namespace Aidnd.Client
 
         public Task<T> Post<T>(string path, object body = null, CancellationToken ct = default) =>
             Request<T>(HttpMethod.Post, path, body, ct);
+
+        public Task<T> Put<T>(string path, object body = null, CancellationToken ct = default) =>
+            Request<T>(HttpMethod.Put, path, body, ct);
 
         public Task<T> Delete<T>(string path, CancellationToken ct = default) =>
             Request<T>(HttpMethod.Delete, path, null, ct);

@@ -115,5 +115,10 @@ namespace Aidnd.Client.Net
         [JsonProperty("tagline")] public string Tagline;
         [JsonProperty("location")] public string Location;
         [JsonProperty("description")] public string Description;
+        // Adventure catalog fields (adventures.ts) — the world builder uses
+        // world/scene to map maps and locations to adventures.
+        [JsonProperty("title")] public string Title;
+        [JsonProperty("world")] public string World;
+        [JsonProperty("scene")] public string Scene;
     }
 }
