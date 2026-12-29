@@ -92,7 +92,8 @@ namespace Aidnd.Client.Ui
             if (combat == null) return;
             _combatRound.text = $"ROUND {combat.Round}" +
                 (combat.ActionUsed ? " · action used" : "") +
-                (combat.Movement != null ? $" · move {combat.Movement.Used}/{combat.Movement.Max}" : "");
+                (combat.Movement != null ? $" · move {combat.Movement.Used}/{combat.Movement.Max}" : "") +
+                (combat.OfflineTurn ? " · OFFLINE TURN — SKIP to let the server act" : "");
 
             var sb = new StringBuilder();
             var order = combat.Initiative?.Order;

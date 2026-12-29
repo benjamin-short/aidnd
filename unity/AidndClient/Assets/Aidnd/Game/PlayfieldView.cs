@@ -121,7 +121,11 @@ namespace Aidnd.Client.Game
             {
                 if (s.UserId == selfId) continue;
                 seen.Add(s.UserId);
-                if (!_remote.TryGetValue(s.UserId, out var go))
+                // A destroyed entry (scene rebuild / presence lapse) must be
+                // recreated, not touched.
+                if (_remote.TryGetValue(s.UserId, out var existing) && existing == null)
+                    _remote.Remove(s.UserId);
+                if (!_remote.TryGetValue(s.UserId, out var go) || go == null)
                 {
                     go = MakeSprite(SpriteFactory.Circle, Vector2.zero,
                         new Vector2(20, 20), RemoteColor, 5f);
@@ -140,8 +144,14 @@ namespace Aidnd.Client.Game
                 var p = ToUnity(new Vector2(s.X, s.Y));
                 go.transform.position = new Vector3(p.x, p.y, go.transform.position.z);
             }
+            var toRemove = new List<string>();
             foreach (var (id, go) in _remote)
-                if (!seen.Contains(id)) Destroy(go);
+            {
+                if (seen.Contains(id) && go != null) continue;
+                toRemove.Add(id);
+                if (go != null) Destroy(go);
+            }
+            foreach (var id in toRemove) _remote.Remove(id);
         }
 
         private static string HotspotColor(string kind) => kind switch

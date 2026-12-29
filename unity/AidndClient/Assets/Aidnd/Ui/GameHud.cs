@@ -55,6 +55,11 @@ namespace Aidnd.Client.Ui
 
             BuildNarrator(canvasGo.transform);
             BuildPartyLog(canvasGo.transform);
+            BuildLobbyScreen(canvasGo.transform);
+            // Top-center banner: shown while sitting in any lobby.
+            _lobbyBanner = MakeLabel(canvasGo.transform, "lobby-banner", 15, TextAnchor.MiddleCenter,
+                new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -40), new Vector2(700, 26));
+            _lobbyBanner.color = new Color(0.9f, 0.85f, 0.6f);
             Panels.Build(canvasGo.transform, this);
         }
 
@@ -307,6 +312,104 @@ namespace Aidnd.Client.Ui
             _partyLog.text = sb.ToString();
         }
 
+        // --- lobby screen ------------------------------------------------------------
+
+        private GameObject _lobbyPanel;
+        private RectTransform _lobbyRows;
+        private InputField _lobbyCodeInput;
+        private Text _lobbyWaiting;
+        private Text _lobbyBanner;
+
+        private void BuildLobbyScreen(Transform canvas)
+        {
+            // 680x520, centered (canvas-relative coordinates are center-based).
+            _lobbyPanel = MakePanel(canvas, "lobby", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, new Vector2(680, 520), new Color(0.06f, 0.06f, 0.09f, 0.98f));
+            _lobbyPanel.SetActive(false);
+
+            MakeLabel(_lobbyPanel.transform, "header", 18, TextAnchor.UpperLeft,
+                new Vector2(0, 1), new Vector2(0, 1), new Vector2(16, -12), new Vector2(400, 26)).text = "OPEN LOBBIES";
+
+            // Rows container: vertical stack under the header.
+            var rowsGo = new GameObject("rows");
+            rowsGo.transform.SetParent(_lobbyPanel.transform, false);
+            _lobbyRows = rowsGo.AddComponent<RectTransform>();
+            _lobbyRows.anchorMin = new Vector2(0, 0);
+            _lobbyRows.anchorMax = new Vector2(1, 1);
+            _lobbyRows.offsetMin = new Vector2(16, 150);
+            _lobbyRows.offsetMax = new Vector2(-16, -48);
+            var layout = rowsGo.AddComponent<VerticalLayoutGroup>();
+            layout.spacing = 6;
+            layout.childForceExpandHeight = false;
+            layout.childControlHeight = true;
+
+            // Join-by-code row along the bottom.
+            _lobbyCodeInput = MakeInputField(_lobbyPanel.transform, "code",
+                new Vector2(0, 0), new Vector2(0, 0), new Vector2(16, 96), new Vector2(300, 40),
+                "Enter share code (e.g. A1B-C2D)");
+            MakeButton(_lobbyPanel.transform, "join-code", "Join by code", new Vector2(-40, -176),
+                new Vector2(160, 40), () =>
+                {
+                    var code = _lobbyCodeInput.text;
+                    if (!string.IsNullOrWhiteSpace(code)) _ctrl.JoinLobbyByCode(code.Trim());
+                });
+            MakeButton(_lobbyPanel.transform, "refresh", "Refresh", new Vector2(120, -176),
+                new Vector2(120, 40), () => _ = _ctrl.RefreshLobbies());
+            MakeButton(_lobbyPanel.transform, "create-solo", "New solo game", new Vector2(280, -176),
+                new Vector2(160, 40), () => _ctrl.CreateSolo());
+
+            // "Waiting for host" line shown while we sit in someone's lobby.
+            _lobbyWaiting = MakeLabel(_lobbyPanel.transform, "waiting", 14, TextAnchor.MiddleCenter,
+                new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 52), new Vector2(600, 24));
+            _lobbyWaiting.color = new Color(0.8f, 0.8f, 0.9f);
+        }
+
+        public void OpenLobbyScreen() { if (_lobbyPanel != null) _lobbyPanel.SetActive(true); }
+        public void CloseLobbyScreen() { if (_lobbyPanel != null) _lobbyPanel.SetActive(false); }
+
+        public void SetLobbies(List<LobbySummary> lobbies)
+        {
+            if (_lobbyRows == null) return;
+            for (int i = _lobbyRows.childCount - 1; i >= 0; i--)
+                Destroy(_lobbyRows.GetChild(i).gameObject);
+
+            foreach (var lobby in lobbies ?? new List<LobbySummary>())
+            {
+                var row = new GameObject("lobby-row");
+                row.transform.SetParent(_lobbyRows, false);
+                var rt = row.AddComponent<RectTransform>();
+                rt.sizeDelta = new Vector2(0, 56);
+                var img = row.AddComponent<Image>();
+                img.color = new Color(0.12f, 0.12f, 0.17f, 0.95f);
+
+                var joined = lobby.AlreadyJoined;
+                var label = MakeLabel(row.transform, "label", 13, TextAnchor.MiddleLeft,
+                    new Vector2(0, 0), new Vector2(1, 1), new Vector2(12, 0), new Vector2(-120, 0));
+                label.text = $"{lobby.Name} · {lobby.Difficulty} · {(lobby.Players?.Count ?? 0)} player(s)" +
+                    $" · code {lobby.ShareCode}" +
+                    (lobby.InvitedToMe ? " · invited!" : "") +
+                    (joined ? " · joined" : "");
+                var btn = MakeButton(row.transform, "join", joined ? "JOINED" : "JOIN",
+                    new Vector2(0, 0), new Vector2(100, 36), () => _ctrl.JoinLobby(lobby.Id));
+                var btnRt = btn.GetComponent<RectTransform>();
+                btnRt.anchorMin = new Vector2(1, 0.5f);
+                btnRt.anchorMax = new Vector2(1, 0.5f);
+                btnRt.pivot = new Vector2(1, 0.5f);
+                btnRt.anchoredPosition = new Vector2(-12, 0);
+                btnRt.sizeDelta = new Vector2(100, 36);
+            }
+
+            if ((lobbies == null || lobbies.Count == 0) && _lobbyWaiting != null)
+                _lobbyWaiting.text = "No open lobbies — join by code or create a solo game.";
+        }
+
+        /// <summary>Line shown while sitting in a lobby (own or joined).</summary>
+        public void SetLobbyWaiting(string text)
+        {
+            if (_lobbyWaiting == null) return;
+            _lobbyWaiting.text = text ?? "";
+        }
+
         public SessionPayload Session => _ctrl?.Session;
 
         // --- forwards to the panels (called from PlayController) ---
@@ -318,6 +421,22 @@ namespace Aidnd.Client.Ui
             if (payload.Quests != null) Panels.SetQuests(payload.Quests);
             if (payload.KnownClues != null) Panels.SetClues(payload.KnownClues);
             if (payload.DiceHistory != null) Panels.SetDice(payload.DiceHistory);
+
+            // Lobby banner: hosts get the share code + Begin hotkey; joiners wait.
+            if (_lobbyBanner != null)
+            {
+                if (payload.Status == "lobby")
+                {
+                    bool mine = payload.OwnerId != null && payload.OwnerId == _ctrl.Api?.User?.Id;
+                    _lobbyBanner.text = mine
+                        ? $"LOBBY \"{payload.Name}\" · share code {payload.ShareCode} · press B to begin"
+                        : $"Joined \"{payload.Name}\" — waiting for the host to begin…";
+                }
+                else
+                {
+                    _lobbyBanner.text = "";
+                }
+            }
         }
 
         public void SetCombat(CombatStateView combat) => Panels.SetCombat(combat);
@@ -334,6 +453,9 @@ namespace Aidnd.Client.Ui
             if (Input.GetKeyDown(KeyCode.L) && _partyPanel != null)
                 _partyPanel.SetActive(!_partyPanel.activeSelf);
             if (Input.GetKeyDown(KeyCode.Tab)) Panels.CycleTarget();
+            // Host begins our lobby.
+            if (Input.GetKeyDown(KeyCode.B) && Session != null && Session.Status == "lobby")
+                _ctrl.BeginLobby();
             if (Input.GetKeyDown(KeyCode.Escape))
             {
                 if (_narratorPanel != null) _narratorPanel.SetActive(false);

@@ -63,6 +63,25 @@ namespace Aidnd.Client
         public Task<SessionPayload> JoinSession(string id, CancellationToken ct = default) =>
             Post<SessionPayload>($"/api/session/{id}/join", new { }, ct);
 
+        /// <summary>Open lobbies (non-solo, status "lobby") — visible to everyone.</summary>
+        public class LobbiesResponse
+        {
+            [JsonProperty("lobbies")] public List<LobbySummary> Lobbies;
+        }
+
+        public async Task<List<LobbySummary>> GetLobbies(CancellationToken ct = default)
+        {
+            var resp = await Get<LobbiesResponse>("/api/lobbies", ct).ConfigureAwait(false);
+            return resp?.Lobbies ?? new List<LobbySummary>();
+        }
+
+        public Task<SessionPayload> JoinLobbyByCode(string code, CancellationToken ct = default) =>
+            Post<SessionPayload>("/api/lobbies/join-by-code", new { code }, ct);
+
+        /// <summary>Host-only: start the adventure for a ready lobby.</summary>
+        public Task<SessionPayload> BeginLobby(string id, CancellationToken ct = default) =>
+            Post<SessionPayload>($"/api/session/{id}/begin", new { }, ct);
+
         public Task DeleteSession(string id, CancellationToken ct = default) =>
             Delete<JObject>($"/api/session/{id}", ct);
 

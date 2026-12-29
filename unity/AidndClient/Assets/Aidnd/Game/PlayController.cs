@@ -27,6 +27,8 @@ namespace Aidnd.Client.Game
         public SessionPayload Session => _session;
         private string _selfId;
         private string _fromScene;
+        // PlayerPrefs is main-thread-only: captured in Awake, updated in ApplySession.
+        private string _rememberedSessionId = "";
 
         // Presence/report throttles
         private float _reportTimer;
@@ -37,6 +39,7 @@ namespace Aidnd.Client.Game
         private void Awake()
         {
             _cts = new CancellationTokenSource();
+            _rememberedSessionId = PlayerPrefs.GetString("aidnd_session", "");
             Api = new ApiClient(Environment.GetEnvironmentVariable("AIDND_API_BASE"));
             MainThread.Enqueue(BuildWorld);
         }
@@ -78,14 +81,25 @@ namespace Aidnd.Client.Game
 
                 var layouts = await Api.GetSceneLayouts(ct).ConfigureAwait(false);
 
-                var session = await EnsureSession(ct).ConfigureAwait(false);
-                var selfId = Api.User?.Id;
+                // Guest identity first — lobbies and joins all need a userId.
+                await EnsureUser(ct).ConfigureAwait(false);
+
+                var session = await EnsureOwnSession(ct).ConfigureAwait(false);
 
                 MainThread.Enqueue(() =>
                 {
                     _layouts = layouts;
-                    _selfId = selfId;
-                    ApplySession(session, fresh: true);
+                    _selfId = Api.User?.Id;
+                    if (session != null)
+                    {
+                        ApplySession(session, fresh: true);
+                    }
+                    else
+                    {
+                        // Nothing of ours to resume — the lobby screen takes over.
+                        Hud.OpenLobbyScreen();
+                        _ = RefreshLobbies();
+                    }
                 });
             }
             catch (Exception e)
@@ -95,21 +109,9 @@ namespace Aidnd.Client.Game
             }
         }
 
-        private Dictionary<string, SceneLayout> _layouts;
-
-        /// <summary>Current session or a fresh solo one, with the guest user
-        /// joined and readied — the web client's register→start→join→ready flow.</summary>
-        private async Task<SessionPayload> EnsureSession(CancellationToken ct)
+        /// <summary>Sign in as a guest (reusing a persisted token when valid).</summary>
+        private async Task EnsureUser(CancellationToken ct)
         {
-            JObject current = null;
-            try { current = await Api.LoadCurrentSession(ct).ConfigureAwait(false); }
-            catch (ApiException) { /* no current — or not ours; the lobby works without */ }
-
-            string sessionId = current?["currentId"]?.Value<string>();
-
-            // Guest identity so the server sees a real player (join/ready/begin
-            // all require a userId — same as the web client). A persisted token
-            // from a previous run is reused when it still validates.
             if (Api.User == null && !string.IsNullOrEmpty(Api.Token))
             {
                 try { Api.User = await Api.Me(ct).ConfigureAwait(false); }
@@ -117,58 +119,49 @@ namespace Aidnd.Client.Game
             }
             if (Api.User == null)
             {
-                try
-                {
-                    await Api.Register($"unity-{Guid.NewGuid().ToString("N")[..8]}", Guid.NewGuid().ToString("N"))
-                        .ConfigureAwait(false);
-                    // Re-check: the current-session probe ran before we had a user.
-                    try { current = await Api.LoadCurrentSession(ct).ConfigureAwait(false); }
-                    catch (ApiException) { /* keep null */ }
-                    sessionId = current?["currentId"]?.Value<string>();
-                }
-                catch (ApiException e) when (e.Status == 409)
-                {
-                    // name taken — practically impossible; ignore
-                }
+                await Api.Register($"unity-{Guid.NewGuid().ToString("N")[..8]}", Guid.NewGuid().ToString("N"))
+                    .ConfigureAwait(false);
+            }
+        }
+
+        private Dictionary<string, SceneLayout> _layouts;
+
+        /// <summary>Our own current session, joined and readied if it's still a
+        /// lobby — or null when there is nothing of ours (the lobby screen then
+        /// takes over). Mirrors the web client's resume-or-lobby flow.</summary>
+        private async Task<SessionPayload> EnsureOwnSession(CancellationToken ct)
+        {
+            // The web client keeps the session in React state; Unity remembers
+            // the id (captured on the main thread in Awake) and tries it first —
+            // /api/session/current is a global pointer with an ownership check
+            // that rejects joiners.
+            SessionPayload payload = null;
+            if (!string.IsNullOrEmpty(_rememberedSessionId))
+            {
+                try { payload = await Api.LoadSession(_rememberedSessionId, ct).ConfigureAwait(false); }
+                catch (ApiException) { payload = null; }
             }
 
-            if (sessionId == null)
+            if (payload == null)
             {
-                var started = await Api.StartSession(new
+                JObject current = null;
+                try { current = await Api.LoadCurrentSession(ct).ConfigureAwait(false); }
+                catch (ApiException) { /* no current — or not ours */ }
+                string sessionId = current?["currentId"]?.Value<string>() ?? current?["id"]?.Value<string>();
+                if (sessionId != null)
                 {
-                    difficulty = "neutral",
-                    adventure = "murder",
-                    solo = true,
-                }, ct).ConfigureAwait(false);
-                sessionId = started.Id;
+                    try { payload = await Api.LoadSession(sessionId, ct).ConfigureAwait(false); }
+                    catch (ApiException) { payload = null; }
+                }
             }
+            if (payload == null || payload.Status == "ended") return null;
 
-            SessionPayload payload;
-            try
-            {
-                payload = await Api.LoadSession(sessionId, ct).ConfigureAwait(false);
-            }
-            catch (ApiException e) when (e.Status == 403 || e.Status == 404)
-            {
-                // The remembered session belongs to someone else (or is gone) —
-                // start a fresh solo one instead.
-                var started = await Api.StartSession(new
-                {
-                    difficulty = "neutral",
-                    adventure = "murder",
-                    solo = true,
-                }, ct).ConfigureAwait(false);
-                sessionId = started.Id;
-                payload = started;
-            }
             if (payload.Status == "lobby")
             {
                 if (payload.Players != null && !_contains(payload.Players, Api.User?.Id))
-                    payload = await Api.JoinSession(sessionId, ct).ConfigureAwait(false);
-                if (payload.Status == "lobby" && payload.Players != null && !_contains(payload.Players, Api.User?.Id))
-                    payload = await Api.JoinSession(sessionId, ct).ConfigureAwait(false);
+                    payload = await Api.JoinSession(payload.Id, ct).ConfigureAwait(false);
                 if (payload.Status == "lobby")
-                    payload = await Api.Post<SessionPayload>($"/api/session/{sessionId}/ready", new { }, ct)
+                    payload = await Api.Post<SessionPayload>($"/api/session/{payload.Id}/ready", new { }, ct)
                         .ConfigureAwait(false);
             }
             return payload;

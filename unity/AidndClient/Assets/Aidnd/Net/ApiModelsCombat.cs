@@ -120,6 +120,7 @@ namespace Aidnd.Client.Net
         [JsonProperty("players")] public List<string> Players;
         [JsonProperty("invited")] public List<string> Invited;
         [JsonProperty("solo")] public bool Solo;
+        [JsonProperty("shareCode")] public string ShareCode;
         [JsonProperty("ready")] public List<string> Ready;
         [JsonProperty("createdAt")] public long CreatedAt;
         [JsonProperty("updatedAt")] public long UpdatedAt;
@@ -155,5 +156,24 @@ namespace Aidnd.Client.Net
         [JsonProperty("username")] public string Username;
         [JsonProperty("createdAt")] public long CreatedAt;
         [JsonProperty("admin")] public bool Admin;
+    }
+
+    /// <summary>An open (non-solo) lobby from GET /api/lobbies.</summary>
+    public class LobbySummary
+    {
+        [JsonProperty("id")] public string Id;
+        [JsonProperty("name")] public string Name;
+        [JsonProperty("difficulty")] public string Difficulty;
+        [JsonProperty("adventure")] public string Adventure;
+        [JsonProperty("dmName")] public string DmName;
+        [JsonProperty("ownerId")] public string OwnerId;
+        [JsonProperty("players")] public List<string> Players;
+        [JsonProperty("invited")] public List<string> Invited;
+        [JsonProperty("createdAt")] public long CreatedAt;
+        [JsonProperty("shareCode")] public string ShareCode;
+        [JsonProperty("characterName")] public string CharacterName;
+        [JsonProperty("isMine")] public bool IsMine;
+        [JsonProperty("invitedToMe")] public bool InvitedToMe;
+        [JsonProperty("alreadyJoined")] public bool AlreadyJoined;
     }
 }

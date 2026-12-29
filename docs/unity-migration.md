@@ -376,3 +376,55 @@ panels overlap when both open; guest accumulation in the test data dir.
 
 **Next:** U4 multiplayer parity checks, then the real-art export pass (§6)
 swapping `SpriteFactory` placeholders for sprites.
+
+### 2026-12-29 — U4 multiplayer parity
+
+**Lobby flow (`GameHud` + `PlayController.SessionSync`):** the HUD grew a
+lobby screen — live list of public lobbies (host name, player count, share
+code, JOIN), a join-by-code input, Refresh, and New solo game; API endpoints
+`GET /lobbies`, `POST /lobbies/:id/join`, `POST /lobbies/:id/begin` mirror
+`clientApi.ts`. Joining auto-readies (the web client shows a ready dialog;
+MVP simplification — documented here rather than porting the modal). After
+joining someone else's lobby, `PollSprites` switches to lobby-wait mode and
+transitions the moment the host's Begin flips the session to playing. The
+host sees a share banner (code + "press B to begin").
+
+**Session resume:** `/api/session/current` is a global pointer with an
+ownership check that rejects joiners ("Not your save"), so Unity remembers
+its session in `PlayerPrefs["aidnd_session"]` and tries that id first on
+boot. The id is captured in `Awake` (main thread) — reading PlayerPrefs off
+the boot thread threw, same class of bug as the bearer token in U3.
+
+**Remote renders:** `SetRemoteSprites` bug fixed — destroyed GameObjects
+were kept in the `_remote` dict, so the next poll hit a
+`MissingReferenceException` that killed remote rendering; stale entries are
+now nulled before access.
+
+**Multiplayer combat semantics (server-side, verified from Unity):**
+mid-fight join works exactly as the TS server — the host POSTs `/sprite`
+within `JOIN_RADIUS` (300 px) of a living monster and `recruitNearby` adds
+their hero to the fight and the initiative order; offline turns are
+detected via the 5 s presence window, the combat bar shows
+"OFFLINE TURN — SKIP to let the server act", and the SKIP button sends
+`skip-offline`, which the server resolves for the disconnected hero.
+
+**U4 verification (editor Play Mode vs live Node server, scripted second
+client via curl):** lobby list showed the host's lobby; Unity joined by
+share code and auto-readied; host Begin → transition to playing with the
+playfield rebuilt (34 children); both sprites visible server-side and
+`remote-<hostId>` rendered in Unity at the host's position; Unity started
+the acolyte encounter (2 monsters), the host walked in mid-fight and was
+recruited (4 combatants, initiative order updated live in the HUD); the
+host's presence lapsed → `offlineTurn: true` → HUD indicator → SKIP →
+server ran the offline turn ("HIT · 15 vs AC 14 · damage 4" / MISS),
+cursor advanced to Unity's turn. Zero console errors after clearing (the
+10 accumulated errors were all pre-fix ones already resolved this round).
+
+**Notes:** a duplicate `/combat/start` correctly returns "A fight is
+already in progress" — surfaced as a HUD status line, no crash. Unity's
+cached `Session.Combat` only refreshes via full session payloads; live
+combat state flows through the `/sprite` poll's combat block (by design,
+mirrors the web client).
+
+**Next:** U5 editor tooling, or the real-art export pass (§6) — whichever
+first; both are independent of each other.

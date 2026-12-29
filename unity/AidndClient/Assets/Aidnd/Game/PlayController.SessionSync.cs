@@ -9,6 +9,111 @@ namespace Aidnd.Client.Game
 {
     public sealed partial class PlayController
     {
+        // --- lobby screen actions (called from the HUD, main thread) ---
+
+        public async Task RefreshLobbies()
+        {
+            try
+            {
+                var lobbies = await Api.GetLobbies(_cts.Token).ConfigureAwait(false);
+                MainThread.Enqueue(() => Hud.SetLobbies(lobbies));
+            }
+            catch (Exception e)
+            {
+                MainThread.Enqueue(() => Hud.SetStatus("lobbies failed: " + e.Message));
+            }
+        }
+
+        /// <summary>Join an open lobby by id, ready up, and wait for the host.</summary>
+        public void JoinLobby(string lobbyId) => _ = JoinLobbyCore(() => Api.JoinSession(lobbyId, _cts.Token));
+
+        public void JoinLobbyByCode(string code) =>
+            _ = JoinLobbyCore(() => Api.JoinLobbyByCode(code, _cts.Token));
+
+        private async Task JoinLobbyCore(Func<Task<SessionPayload>> join)
+        {
+            try
+            {
+                var payload = await join().ConfigureAwait(false);
+                if (payload.Status == "lobby")
+                {
+                    if (payload.Players != null && !_contains(payload.Players, Api.User?.Id))
+                        payload = await Api.JoinSession(payload.Id, _cts.Token).ConfigureAwait(false);
+                    // The web client shows a ready dialog; Unity readies up right away.
+                    if (payload.Status == "lobby")
+                        payload = await Api.Post<SessionPayload>($"/api/session/{payload.Id}/ready", new { }, _cts.Token)
+                            .ConfigureAwait(false);
+                }
+                MainThread.Enqueue(() =>
+                {
+                    Hud.CloseLobbyScreen();
+                    ApplySession(payload, fresh: true);
+                });
+            }
+            catch (Exception e)
+            {
+                MainThread.Enqueue(() => Hud.SetStatus("join failed: " + e.Message));
+            }
+        }
+
+        /// <summary>Create a fresh solo adventure — starts the moment we ready.</summary>
+        public void CreateSolo()
+        {
+            MainThread.Enqueue(() => Hud.CloseLobbyScreen());
+            _ = CreateSoloCore();
+        }
+
+        private async Task CreateSoloCore()
+        {
+            try
+            {
+                var started = await Api.StartSession(new
+                {
+                    difficulty = "neutral",
+                    adventure = "murder",
+                    solo = true,
+                }, _cts.Token).ConfigureAwait(false);
+                var payload = started;
+                if (payload.Status == "lobby")
+                {
+                    if (payload.Players != null && !_contains(payload.Players, Api.User?.Id))
+                        payload = await Api.JoinSession(started.Id, _cts.Token).ConfigureAwait(false);
+                    if (payload.Status == "lobby")
+                        payload = await Api.Post<SessionPayload>($"/api/session/{started.Id}/ready", new { }, _cts.Token)
+                            .ConfigureAwait(false);
+                }
+                MainThread.Enqueue(() => ApplySession(payload, fresh: true));
+            }
+            catch (Exception e)
+            {
+                MainThread.Enqueue(() => Hud.SetStatus("start failed: " + e.Message));
+            }
+        }
+
+        /// <summary>Host pressed Begin on our lobby (or ready auto-began it).</summary>
+        public void BeginLobby()
+        {
+            if (_session == null) return;
+            var id = _session.Id;
+            _ = BeginLobbyCore(id);
+        }
+
+        private async Task BeginLobbyCore(string id)
+        {
+            try
+            {
+                var payload = await Api.BeginLobby(id, _cts.Token).ConfigureAwait(false);
+                MainThread.Enqueue(() =>
+                {
+                    Hud.CloseLobbyScreen();
+                    ApplySession(payload, fresh: true);
+                });
+            }
+            catch (Exception e)
+            {
+                MainThread.Enqueue(() => Hud.SetStatus("begin failed: " + e.Message));
+            }
+        }
         /// <summary>Apply a SessionPayload: rebuild the scene if it changed,
         /// surface new narration, refresh HUD state.</summary>
         private void ApplySession(SessionPayload payload, bool fresh = false)
@@ -16,6 +121,11 @@ namespace Aidnd.Client.Game
             if (payload == null) return;
             var previous = _session;
             _session = payload;
+            if (!string.IsNullOrEmpty(payload.Id))
+            {
+                _rememberedSessionId = payload.Id;
+                PlayerPrefs.SetString("aidnd_session", payload.Id);
+            }
 
             string sceneId = payload.Scene ?? _layout?.Id;
             bool sceneChanged = fresh || sceneId != _layout?.Id;
@@ -57,6 +167,20 @@ namespace Aidnd.Client.Game
         private async Task PollSprites()
         {
             if (_session == null || _cts.IsCancellationRequested) return;
+
+            // Waiting in someone else's lobby: watch for the host's Begin.
+            if (_session.Status == "lobby" && _session.OwnerId != Api.User?.Id)
+            {
+                try
+                {
+                    var fresh = await Api.LoadSession(_session.Id, _cts.Token).ConfigureAwait(false);
+                    if (fresh != null && fresh.Status != "lobby")
+                        MainThread.Enqueue(() => ApplySession(fresh));
+                }
+                catch (Exception) { /* best-effort */ }
+                return;
+            }
+
             try
             {
                 var poll = await Api.GetSprites(_session.Id, _spriteRevision, _cts.Token).ConfigureAwait(false);
