@@ -323,3 +323,56 @@ across servers). **221 unit tests green.**
 
 **Next:** U3 — the Unity client core against the live Node server (contract
 §4.2), one location playable (Gate 3).
+
+### 2026-12-29 — U3 client core (Gate 3 passed)
+
+**API client (`Aidnd.Client` asmdef):** typed HTTP layer over `HttpClient`
+mirroring `clientApi.ts` — sessions, explore, discover, combat, dice, npc
+talk, sprite presence poll, SSE `message/stream`. `ApiException` carries the
+server's own error strings; a `MainThread` queue marshals background
+continuations onto Unity's thread (PlayerPrefs is main-thread-only, so the
+bearer token loads in the ctor and persists through the queue). The
+`/api/scenes/layouts` `{layouts: …}` wrapper and `/api/auth/me` `{user: …}`
+wrapper both bit once and are unwrapped now; token reuse across editor
+restarts verified (same guest user, session resumed).
+
+**Scene engine:** `sceneEngine.ts` ported 1:1 to `Game/SceneEngine.cs`
+(collision rects/circles, axis-separated slide movement, pixel-snapped camera
+with JS half-up rounding, nearest-hotspot/exit queries, climbables, spiral
+walkable search, arrival/approach points). `PlayfieldView` renders the layout
+in world px (y-down JSON → Unity y-up): floor, walls, props, exits, hotspot
+markers, DM marker, local + remote sprites — placeholder tinted sprites from
+`SpriteFactory` until the §6 art export pass.
+
+**Game loop (`PlayController`):** boots health → layouts → session
+(register guest → join → ready → solo-begin, the web client's exact flow),
+WASD movement at 221 px/s with collision, 0.5 s presence reports, 1 s
+`/sprite` revision polling for remote players/combat/quests, E/Space
+interaction routing per the web client (npc → dialog, clue → `/discover`
+with the refId, monster → `/combat/start`, sign → `/explore`), exit doors
+via `/scene`. The discovery that `/explore` is cellar-only (clues go through
+`/discover`) came straight from reading the TS server.
+
+**HUD (uGUI, built in code):** character plate with HP bar, narrator dialog
+with SSE-streamed replies, party log, dice strip (d4–d100 → `/roll`), combat
+bar (round/movement budget, initiative list with cursor, attack/dodge/dash/
+disengage/end-turn/second-wind/skip + Tab target cycling), case panel
+(clues + quests), NPC dialog. Hotkeys: L log, C case, Tab target, Esc close.
+
+**Gate 3 — passed** (editor Play Mode against the live Node server, verified
+via `unity command script eval` + game-view captures):
+walked the hero (presence sprite reported to the server at the moved
+position), talked to the Innkeeper ( streamed oMLX reply in the NPC dialog),
+discovered the frost clue ("Clue: Frost on the lips" chip + narration),
+started the hooded-figures encounter (3 combatants, round 1) and landed
+"Longsword vs Cult Acolyte: HIT · 22 vs AC 12 · damage 10 (1d8 +2)", rolled
+1d20 = 12 into the party feed, and streamed a DM reply through
+`message/stream`. Zero console errors throughout.
+
+**Notes:** com.unity.pipeline needed a fresh `unity auth login` (stale
+session blocked package resolution); newtonsoft-json 3.2.2 added for JSON;
+`activeInputHandler: 2` (Both). Known cosmetic gaps for U4: narrator/NPC
+panels overlap when both open; guest accumulation in the test data dir.
+
+**Next:** U4 multiplayer parity checks, then the real-art export pass (§6)
+swapping `SpriteFactory` placeholders for sprites.
